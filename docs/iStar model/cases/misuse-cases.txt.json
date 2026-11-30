@@ -1,0 +1,465 @@
+{
+  "id": "imported-model",
+  "name": "eth-adam - Misuse Cases (iStar 2.0)",
+  "version": "2.0",
+  "actors": [
+    {
+      "id": "actor-sys-03",
+      "name": "System",
+      "kind": "actor",
+      "x": 0,
+      "y": 0,
+      "width": 920,
+      "height": 320,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-ver-05",
+      "name": "Verifier",
+      "kind": "actor",
+      "x": 0,
+      "y": 380,
+      "width": 351.3686342592593,
+      "height": 252.58969907407413,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mwuiy23d-ls805",
+      "name": "Clumsy User",
+      "kind": "actor",
+      "x": 1250,
+      "y": 0,
+      "width": 280,
+      "height": 240,
+      "collapsed": true,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mwuiz9e8-w6l15",
+      "name": "Clumsy Developer",
+      "kind": "actor",
+      "x": 876,
+      "y": 380,
+      "width": 1040,
+      "height": 260,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mwuizs0v-72lhi",
+      "name": "Clumsy Requester",
+      "kind": "actor",
+      "x": 2075.9841044372297,
+      "y": 380.0864955357143,
+      "width": 421.75162886100406,
+      "height": 294.94329150579154,
+      "collapsed": false,
+      "customProperties": {}
+    }
+  ],
+  "elements": [
+    {
+      "id": "el-sys-task-auth",
+      "name": "Authenticate Developer and Requester",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 80,
+      "y": 110,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-fetch",
+      "name": "Validate target & fetch pinned Code",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 300,
+      "y": 110,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-sbom",
+      "name": "Generate SBOM",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 520,
+      "y": 110,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-res-code",
+      "name": "Code",
+      "kind": "resource",
+      "actorId": "actor-sys-03",
+      "x": 300,
+      "y": 220,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-providever",
+      "name": "Provide verification of saved results",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 740,
+      "y": 110,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-res-sbom",
+      "name": "SBOM",
+      "kind": "resource",
+      "actorId": "actor-sys-03",
+      "x": 520,
+      "y": 220,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-res-cert",
+      "name": "Certificate",
+      "kind": "resource",
+      "actorId": "actor-sys-03",
+      "x": 740,
+      "y": 220,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-ver-task-report",
+      "name": "Produce vulnerability report",
+      "kind": "task",
+      "actorId": "actor-ver-05",
+      "x": 110.80439814814818,
+      "y": 511.9155092592593,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujastk-xshrz",
+      "name": "SBOM is incomplete or inaccurate",
+      "kind": "goal",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 900,
+      "y": 470,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujh45h-v18u8",
+      "name": "Submit a mutable branch instead of a commit SHA",
+      "kind": "task",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 1800,
+      "y": 565,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujjzyt-v2ydr",
+      "name": "Commit manifest without lockfile",
+      "kind": "task",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 900,
+      "y": 565,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujlkn4-ug2ml",
+      "name": "Authentication is weakened",
+      "kind": "goal",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 1440,
+      "y": 470,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujp034-23wko",
+      "name": "Reuse weak credentials",
+      "kind": "task",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 1440,
+      "y": 565,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujuyv3-dta0w",
+      "name": "Vulnerability report is ignored or misread",
+      "kind": "goal",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 1620,
+      "y": 470,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujvkcp-fonml",
+      "name": "Ignore or misread vulnerability report",
+      "kind": "task",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 1620,
+      "y": 565,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-cdev-task-unpinned-ranges",
+      "name": "Declare unpinned version ranges",
+      "kind": "task",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 1080,
+      "y": 565,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-cdev-task-vendored",
+      "name": "Vendor third-party code without declaring it",
+      "kind": "task",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 1260,
+      "y": 565,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-cdev-goal-integrity-target",
+      "name": "Analysis target is not pinned",
+      "kind": "goal",
+      "actorId": "actor-mwuiz9e8-w6l15",
+      "x": 1800,
+      "y": 470,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujzbun-s1s9a",
+      "name": "Certificate authenticity or validity is not checked",
+      "kind": "goal",
+      "actorId": "actor-mwuizs0v-72lhi",
+      "x": 2163.630783279221,
+      "y": 527.7132372835497,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwujze0w-sa8e3",
+      "name": "Wrong repository or commit is analyzed",
+      "kind": "goal",
+      "actorId": "actor-mwuizs0v-72lhi",
+      "x": 2124.0679958062774,
+      "y": 611.7937466179653,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwuk0qmj-4i4rt",
+      "name": "Trust Certificate without on-chain hash check",
+      "kind": "task",
+      "actorId": "actor-mwuizs0v-72lhi",
+      "x": 2346.3944128787884,
+      "y": 477.4979707792208,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwuk0sqq-zh6fl",
+      "name": "Use outdated or revoked Certificate",
+      "kind": "task",
+      "actorId": "actor-mwuizs0v-72lhi",
+      "x": 2119.751843208874,
+      "y": 426.5825385551948,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mwuka1me-qoin1",
+      "name": "Submit wrong repository URL",
+      "kind": "task",
+      "actorId": "actor-mwuizs0v-72lhi",
+      "x": 2336.7967058982686,
+      "y": 593.1832555465367,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    }
+  ],
+  "links": [
+    {
+      "id": "link-mwuj1fgz-2nj44",
+      "sourceId": "actor-mwuiz9e8-w6l15",
+      "targetId": "actor-mwuiy23d-ls805",
+      "kind": "isA"
+    },
+    {
+      "id": "link-mwuj1ljv-obka6",
+      "sourceId": "actor-mwuizs0v-72lhi",
+      "targetId": "actor-mwuiy23d-ls805",
+      "kind": "isA"
+    },
+    {
+      "id": "link-mwuji1ly-53qk7",
+      "sourceId": "el-mwujh45h-v18u8",
+      "targetId": "el-cdev-goal-integrity-target",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mwujk50l-knyp0",
+      "sourceId": "el-mwujjzyt-v2ydr",
+      "targetId": "el-mwujastk-xshrz",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mwujusxh-ok4gi",
+      "sourceId": "el-mwujp034-23wko",
+      "targetId": "el-mwujlkn4-ug2ml",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mwujwbua-2kuxe",
+      "sourceId": "el-mwujvkcp-fonml",
+      "targetId": "el-mwujuyv3-dta0w",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mwukeia1-4z0b6",
+      "sourceId": "el-mwuk0qmj-4i4rt",
+      "targetId": "el-mwujzbun-s1s9a",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mwukejf0-p8y7m",
+      "sourceId": "el-mwuk0sqq-zh6fl",
+      "targetId": "el-mwujzbun-s1s9a",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mwukekea-7uy8r",
+      "sourceId": "el-mwuka1me-qoin1",
+      "targetId": "el-mwujze0w-sa8e3",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-cdev-or-ranges",
+      "sourceId": "el-cdev-task-unpinned-ranges",
+      "targetId": "el-mwujastk-xshrz",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-cdev-or-vendored",
+      "sourceId": "el-cdev-task-vendored",
+      "targetId": "el-mwujastk-xshrz",
+      "kind": "orRefinement"
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "dep-misuse-sbom",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-res-sbom",
+      "dependeeActorId": "actor-mwuiz9e8-w6l15",
+      "dependeeElementId": "el-mwujastk-xshrz",
+      "dependumName": "SBOM reliability",
+      "dependumKind": "goal",
+      "x": 780,
+      "y": 470,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-auth",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-auth",
+      "dependeeActorId": "actor-mwuiz9e8-w6l15",
+      "dependeeElementId": "el-mwujlkn4-ug2ml",
+      "dependumName": "Authentication",
+      "dependumKind": "goal",
+      "x": 780,
+      "y": 560,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-report",
+      "dependerActorId": "actor-ver-05",
+      "dependerElementId": "el-ver-task-report",
+      "dependeeActorId": "actor-mwuiz9e8-w6l15",
+      "dependeeElementId": "el-mwujuyv3-dta0w",
+      "dependumName": "Vulnerability report",
+      "dependumKind": "resource",
+      "x": 780,
+      "y": 650,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-dev-target",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-fetch",
+      "dependeeActorId": "actor-mwuiz9e8-w6l15",
+      "dependeeElementId": "el-cdev-goal-integrity-target",
+      "dependumName": "Analysis target integrity",
+      "dependumKind": "goal",
+      "x": 780,
+      "y": 740,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-certificate",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-res-cert",
+      "dependeeActorId": "actor-mwuizs0v-72lhi",
+      "dependeeElementId": "el-mwujzbun-s1s9a",
+      "dependumName": "Certificate",
+      "dependumKind": "resource",
+      "x": 1940,
+      "y": 470,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-request-target",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-fetch",
+      "dependeeActorId": "actor-mwuizs0v-72lhi",
+      "dependeeElementId": "el-mwujze0w-sa8e3",
+      "dependumName": "Analysis target",
+      "dependumKind": "goal",
+      "x": 1940,
+      "y": 560,
+      "customProperties": {}
+    }
+  ],
+  "metadata": {
+    "author": "",
+    "description": "",
+    "createdAt": "",
+    "updatedAt": "2026-11-27T12:00:00.000Z"
+  }
+}

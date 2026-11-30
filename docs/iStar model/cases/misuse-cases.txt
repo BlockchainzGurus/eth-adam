@@ -1,0 +1,399 @@
+{
+  "actors": [
+    {
+      "id": "actor-sys-03",
+      "text": "System",
+      "type": "istar.Actor",
+      "x": 0.0,
+      "y": 0.0,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-sys-task-auth",
+          "text": "Authenticate Developer and Requester",
+          "type": "istar.Task",
+          "x": 80.0,
+          "y": 110.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-fetch",
+          "text": "Validate target & fetch pinned Code",
+          "type": "istar.Task",
+          "x": 300.0,
+          "y": 110.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-sbom",
+          "text": "Generate SBOM",
+          "type": "istar.Task",
+          "x": 520.0,
+          "y": 110.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-res-code",
+          "text": "Code",
+          "type": "istar.Resource",
+          "x": 300.0,
+          "y": 220.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-providever",
+          "text": "Provide verification of saved results",
+          "type": "istar.Task",
+          "x": 740.0,
+          "y": 110.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-res-sbom",
+          "text": "SBOM",
+          "type": "istar.Resource",
+          "x": 520.0,
+          "y": 220.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-res-cert",
+          "text": "Certificate",
+          "type": "istar.Resource",
+          "x": 740.0,
+          "y": 220.0,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-ver-05",
+      "text": "Verifier",
+      "type": "istar.Actor",
+      "x": 0.0,
+      "y": 380.0,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-ver-task-report",
+          "text": "Produce vulnerability report",
+          "type": "istar.Task",
+          "x": 110.80439814814818,
+          "y": 511.9155092592593,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mwuiy23d-ls805",
+      "text": "Clumsy User",
+      "type": "istar.Actor",
+      "x": 1250.0,
+      "y": 0.0,
+      "customProperties": {},
+      "nodes": []
+    },
+    {
+      "id": "actor-mwuiz9e8-w6l15",
+      "text": "Clumsy Developer",
+      "type": "istar.Actor",
+      "x": 876.0,
+      "y": 380.0,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mwujastk-xshrz",
+          "text": "SBOM is incomplete or inaccurate",
+          "type": "istar.Goal",
+          "x": 900.0,
+          "y": 470.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwujh45h-v18u8",
+          "text": "Submit a mutable branch instead of a commit SHA",
+          "type": "istar.Task",
+          "x": 1800.0,
+          "y": 565.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwujjzyt-v2ydr",
+          "text": "Commit manifest without lockfile",
+          "type": "istar.Task",
+          "x": 900.0,
+          "y": 565.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwujlkn4-ug2ml",
+          "text": "Authentication is weakened",
+          "type": "istar.Goal",
+          "x": 1440.0,
+          "y": 470.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwujp034-23wko",
+          "text": "Reuse weak credentials",
+          "type": "istar.Task",
+          "x": 1440.0,
+          "y": 565.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwujuyv3-dta0w",
+          "text": "Vulnerability report is ignored or misread",
+          "type": "istar.Goal",
+          "x": 1620.0,
+          "y": 470.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwujvkcp-fonml",
+          "text": "Ignore or misread vulnerability report",
+          "type": "istar.Task",
+          "x": 1620.0,
+          "y": 565.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-cdev-task-unpinned-ranges",
+          "text": "Declare unpinned version ranges",
+          "type": "istar.Task",
+          "x": 1080.0,
+          "y": 565.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-cdev-task-vendored",
+          "text": "Vendor third-party code without declaring it",
+          "type": "istar.Task",
+          "x": 1260.0,
+          "y": 565.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-cdev-goal-integrity-target",
+          "text": "Analysis target is not pinned",
+          "type": "istar.Goal",
+          "x": 1800.0,
+          "y": 470.0,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mwuizs0v-72lhi",
+      "text": "Clumsy Requester",
+      "type": "istar.Actor",
+      "x": 2075.9841044372297,
+      "y": 380.0864955357143,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mwujzbun-s1s9a",
+          "text": "Certificate authenticity or validity is not checked",
+          "type": "istar.Goal",
+          "x": 2163.630783279221,
+          "y": 527.7132372835497,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwujze0w-sa8e3",
+          "text": "Wrong repository or commit is analyzed",
+          "type": "istar.Goal",
+          "x": 2124.0679958062774,
+          "y": 611.7937466179653,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwuk0qmj-4i4rt",
+          "text": "Trust Certificate without on-chain hash check",
+          "type": "istar.Task",
+          "x": 2346.3944128787884,
+          "y": 477.4979707792208,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwuk0sqq-zh6fl",
+          "text": "Use outdated or revoked Certificate",
+          "type": "istar.Task",
+          "x": 2119.751843208874,
+          "y": 426.5825385551948,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mwuka1me-qoin1",
+          "text": "Submit wrong repository URL",
+          "type": "istar.Task",
+          "x": 2336.796705898269,
+          "y": 593.1832555465367,
+          "customProperties": {}
+        }
+      ]
+    }
+  ],
+  "orphans": [],
+  "dependencies": [
+    {
+      "id": "dep-misuse-sbom",
+      "text": "SBOM reliability",
+      "type": "istar.Goal",
+      "x": 780.0,
+      "y": 470.0,
+      "source": "el-sys-res-sbom",
+      "target": "el-mwujastk-xshrz",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-auth",
+      "text": "Authentication",
+      "type": "istar.Goal",
+      "x": 780.0,
+      "y": 560.0,
+      "source": "el-sys-task-auth",
+      "target": "el-mwujlkn4-ug2ml",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-report",
+      "text": "Vulnerability report",
+      "type": "istar.Resource",
+      "x": 780.0,
+      "y": 650.0,
+      "source": "el-ver-task-report",
+      "target": "el-mwujuyv3-dta0w",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-dev-target",
+      "text": "Analysis target integrity",
+      "type": "istar.Goal",
+      "x": 780.0,
+      "y": 740.0,
+      "source": "el-sys-task-fetch",
+      "target": "el-cdev-goal-integrity-target",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-certificate",
+      "text": "Certificate",
+      "type": "istar.Resource",
+      "x": 1940.0,
+      "y": 470.0,
+      "source": "el-sys-res-cert",
+      "target": "el-mwujzbun-s1s9a",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-request-target",
+      "text": "Analysis target",
+      "type": "istar.Goal",
+      "x": 1940.0,
+      "y": 560.0,
+      "source": "el-sys-task-fetch",
+      "target": "el-mwujze0w-sa8e3",
+      "customProperties": {}
+    }
+  ],
+  "links": [
+    {
+      "id": "link-mwuj1fgz-2nj44",
+      "type": "istar.IsALink",
+      "source": "actor-mwuiz9e8-w6l15",
+      "target": "actor-mwuiy23d-ls805"
+    },
+    {
+      "id": "link-mwuj1ljv-obka6",
+      "type": "istar.IsALink",
+      "source": "actor-mwuizs0v-72lhi",
+      "target": "actor-mwuiy23d-ls805"
+    },
+    {
+      "id": "link-mwuji1ly-53qk7",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mwujh45h-v18u8",
+      "target": "el-cdev-goal-integrity-target"
+    },
+    {
+      "id": "link-mwujk50l-knyp0",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mwujjzyt-v2ydr",
+      "target": "el-mwujastk-xshrz"
+    },
+    {
+      "id": "link-mwujusxh-ok4gi",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mwujp034-23wko",
+      "target": "el-mwujlkn4-ug2ml"
+    },
+    {
+      "id": "link-mwujwbua-2kuxe",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mwujvkcp-fonml",
+      "target": "el-mwujuyv3-dta0w"
+    },
+    {
+      "id": "link-mwukeia1-4z0b6",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mwuk0qmj-4i4rt",
+      "target": "el-mwujzbun-s1s9a"
+    },
+    {
+      "id": "link-mwukejf0-p8y7m",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mwuk0sqq-zh6fl",
+      "target": "el-mwujzbun-s1s9a"
+    },
+    {
+      "id": "link-mwukekea-7uy8r",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mwuka1me-qoin1",
+      "target": "el-mwujze0w-sa8e3"
+    },
+    {
+      "id": "link-cdev-or-ranges",
+      "type": "istar.OrRefinementLink",
+      "source": "el-cdev-task-unpinned-ranges",
+      "target": "el-mwujastk-xshrz"
+    },
+    {
+      "id": "link-cdev-or-vendored",
+      "type": "istar.OrRefinementLink",
+      "source": "el-cdev-task-vendored",
+      "target": "el-mwujastk-xshrz"
+    }
+  ],
+  "display": {
+    "actor-sys-03": {
+      "collapsed": false,
+      "width": 920.0,
+      "height": 320.0
+    },
+    "actor-mwuiy23d-ls805": {
+      "collapsed": true,
+      "width": 280.0,
+      "height": 240.0
+    },
+    "actor-mwuiz9e8-w6l15": {
+      "collapsed": false,
+      "width": 1040.0,
+      "height": 260.0
+    },
+    "actor-mwuizs0v-72lhi": {
+      "collapsed": false,
+      "width": 421.75162886100406,
+      "height": 294.94329150579154
+    },
+    "actor-ver-05": {
+      "collapsed": false,
+      "width": 351.3686342592593,
+      "height": 252.58969907407413
+    }
+  },
+  "tool": "pistar.2.1.0",
+  "istar": "2.0",
+  "saveDate": "2026-11-27T12:00:00.000Z",
+  "name": "eth-adam - Misuse Cases (iStar 2.0)"
+}
