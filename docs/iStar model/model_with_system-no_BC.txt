@@ -160,208 +160,224 @@
       "id": "actor-sys-03",
       "text": "System",
       "type": "istar.Actor",
-      "x": 960,
-      "y": 0,
+      "x": 965,
+      "y": -84,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-sys-qual-quality",
           "text": "Analyze quality of software",
           "type": "istar.Quality",
-          "x": 1260,
-          "y": 75,
+          "x": 1265,
+          "y": -9,
           "customProperties": {}
         },
         {
           "id": "el-sys-qual-integrity",
           "text": "Integrity and traceability of results",
           "type": "istar.Quality",
-          "x": 1620,
-          "y": 75,
+          "x": 1625,
+          "y": -9,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-auth",
           "text": "Manage user authentication",
           "type": "istar.Goal",
-          "x": 1000,
-          "y": 185,
+          "x": 1005,
+          "y": 101,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-coord",
           "text": "Coordinate analysis systems",
           "type": "istar.Goal",
-          "x": 1260,
-          "y": 185,
+          "x": 1265,
+          "y": 101,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-trace",
           "text": "Generate component traceability (SBOM)",
           "type": "istar.Goal",
-          "x": 1525,
-          "y": 185,
+          "x": 1530,
+          "y": 101,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-save",
           "text": "Save results",
           "type": "istar.Goal",
-          "x": 1790,
-          "y": 185,
+          "x": 1795,
+          "y": 101,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-auth",
           "text": "Authenticate Developer and Requester",
           "type": "istar.Task",
-          "x": 1000,
-          "y": 295,
+          "x": 1005,
+          "y": 211,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-fetch",
           "text": "Validate target & fetch pinned Code",
           "type": "istar.Task",
-          "x": 1175,
-          "y": 295,
+          "x": 1180,
+          "y": 211,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-dispatch",
           "text": "Dispatch pinned Code to Security Analyzers",
           "type": "istar.Task",
-          "x": 1350,
-          "y": 295,
+          "x": 1355,
+          "y": 211,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-aggregate",
           "text": "Aggregate analysis reports",
           "type": "istar.Task",
-          "x": 1525,
-          "y": 295,
+          "x": 1530,
+          "y": 211,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-sbom",
           "text": "Generate SBOM",
           "type": "istar.Task",
-          "x": 1700,
-          "y": 295,
+          "x": 1705,
+          "y": 211,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-issue",
           "text": "Issue security Certificate",
           "type": "istar.Task",
-          "x": 1875,
-          "y": 295,
+          "x": 1880,
+          "y": 211,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-code",
           "text": "Code",
           "type": "istar.Resource",
-          "x": 1350,
-          "y": 405,
+          "x": 1355,
+          "y": 321,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-store",
           "text": "Store full Certificate off-chain",
           "type": "istar.Task",
-          "x": 1513,
-          "y": 423,
+          "x": 1518,
+          "y": 339,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-anchor",
           "text": "Anchor Certificate, SBOM & commit hashes on-chain",
           "type": "istar.Task",
-          "x": 1700,
-          "y": 405,
+          "x": 1705,
+          "y": 321,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-providever",
           "text": "Provide verification of saved results",
           "type": "istar.Task",
-          "x": 1875,
-          "y": 405,
+          "x": 1880,
+          "y": 321,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-sbom",
           "text": "SBOM",
           "type": "istar.Resource",
-          "x": 1530,
-          "y": 536,
+          "x": 1535,
+          "y": 452,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-cert",
           "text": "Certificate",
           "type": "istar.Resource",
-          "x": 1700,
-          "y": 515,
+          "x": 1705,
+          "y": 431,
           "customProperties": {}
         },
         {
           "id": "el-mx4hcfau-jqexr",
           "text": "Immutability and non-repudiation",
           "type": "istar.Quality",
-          "x": 2103,
-          "y": 30,
+          "x": 2109,
+          "y": -54,
           "customProperties": {}
         },
         {
           "id": "el-mx4hdyir-c2pfv",
           "text": "Register Certificate, SBOM & commit",
           "type": "istar.Task",
-          "x": 1988,
-          "y": 169,
+          "x": 1993,
+          "y": 85,
           "customProperties": {}
         },
         {
           "id": "el-mx4hekxa-f19ur",
           "text": "Return anchored hash proofs",
           "type": "istar.Task",
-          "x": 2193,
-          "y": 172,
+          "x": 2198,
+          "y": 88,
           "customProperties": {}
         },
         {
           "id": "el-mx4hptn3-1qi91",
           "text": "Hashed certificate",
           "type": "istar.Resource",
-          "x": 2046,
-          "y": 422,
+          "x": 2052,
+          "y": 338,
           "customProperties": {}
         },
         {
           "id": "el-mx4hr15r-2fctw",
           "text": "Hashed SBOM",
           "type": "istar.Resource",
-          "x": 2122,
-          "y": 302,
+          "x": 2127,
+          "y": 218,
           "customProperties": {}
         },
         {
           "id": "el-mx4hrcqf-ffidu",
           "text": "Hashed commit",
           "type": "istar.Resource",
-          "x": 1993,
-          "y": 337,
+          "x": 1998,
+          "y": 254,
           "customProperties": {}
         },
         {
           "id": "el-mx4ht5e5-fuvey",
           "text": "On chain hash proofs",
           "type": "istar.Resource",
-          "x": 2207,
-          "y": 526,
+          "x": 2212,
+          "y": 442,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx4jny51-zp3tp",
+          "text": "Trace of work",
+          "type": "istar.Task",
+          "x": 1834,
+          "y": 409,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx4jo6xp-56i7p",
+          "text": "Proof of work",
+          "type": "istar.Resource",
+          "x": 1971,
+          "y": 488,
           "customProperties": {}
         }
       ]
@@ -394,8 +410,8 @@
           "id": "el-ver-task-report",
           "text": "Produce vulnerability report",
           "type": "istar.Task",
-          "x": 1560,
-          "y": 905,
+          "x": 1542,
+          "y": 918,
           "customProperties": {}
         }
       ]
@@ -872,6 +888,18 @@
       "type": "istar.NeededByLink",
       "source": "el-mx4ht5e5-fuvey",
       "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-mx4johha-v17jx",
+      "type": "istar.NeededByLink",
+      "source": "el-mx4jo6xp-56i7p",
+      "target": "el-mx4jny51-zp3tp"
+    },
+    {
+      "id": "link-mx4jom5c-aor45",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx4jny51-zp3tp",
+      "target": "el-sys-goal-save"
     }
   ],
   "display": {
@@ -913,6 +941,6 @@
   },
   "tool": "pistar.2.1.0",
   "istar": "2.0",
-  "saveDate": "2026-12-01T09:29:21.383Z",
+  "saveDate": "2026-12-01T10:20:20.370Z",
   "name": "eth-adam - Supply Chain Roles Plus System (iStar 2.0)"
 }
