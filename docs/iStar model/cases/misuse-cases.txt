@@ -4,82 +4,90 @@
       "id": "actor-sys-03",
       "text": "System",
       "type": "istar.Actor",
-      "x": 0.0,
-      "y": 0.0,
+      "x": 790.8940217391305,
+      "y": -316.92391304347825,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-sys-task-auth",
           "text": "Authenticate Developer and Requester",
           "type": "istar.Task",
-          "x": 80.0,
-          "y": 110.0,
+          "x": 870.8940217391305,
+          "y": -206.92391304347825,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-fetch",
           "text": "Validate target & fetch pinned Code",
           "type": "istar.Task",
-          "x": 300.0,
-          "y": 110.0,
+          "x": 1090.8940217391305,
+          "y": -206.92391304347825,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-sbom",
           "text": "Generate SBOM",
           "type": "istar.Task",
-          "x": 520.0,
-          "y": 110.0,
+          "x": 1310.8940217391305,
+          "y": -206.92391304347825,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-code",
           "text": "Code",
           "type": "istar.Resource",
-          "x": 300.0,
-          "y": 220.0,
+          "x": 1090.8940217391305,
+          "y": -96.92391304347824,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-providever",
           "text": "Provide verification of saved results",
           "type": "istar.Task",
-          "x": 740.0,
-          "y": 110.0,
+          "x": 1530.8940217391307,
+          "y": -206.92391304347825,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-sbom",
           "text": "SBOM",
           "type": "istar.Resource",
-          "x": 520.0,
-          "y": 220.0,
+          "x": 1310.8940217391305,
+          "y": -96.92391304347824,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-cert",
           "text": "Certificate",
           "type": "istar.Resource",
-          "x": 740.0,
-          "y": 220.0,
+          "x": 1530.8940217391307,
+          "y": -96.92391304347824,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx4ia5zu-c0jhr",
+          "text": "Login",
+          "type": "istar.Resource",
+          "x": 875.2516983695652,
+          "y": -98.00849184782612,
           "customProperties": {}
         }
       ]
     },
     {
       "id": "actor-ver-05",
-      "text": "Verifier",
+      "text": "Security Analyzer",
       "type": "istar.Actor",
-      "x": 0.0,
-      "y": 380.0,
+      "x": 1598.421875,
+      "y": 845.328125,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-ver-task-report",
           "text": "Produce vulnerability report",
           "type": "istar.Task",
-          "x": 110.80439814814818,
-          "y": 511.9155092592593,
+          "x": 1709.2262731481485,
+          "y": 977.2436342592594,
           "customProperties": {}
         }
       ]
@@ -88,8 +96,8 @@
       "id": "actor-mwuiy23d-ls805",
       "text": "Clumsy User",
       "type": "istar.Actor",
-      "x": 1250.0,
-      "y": 0.0,
+      "x": 1703.234375,
+      "y": 12.59375,
       "customProperties": {},
       "nodes": []
     },
@@ -187,48 +195,64 @@
       "id": "actor-mwuizs0v-72lhi",
       "text": "Clumsy Requester",
       "type": "istar.Actor",
-      "x": 2075.9841044372297,
-      "y": 380.0864955357143,
+      "x": 2080.0,
+      "y": 380.0,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-mwujzbun-s1s9a",
           "text": "Certificate authenticity or validity is not checked",
           "type": "istar.Goal",
-          "x": 2163.630783279221,
-          "y": 527.7132372835497,
+          "x": 2190.0,
+          "y": 470.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-creq-goal-sbom-unverified",
+          "text": "SBOM integrity or freshness is not checked",
+          "type": "istar.Goal",
+          "x": 2500.0,
+          "y": 470.0,
           "customProperties": {}
         },
         {
           "id": "el-mwujze0w-sa8e3",
           "text": "Wrong repository or commit is analyzed",
           "type": "istar.Goal",
-          "x": 2124.0679958062774,
-          "y": 611.7937466179653,
+          "x": 2700.0,
+          "y": 470.0,
           "customProperties": {}
         },
         {
           "id": "el-mwuk0qmj-4i4rt",
           "text": "Trust Certificate without on-chain hash check",
           "type": "istar.Task",
-          "x": 2346.3944128787884,
-          "y": 477.4979707792208,
+          "x": 2110.0,
+          "y": 565.0,
           "customProperties": {}
         },
         {
           "id": "el-mwuk0sqq-zh6fl",
           "text": "Use outdated or revoked Certificate",
           "type": "istar.Task",
-          "x": 2119.751843208874,
-          "y": 426.5825385551948,
+          "x": 2300.0,
+          "y": 565.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-creq-task-cached-sbom",
+          "text": "Use cached or outdated SBOM without on-chain hash check",
+          "type": "istar.Task",
+          "x": 2500.0,
+          "y": 565.0,
           "customProperties": {}
         },
         {
           "id": "el-mwuka1me-qoin1",
           "text": "Submit wrong repository URL",
           "type": "istar.Task",
-          "x": 2336.796705898269,
-          "y": 593.1832555465367,
+          "x": 2700.0,
+          "y": 565.0,
           "customProperties": {}
         }
       ]
@@ -236,16 +260,6 @@
   ],
   "orphans": [],
   "dependencies": [
-    {
-      "id": "dep-misuse-sbom",
-      "text": "SBOM reliability",
-      "type": "istar.Goal",
-      "x": 780.0,
-      "y": 470.0,
-      "source": "el-sys-res-sbom",
-      "target": "el-mwujastk-xshrz",
-      "customProperties": {}
-    },
     {
       "id": "dep-misuse-auth",
       "text": "Authentication",
@@ -278,12 +292,22 @@
     },
     {
       "id": "dep-misuse-certificate",
-      "text": "Certificate",
-      "type": "istar.Resource",
-      "x": 1940.0,
-      "y": 470.0,
-      "source": "el-sys-res-cert",
+      "text": "Certificate verification",
+      "type": "istar.Goal",
+      "x": 1947.209275524068,
+      "y": 451.650936529503,
+      "source": "el-sys-task-providever",
       "target": "el-mwujzbun-s1s9a",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-sbom-verification",
+      "text": "SBOM verification",
+      "type": "istar.Goal",
+      "x": 1945.0,
+      "y": 505.0,
+      "source": "el-sys-task-providever",
+      "target": "el-creq-goal-sbom-unverified",
       "customProperties": {}
     },
     {
@@ -291,9 +315,19 @@
       "text": "Analysis target",
       "type": "istar.Goal",
       "x": 1940.0,
-      "y": 560.0,
+      "y": 590.0,
       "source": "el-sys-task-fetch",
       "target": "el-mwujze0w-sa8e3",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mx4injom-63heo",
+      "text": "SBOM reliability",
+      "type": "istar.Goal",
+      "x": 777.5764266304348,
+      "y": 382.5669157608696,
+      "source": "el-sys-task-sbom",
+      "target": "el-mwujastk-xshrz",
       "customProperties": {}
     }
   ],
@@ -347,6 +381,12 @@
       "target": "el-mwujzbun-s1s9a"
     },
     {
+      "id": "link-creq-or-cached-sbom",
+      "type": "istar.OrRefinementLink",
+      "source": "el-creq-task-cached-sbom",
+      "target": "el-creq-goal-sbom-unverified"
+    },
+    {
       "id": "link-mwukekea-7uy8r",
       "type": "istar.OrRefinementLink",
       "source": "el-mwuka1me-qoin1",
@@ -363,19 +403,45 @@
       "type": "istar.OrRefinementLink",
       "source": "el-cdev-task-vendored",
       "target": "el-mwujastk-xshrz"
+    },
+    {
+      "id": "link-mx4ibk3l-13uzq",
+      "type": "istar.NeededByLink",
+      "source": "el-mx4ia5zu-c0jhr",
+      "target": "el-sys-task-auth"
+    },
+    {
+      "id": "link-mx4ic64k-80a55",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-code",
+      "target": "el-sys-task-fetch"
+    },
+    {
+      "id": "link-mx4icq83-jce55",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-code",
+      "target": "el-sys-task-sbom"
+    },
+    {
+      "id": "link-mx4icx4b-hea3c",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-sbom",
+      "target": "el-sys-task-sbom"
+    },
+    {
+      "id": "link-mx4id1w3-umlvp",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-sbom",
+      "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-mx4id615-vl20b",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-cert",
+      "target": "el-sys-task-providever"
     }
   ],
   "display": {
-    "actor-sys-03": {
-      "collapsed": false,
-      "width": 920.0,
-      "height": 320.0
-    },
-    "actor-mwuiy23d-ls805": {
-      "collapsed": true,
-      "width": 280.0,
-      "height": 240.0
-    },
     "actor-mwuiz9e8-w6l15": {
       "collapsed": false,
       "width": 1040.0,
@@ -383,13 +449,23 @@
     },
     "actor-mwuizs0v-72lhi": {
       "collapsed": false,
-      "width": 421.75162886100406,
-      "height": 294.94329150579154
+      "width": 780.0,
+      "height": 270.0
     },
     "actor-ver-05": {
       "collapsed": false,
       "width": 351.3686342592593,
       "height": 252.58969907407413
+    },
+    "actor-sys-03": {
+      "collapsed": false,
+      "width": 992.5703125,
+      "height": 324.42153532608694
+    },
+    "actor-mwuiy23d-ls805": {
+      "collapsed": true,
+      "width": 280.0,
+      "height": 240.0
     }
   },
   "tool": "pistar.2.1.0",
