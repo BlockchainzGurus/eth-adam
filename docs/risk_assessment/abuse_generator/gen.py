@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json, re, copy, sys
 from data import *
+import os
 
 STRIDE_NAME = {"S":"Spoofing","T":"Tampering","R":"Repudiation","I":"Information disclosure","D":"Denial of service",
                "E":"Elevation of privilege","N":"Danger","U":"Unreliability","A":"Absence of resilience"}

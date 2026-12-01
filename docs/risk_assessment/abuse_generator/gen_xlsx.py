@@ -42,7 +42,7 @@ def formulas(r, g0, g1):
                f'IF(AND(AG{r}>0,Z{r}+AF{r}<B{r},AG{r}=MAX(AG${g0}:AG${g1})),"SELECTED","alternative"))')
 
 r = 7
-order = ["CODE","SBOM","CERT","KEY","SVC"]
+order = ["LOGIN","CODE","SBOM","CERT"]
 for a in order:
     name, vmin, vmax, _ = ASSETS[a]
     for c in [x for x in CASES if x['asset']==a]:
@@ -88,14 +88,19 @@ title = 'eth-adam — Oracles for Software Bill of Materials on DLT'
 po['B1'] = title
 ws['C1'] = title.replace(' — ', ': ')
 scale = po['C10'].value
-for rr, a in ((9,'KEY'), (10,'SVC')):
+# Policy Objectives: Login aggiunto in testa (riga 6), gli altri asset scendono di una riga
+rows = [('LOGIN',)] + [(k,) for k in ('CODE','SBOM','CERT')]
+oldobj = {po[f'A{r}'].value: (po[f'B{r}'].value, po[f'C{r}'].value) for r in (6,7,8)}
+for i, (a,) in enumerate(rows):
+    rr = 6 + i
     name, vmin, vmax, obj = ASSETS[a]
     for col in 'ABC':
         src = po[f'{col}8']; dst = po[f'{col}{rr}']
         dst.font, dst.fill, dst.border, dst.alignment = ccopy(src.font), ccopy(src.fill), ccopy(src.border), ccopy(src.alignment)
-    po[f'A{rr}'] = name; po[f'B{rr}'] = f'{vmin}-{vmax}'; po[f'C{rr}'] = obj
-po.row_dimensions[9].height = po.row_dimensions[8].height
-po.row_dimensions[10].height = po.row_dimensions[8].height
+    po[f'A{rr}'] = name; po[f'B{rr}'] = f'{vmin}-{vmax}'
+    po[f'C{rr}'] = obj if obj else oldobj[name][1]
+    po.row_dimensions[rr].height = po.row_dimensions[8].height
+po['A10'] = None; po['C10'] = None
 po['A12'] = 'Scale Note'; po['C12'] = scale
 po['A12'].font = ccopy(po['A10'].font) if po['A10'].font else po['A12'].font
 po['C12'].alignment = openpyxl.styles.Alignment(wrap_text=True, vertical='top')

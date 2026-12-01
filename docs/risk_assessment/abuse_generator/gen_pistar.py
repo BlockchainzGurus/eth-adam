@@ -9,13 +9,6 @@ for a in actors:
 links = [l for l in lr['links'] if l['source'] in ids and l['target'] in ids]
 deps = [d for d in lr['dependencies'] if d['source'] in ids and d['target'] in ids]
 display = {k: v for k, v in lr['display'].items() if k in ids}
-sysa = next(a for a in actors if a['text'] == 'System')
-sysa['nodes'] += [
-    {"id": "el-sys-res-keys", "text": "Signing keys", "type": "istar.Resource", "x": 1875, "y": 515, "customProperties": {}},
-    {"id": "el-sys-res-queue", "text": "Analysis queue & GPU", "type": "istar.Resource", "x": 1175, "y": 405, "customProperties": {}},
-]
-links += [{"id": "link-sys-keys", "type": "istar.NeededByLink", "source": "el-sys-res-keys", "target": "el-sys-task-issue"},
-          {"id": "link-sys-queue", "type": "istar.NeededByLink", "source": "el-sys-res-queue", "target": "el-sys-task-dispatch"}]
 pos = {}
 for a in actors:
     for n in a['nodes']: pos[n['id']] = (n['x'], n['y'])
@@ -44,7 +37,8 @@ def build_tree(actor_code):
             ev = next((x for x in root['children'] if x['text'] == DEV_EVADE[0]), None)
             if ev is None:
                 ev = dict(text=DEV_EVADE[0], type='Task', link='Or',
-                          children=[dict(text=t, type='Task', children=[], link='And') for t in DEV_EVADE[1]])
+                          children=[dict(text=t, type='Task', children=[], link='And') for t in DEV_EVADE[1]
+                                    if any(x.get('parent') == t for x in CASES)])
                 root['children'].append(ev)
             sub = next(x for x in ev['children'] if x['text'] == c['parent'])
             sub['children'].append(case)
@@ -99,7 +93,7 @@ y1 = 1400
 aid_ext, xe, ye = place_actor('EXT', 0, y1)
 y2 = ye + 220
 x = 0; internal = []
-for code in ['DEV', 'REQ', 'ANL', 'ADM', 'VAL']:
+for code in [k for k in ['DEV', 'REQ', 'ANL', 'VAL'] if any(c['actor'] == k for c in CASES)]:
     aid, xr, yb = place_actor(code, x, y2)
     internal.append(aid); x = xr + 80
 # attore generico Internal Attacker e is-a

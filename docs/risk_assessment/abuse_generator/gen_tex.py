@@ -1,4 +1,5 @@
 from gen import *
+ASSET_ORDER = ["LOGIN", "CODE", "SBOM", "CERT"]
 DST = sys.argv[1]
 
 def esc(s):
@@ -20,9 +21,9 @@ def an_names(a):
 L = []
 w = L.append
 w(r"""% =====================================================================
-%  Abuse case (generato da docs/risk_assessment/abuse/ - non modificare a mano
-%  i valori numerici: vanno cambiati nei dati e rigenerati, o tenuti allineati
-%  con DUAl-STRIDEv3_abuse.xlsx)
+%  Abuse case (generato da docs/risk_assessment/abuse_generator/ - non modificare a mano
+%  i valori numerici: vanno cambiati in abuse_generator/data.py e rigenerati,
+%  così restano allineati con DUAl-STRIDEv3_abuse.xlsx)
 % =====================================================================
 \section{Abuse case}
 \label{sec:abuse-case}
@@ -40,17 +41,15 @@ Ogni caso ha un identificativo \codice{AC-<attore>-<asset>-nn} (\codice{EXT} = a
 interno) che corrisponde a una o più righe della tabella DUAL-STRIDE (una riga per ogni controllo alternativo) e a un albero
 di attacco nel modello i* \emph{AD+Attackers} (Figura~\ref{fig:ad-attackers}).
 
-\paragraph{Attori attaccanti.} L'attore esterno è l'\emph{External Attacker}. Gli attaccanti interni sono specializzazioni
-(\emph{is-a}) dell'attore \emph{Internal Attacker}: \emph{Malicious Developer} (vuole un certificato per codice vulnerabile o
-malevolo), \emph{Malicious Requester} (abusa del servizio per raccogliere informazioni o esaurirne le risorse),
-\emph{Compromised Security Analyzer} (un analizzatore compromesso, anche \emph{is-a} Security Analyzer), \emph{Malicious
-Administrator} (operatore con ruoli privilegiati) e \emph{Rogue Consortium Validator} (membro del consorzio Besu che controlla
-nodi validatori).
+@@ATTORI@@
 
-\paragraph{Asset.} Oltre a \emph{Code}, \emph{SBOM} e \emph{Certificate}, l'analisi ha fatto emergere due asset del System:
-le \emph{Signing keys} (chiavi di firma di oracolo, analizzatori e amministratori: chi le possiede emette certificati validi)
-e l'\emph{Analysis service} (coda dei job, inferenza GPU, evidence store e RPC di Besu), introdotti nel modello come nuove
-risorse dell'attore System.
+\paragraph{Asset e ipotesi.} Gli asset del System sono \emph{Login} (credenziali e sessioni degli utenti), \emph{Code},
+\emph{SBOM} e \emph{Certificate}, come nel modello dei casi d'uso. Si analizzano solo repository pubblici (GitHub), mentre SBOM e
+certificato sono pubblicati per costruzione: per questo la confidenzialità riguarda soltanto il \emph{Login}. Il sistema non ha
+un ruolo di amministratore e non introduce chiavi di firma applicative: l'integrità dei risultati è affidata agli hash ancorati
+on-chain, e l'autenticità di chi li produce al controllo dell'account che invia la transazione (\codice{msg.sender}) e
+all'autenticazione del canale tra orchestratore e analizzatori (caso \codice{AC-EXT-CERT-02}). Un rischio residuo accettato è che
+un report pubblico con vulnerabilità ancora aperte possa essere letto da chiunque prima della correzione.
 
 \paragraph{Valutazione e scelta dei controlli.} Per ogni caso sono indicati probabilità e impatto inerenti (minimo e
 massimo) e almeno due controlli alternativi con costo, probabilità e impatto residui. Il R.o.C. è calcolato come
@@ -81,8 +80,8 @@ w(r"""\begin{table}[htbp]
     \toprule
     \textbf{ID} & \textbf{Attore} & \textbf{Asset} & \textbf{Rischio} & \textbf{Controllo scelto (R.o.C.\ min)}\\
     \midrule""")
-short = {"EXT":"Esterno","DEV":"Mal. Developer","REQ":"Mal. Requester","ANL":"Comp. Analyzer","ADM":"Mal. Admin","VAL":"Rogue Validator"}
-for a in ["CODE","SBOM","CERT","KEY","SVC"]:
+short = {"EXT":"Esterno","DEV":"Mal. Developer","REQ":"Mal. Requester","ANL":"Comp. Analyzer","VAL":"Rogue Validator"}
+for a in ASSET_ORDER:
     for c in [x for x in CASES if x['asset']==a]:
         S,T,rows,best = evaluate(c)
         choice = f"{esc(best['nit'])} ({num(best['roc'][0])})" if best else r"\emph{rischio tollerato}"
@@ -92,8 +91,8 @@ w(r"""    \bottomrule
 \end{table}
 """)
 
-titles = {"CODE":"Asset Code","SBOM":"Asset SBOM","CERT":"Asset Certificate","KEY":"Asset Signing keys","SVC":"Asset Analysis service"}
-for a in ["CODE","SBOM","CERT","KEY","SVC"]:
+titles = {"LOGIN":"Asset Login","CODE":"Asset Code","SBOM":"Asset SBOM","CERT":"Asset Certificate"}
+for a in ASSET_ORDER:
     w(f"\\subsection{{{titles[a]}}}\n")
     for c in [x for x in CASES if x['asset']==a]:
         S,T,rows,best = evaluate(c)
@@ -115,7 +114,7 @@ for a in ["CODE","SBOM","CERT","KEY","SVC"]:
         if c.get('res'): tree += f"; risorsa: {esc(c['res'])}"
         if c.get('parent'):
             tree = (f"ramo di \\emph{{{c['parent']}}} nell'albero \\emph{{Evade all security analyzers}} "
-                    f"(AND tra SAST, LLM e DAST); foglie: " + tree)
+                    f"(AND tra " + (lambda b: ", ".join(b[:-1]) + " e " + b[-1])(sorted({x['parent'].replace('Evade ','') for x in CASES if x.get('parent')}, key=['SAST','LLM','DAST'].index)) + "); foglie: " + tree)
         w(f"Attack tree & {tree}\\\\")
         w(f"Riferimenti & {c['refs']}\\\\")
         w(f"Rischio inerente & probabilità {num(c['p'][0])}--{num(c['p'][1])}, impatto {num(c['imp'][0])}--{num(c['imp'][1])}, "
@@ -130,11 +129,20 @@ for a in ["CODE","SBOM","CERT","KEY","SVC"]:
         w(r"\end{tabularx}")
         w(r"\end{center}" + "\n")
 
-w(r"""\paragraph{Rischi tollerati.} Per \codice{AC-INT-CERT-07} (backdoor nascosta al DAST) nessun controllo ha R.o.C.\ minimo
-positivo: il rischio è accettato perché l'attacco ha successo solo se elude \emph{anche} SAST e LLM (nodo AND dell'albero
-\emph{Evade all security analyzers}), che sono già mitigati da \codice{AC-INT-CERT-02}, \codice{-03} e \codice{-04}.
-Per \codice{AC-INT-CERT-06} (validatori del consorzio) la probabilità inerente è bassa e il costo di aumentare i validatori
-supera la riduzione di rischio: la strategia è \emph{monitorare} la produzione dei blocchi.
-""")
+tol = [c for c in CASES if evaluate(c)[3] is None]
+if tol:
+    w(r"\paragraph{Rischi tollerati.} " + " ".join(
+        f"Per \\codice{{{c['id']}}} ({esc(c['it_title'])}) nessun controllo ha R.o.C.\\ minimo positivo: il rischio è tollerato"
+        + (" perché l'attacco riesce solo eludendo anche gli altri analizzatori (nodo AND dell'albero \\emph{Evade all security analyzers})."
+           if c.get('parent') else " e monitorato.") for c in tol) + "\n")
+present = [k for k in ["DEV","REQ","ANL","VAL"] if any(c['actor']==k for c in CASES)]
+DESC = {"DEV": r"\emph{Malicious Developer} (vuole un certificato per codice vulnerabile o malevolo)",
+        "REQ": r"\emph{Malicious Requester} (utente autenticato che abusa del servizio fino a esaurirne le risorse)",
+        "ANL": r"\emph{Compromised Security Analyzer} (un analizzatore compromesso, anche \emph{is-a} Security Analyzer)",
+        "VAL": r"\emph{Rogue Consortium Validator} (membro del consorzio Besu che controlla nodi validatori)"}
+att = (r"\paragraph{Attori attaccanti.} L'attore esterno è l'\emph{External Attacker}. Gli attaccanti interni sono specializzazioni "
+       r"(\emph{is-a}) dell'attore \emph{Internal Attacker}: " + ", ".join(DESC[k] for k in present[:-1]) +
+       (" e " if len(present) > 1 else "") + DESC[present[-1]] + ".")
+L = [x.replace("@@ATTORI@@", att) for x in L]
 open(DST, 'w', encoding='utf-8').write('\n'.join(L))
 print('ok', len(L))

@@ -18,3 +18,8 @@
 
 # Secrets
 .env
+
+# Python cache
+__pycache__/
+*.pyc
+docs/risk_assessment/old/_pycache_generator*/
