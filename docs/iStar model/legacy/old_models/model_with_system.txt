@@ -307,6 +307,22 @@
           "x": 1700,
           "y": 515,
           "customProperties": {}
+        },
+        {
+          "id": "el-sys-res-login",
+          "text": "Login",
+          "type": "istar.Resource",
+          "x": 1000,
+          "y": 405,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-store-sbom",
+          "text": "Store SBOM off-chain",
+          "type": "istar.Task",
+          "x": 1350,
+          "y": 515,
+          "customProperties": {}
         }
       ]
     },
@@ -717,7 +733,7 @@
     },
     {
       "id": "link-sys-10",
-      "type": "istar.OrRefinementLink",
+      "type": "istar.AndRefinementLink",
       "source": "el-sys-task-sbom",
       "target": "el-sys-goal-trace"
     },
@@ -764,12 +780,6 @@
       "type": "istar.AndRefinementLink",
       "source": "el-sys-task-providever",
       "target": "el-sys-goal-save"
-    },
-    {
-      "id": "link-sys-18",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-cert",
-      "target": "el-sys-task-issue"
     },
     {
       "id": "link-sys-19",
@@ -834,6 +844,43 @@
       "type": "istar.IsALink",
       "source": "actor-llm-08",
       "target": "actor-ver-05"
+    },
+    {
+      "id": "link-sys-store-sbom-ref",
+      "type": "istar.AndRefinementLink",
+      "source": "el-sys-task-store-sbom",
+      "target": "el-sys-goal-trace"
+    },
+    {
+      "id": "link-sys-login-auth",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-login",
+      "target": "el-sys-task-auth"
+    },
+    {
+      "id": "link-sys-sbom-store",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-sbom",
+      "target": "el-sys-task-store-sbom"
+    },
+    {
+      "id": "link-sys-sbom-providever",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-sbom",
+      "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-sys-cert-providever",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-cert",
+      "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-sys-auth-integrity",
+      "type": "istar.ContributionLink",
+      "source": "el-sys-goal-auth",
+      "target": "el-sys-qual-integrity",
+      "label": "help"
     }
   ],
   "display": {

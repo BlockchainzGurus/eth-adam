@@ -543,6 +543,28 @@
       "width": 130,
       "height": 52,
       "customProperties": {}
+    },
+    {
+      "id": "el-sys-res-login",
+      "name": "Login",
+      "kind": "resource",
+      "actorId": "actor-sys-03",
+      "x": 992,
+      "y": 440,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-store-sbom",
+      "name": "Store SBOM off-chain",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1355,
+      "y": 431,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
     }
   ],
   "links": [
@@ -705,7 +727,7 @@
       "id": "link-sys-10",
       "sourceId": "el-sys-task-sbom",
       "targetId": "el-sys-goal-trace",
-      "kind": "orRefinement"
+      "kind": "andRefinement"
     },
     {
       "id": "link-sys-11",
@@ -750,12 +772,6 @@
       "sourceId": "el-sys-task-providever",
       "targetId": "el-sys-goal-save",
       "kind": "andRefinement"
-    },
-    {
-      "id": "link-sys-18",
-      "sourceId": "el-sys-res-cert",
-      "targetId": "el-sys-task-issue",
-      "kind": "neededBy"
     },
     {
       "id": "link-sys-19",
@@ -820,6 +836,43 @@
       "sourceId": "actor-llm-08",
       "targetId": "actor-ver-05",
       "kind": "isA"
+    },
+    {
+      "id": "link-sys-store-sbom-ref",
+      "sourceId": "el-sys-task-store-sbom",
+      "targetId": "el-sys-goal-trace",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-login-auth",
+      "sourceId": "el-sys-res-login",
+      "targetId": "el-sys-task-auth",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-sbom-store",
+      "sourceId": "el-sys-res-sbom",
+      "targetId": "el-sys-task-store-sbom",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-sbom-providever",
+      "sourceId": "el-sys-res-sbom",
+      "targetId": "el-sys-task-providever",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-cert-providever",
+      "sourceId": "el-sys-res-cert",
+      "targetId": "el-sys-task-providever",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-auth-integrity",
+      "sourceId": "el-sys-goal-auth",
+      "targetId": "el-sys-qual-integrity",
+      "kind": "contribution",
+      "value": "help"
     }
   ],
   "dependencies": [
@@ -900,9 +953,9 @@
       "dependerActorId": "actor-dev-01",
       "dependerElementId": "el-dev-task-review",
       "dependeeActorId": "actor-sys-03",
-      "dependeeElementId": "el-sys-res-cert",
-      "dependumName": "Knowing that program passed tests",
-      "dependumKind": "goal",
+      "dependeeElementId": "el-sys-task-store",
+      "dependumName": "Certificate & report",
+      "dependumKind": "resource",
       "x": 760,
       "y": 385,
       "customProperties": {}
@@ -912,9 +965,9 @@
       "dependerActorId": "actor-req-02",
       "dependerElementId": "el-req-task-verifycert",
       "dependeeActorId": "actor-sys-03",
-      "dependeeElementId": "el-sys-res-cert",
-      "dependumName": "Knowing that program passed tests",
-      "dependumKind": "goal",
+      "dependeeElementId": "el-sys-task-store",
+      "dependumName": "Certificate",
+      "dependumKind": "resource",
       "x": 760,
       "y": 765,
       "customProperties": {}
@@ -936,9 +989,9 @@
       "dependerActorId": "actor-dev-01",
       "dependerElementId": "el-dev-task-sbom",
       "dependeeActorId": "actor-sys-03",
-      "dependeeElementId": "el-sys-goal-trace",
-      "dependumName": "Detect other dependencies",
-      "dependumKind": "quality",
+      "dependeeElementId": "el-sys-task-store-sbom",
+      "dependumName": "SBOM",
+      "dependumKind": "resource",
       "x": 760,
       "y": 290,
       "customProperties": {}

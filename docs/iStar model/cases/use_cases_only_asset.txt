@@ -10,7 +10,7 @@
       "nodes": [
         {
           "id": "el-dev-qual-secure",
-          "text": "Secure software development",
+          "text": "Develop a secure code",
           "type": "istar.Quality",
           "x": 295.0,
           "y": 65.0,
@@ -18,7 +18,7 @@
         },
         {
           "id": "el-dev-task-auth",
-          "text": "Authenticate and manage session",
+          "text": "Authenticate to System",
           "type": "istar.Task",
           "x": 30.0,
           "y": 175.0,
@@ -26,7 +26,7 @@
         },
         {
           "id": "el-dev-task-submit",
-          "text": "Submit repository URL & commit SHA",
+          "text": "Submit repository URL & commit hash",
           "type": "istar.Task",
           "x": 205.0,
           "y": 175.0,
@@ -34,7 +34,7 @@
         },
         {
           "id": "el-dev-goal-sbom",
-          "text": "Software component traceability achieved",
+          "text": "Review software components",
           "type": "istar.Goal",
           "x": 380.0,
           "y": 175.0,
@@ -42,7 +42,7 @@
         },
         {
           "id": "el-dev-goal-cert",
-          "text": "Detected vulnerabilities handled",
+          "text": "Handle detected vulnerabilities",
           "type": "istar.Goal",
           "x": 555.0,
           "y": 175.0,
@@ -66,7 +66,7 @@
         },
         {
           "id": "el-dev-task-sbom",
-          "text": "Inspect generated SBOM dependencies",
+          "text": "Inspect SBOM dependencies",
           "type": "istar.Task",
           "x": 380.0,
           "y": 285.0,
@@ -74,7 +74,7 @@
         },
         {
           "id": "el-dev-task-review",
-          "text": "Review vulnerability report & Certificate",
+          "text": "Review vulnerability report & certificate",
           "type": "istar.Task",
           "x": 555.0,
           "y": 285.0,
@@ -100,7 +100,7 @@
       "nodes": [
         {
           "id": "el-req-qual-secure",
-          "text": "Confidence in software security",
+          "text": "Knowing that software is secure",
           "type": "istar.Quality",
           "x": 295.0,
           "y": 625.0,
@@ -108,7 +108,7 @@
         },
         {
           "id": "el-req-task-auth",
-          "text": "Authenticate and manage session",
+          "text": "Authenticate to System",
           "type": "istar.Task",
           "x": 30.0,
           "y": 730.0,
@@ -116,7 +116,7 @@
         },
         {
           "id": "el-req-goal-trace",
-          "text": "Software dependency traceability verified",
+          "text": "Software traceability",
           "type": "istar.Goal",
           "x": 215.0,
           "y": 730.0,
@@ -124,7 +124,7 @@
         },
         {
           "id": "el-req-goal-vuln",
-          "text": "Software security status verified",
+          "text": "Knowing vulnerability",
           "type": "istar.Goal",
           "x": 460.0,
           "y": 730.0,
@@ -140,7 +140,7 @@
         },
         {
           "id": "el-req-task-sbom",
-          "text": "Inspect SBOM & verify component hashes",
+          "text": "Inspect SBOM & verify dependencies",
           "type": "istar.Task",
           "x": 215.0,
           "y": 835.0,
@@ -148,7 +148,7 @@
         },
         {
           "id": "el-req-task-request",
-          "text": "Request security analysis on target commit",
+          "text": "Request security analysis",
           "type": "istar.Task",
           "x": 385.0,
           "y": 835.0,
@@ -156,7 +156,7 @@
         },
         {
           "id": "el-req-task-verifycert",
-          "text": "Inspect & verify Certificate on-chain proof",
+          "text": "Inspect report & verify Certificate",
           "type": "istar.Task",
           "x": 555.0,
           "y": 835.0,
@@ -181,16 +181,8 @@
       "customProperties": {},
       "nodes": [
         {
-          "id": "el-sys-qual-auth",
-          "text": "Access control and asset confidentiality",
-          "type": "istar.Quality",
-          "x": 1169.3898809523807,
-          "y": 64.52380952380952,
-          "customProperties": {}
-        },
-        {
           "id": "el-sys-qual-quality",
-          "text": "Accurate software security analysis",
+          "text": "Analyze quality of software",
           "type": "istar.Quality",
           "x": 1649.3898809523807,
           "y": 64.52380952380952,
@@ -206,7 +198,7 @@
         },
         {
           "id": "el-sys-goal-login",
-          "text": "Manage user authentication and access control",
+          "text": "Manage user authentication",
           "type": "istar.Goal",
           "x": 1169.3898809523807,
           "y": 179.52380952380952,
@@ -214,7 +206,7 @@
         },
         {
           "id": "el-sys-goal-code",
-          "text": "Coordinate security analysis on pinned Code",
+          "text": "Coordinate analysis systems",
           "type": "istar.Goal",
           "x": 1559.3898809523807,
           "y": 179.52380952380952,
@@ -222,7 +214,7 @@
         },
         {
           "id": "el-sys-goal-sbom",
-          "text": "Generate and store component traceability (SBOM)",
+          "text": "Generate component traceability (SBOM)",
           "type": "istar.Goal",
           "x": 1851.819196428571,
           "y": 206.73735119047615,
@@ -230,7 +222,7 @@
         },
         {
           "id": "el-sys-goal-cert",
-          "text": "Issue, anchor and verify security Certificate",
+          "text": "Save results",
           "type": "istar.Goal",
           "x": 2229.3898809523807,
           "y": 179.52380952380952,
@@ -241,14 +233,6 @@
           "text": "Authenticate Developer and Requester",
           "type": "istar.Task",
           "x": 1074.3898809523807,
-          "y": 309.5238095238095,
-          "customProperties": {}
-        },
-        {
-          "id": "el-sys-task-rbac",
-          "text": "Manage sessions & enforce role-based access (RBAC)",
-          "type": "istar.Task",
-          "x": 1249.3898809523807,
           "y": 309.5238095238095,
           "customProperties": {}
         },
@@ -270,7 +254,7 @@
         },
         {
           "id": "el-sys-task-aggregate",
-          "text": "Aggregate vulnerability reports",
+          "text": "Aggregate analysis reports",
           "type": "istar.Task",
           "x": 1774.3898809523807,
           "y": 309.5238095238095,
@@ -278,7 +262,7 @@
         },
         {
           "id": "el-sys-task-sbom",
-          "text": "Generate SBOM from pinned Code",
+          "text": "Generate SBOM",
           "type": "istar.Task",
           "x": 1997.27306547619,
           "y": 272.1056547619048,
@@ -286,7 +270,7 @@
         },
         {
           "id": "el-sys-task-issue",
-          "text": "Issue security Certificate from reports",
+          "text": "Issue security Certificate",
           "type": "istar.Task",
           "x": 2124.3898809523807,
           "y": 309.5238095238095,
@@ -302,7 +286,7 @@
         },
         {
           "id": "el-sys-task-store-sbom",
-          "text": "Store SBOM off-chain & provide inspection",
+          "text": "Store SBOM off-chain",
           "type": "istar.Task",
           "x": 1949.3898809523807,
           "y": 429.5238095238095,
@@ -318,7 +302,7 @@
         },
         {
           "id": "el-sys-task-providever",
-          "text": "Verify Certificate & SBOM via on-chain hash proofs",
+          "text": "Provide verification of saved results",
           "type": "istar.Task",
           "x": 2299.3898809523807,
           "y": 429.5238095238095,
@@ -554,7 +538,7 @@
     },
     {
       "id": "dep-14-sys-ver-report",
-      "text": "Vulnerability report",
+      "text": "Analysis report",
       "type": "istar.Resource",
       "x": 1800.0,
       "y": 700.0,
@@ -674,29 +658,9 @@
       "target": "el-req-task-request"
     },
     {
-      "id": "link-sys-01",
-      "type": "istar.ContributionLink",
-      "source": "el-sys-goal-login",
-      "target": "el-sys-qual-auth",
-      "label": "make"
-    },
-    {
-      "id": "link-sys-02",
-      "type": "istar.ContributionLink",
-      "source": "el-sys-goal-login",
-      "target": "el-sys-qual-integrity",
-      "label": "help"
-    },
-    {
       "id": "link-sys-03",
-      "type": "istar.AndRefinementLink",
+      "type": "istar.OrRefinementLink",
       "source": "el-sys-task-auth",
-      "target": "el-sys-goal-login"
-    },
-    {
-      "id": "link-sys-04",
-      "type": "istar.AndRefinementLink",
-      "source": "el-sys-task-rbac",
       "target": "el-sys-goal-login"
     },
     {
@@ -704,18 +668,6 @@
       "type": "istar.NeededByLink",
       "source": "el-sys-res-login",
       "target": "el-sys-task-auth"
-    },
-    {
-      "id": "link-sys-06",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-login",
-      "target": "el-sys-task-rbac"
-    },
-    {
-      "id": "link-sys-07",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-login",
-      "target": "el-sys-task-fetch"
     },
     {
       "id": "link-sys-08",
@@ -885,6 +837,20 @@
       "type": "istar.IsALink",
       "source": "actor-llm-08",
       "target": "actor-ver-05"
+    },
+    {
+      "id": "link-sys-01",
+      "type": "istar.ContributionLink",
+      "source": "el-sys-goal-login",
+      "target": "el-sys-qual-quality",
+      "label": "help"
+    },
+    {
+      "id": "link-sys-02",
+      "type": "istar.ContributionLink",
+      "source": "el-sys-goal-login",
+      "target": "el-sys-qual-integrity",
+      "label": "help"
     }
   ],
   "display": {

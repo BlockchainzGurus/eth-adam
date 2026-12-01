@@ -2,7 +2,7 @@
   "actors": [
     {
       "id": "actor-mwi7k1v5-fsa7l",
-      "text": "Varifier",
+      "text": "Security Analyzer",
       "type": "istar.Actor",
       "x": 515,
       "y": 231,
@@ -86,7 +86,7 @@
         },
         {
           "id": "el-mwi7yas9-448yb",
-          "text": "Exploit vulnerability",
+          "text": "Fix vulnerability",
           "type": "istar.Task",
           "x": 216,
           "y": 156,

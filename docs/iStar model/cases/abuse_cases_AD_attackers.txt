@@ -5,23 +5,15 @@
       "text": "System",
       "type": "istar.Actor",
       "x": 1039.3898809523807,
-      "y": -5.476190476190482,
+      "y": -5.348723370927303,
       "customProperties": {},
       "nodes": [
         {
-          "id": "el-sys-qual-auth",
-          "text": "Access control and asset confidentiality",
-          "type": "istar.Quality",
-          "x": 1169.3898809523807,
-          "y": 64.52380952380952,
-          "customProperties": {}
-        },
-        {
           "id": "el-sys-qual-quality",
-          "text": "Accurate software security analysis",
+          "text": "Analyze quality of software",
           "type": "istar.Quality",
           "x": 1649.3898809523807,
-          "y": 64.52380952380952,
+          "y": 64.6512766290727,
           "customProperties": {}
         },
         {
@@ -29,127 +21,119 @@
           "text": "Integrity and traceability of results",
           "type": "istar.Quality",
           "x": 2129.3898809523807,
-          "y": 64.52380952380952,
+          "y": 64.6512766290727,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-login",
-          "text": "Manage user authentication and access control",
+          "text": "Manage user authentication",
           "type": "istar.Goal",
           "x": 1169.3898809523807,
-          "y": 179.52380952380952,
+          "y": 179.6512766290727,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-code",
-          "text": "Coordinate security analysis on pinned Code",
+          "text": "Coordinate analysis systems",
           "type": "istar.Goal",
           "x": 1559.3898809523807,
-          "y": 179.52380952380952,
+          "y": 179.6512766290727,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-sbom",
-          "text": "Generate and store component traceability (SBOM)",
+          "text": "Generate component traceability (SBOM)",
           "type": "istar.Goal",
           "x": 1851.819196428571,
-          "y": 206.73735119047615,
+          "y": 206.86481829573933,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-cert",
-          "text": "Issue, anchor and verify security Certificate",
+          "text": "Save results",
           "type": "istar.Goal",
           "x": 2229.3898809523807,
-          "y": 179.52380952380952,
+          "y": 179.6512766290727,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-auth",
           "text": "Authenticate Developer and Requester",
           "type": "istar.Task",
-          "x": 1074.3898809523807,
-          "y": 309.5238095238095,
-          "customProperties": {}
-        },
-        {
-          "id": "el-sys-task-rbac",
-          "text": "Manage sessions & enforce role-based access (RBAC)",
-          "type": "istar.Task",
-          "x": 1249.3898809523807,
-          "y": 309.5238095238095,
+          "x": 1083.20978226817,
+          "y": 334.8198621553885,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-fetch",
           "text": "Validate target & fetch pinned Code",
           "type": "istar.Task",
-          "x": 1424.3898809523807,
-          "y": 309.5238095238095,
+          "x": 1268.5387296365911,
+          "y": 339.68417136591484,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-dispatch",
           "text": "Dispatch pinned Code to Security Analyzers",
           "type": "istar.Task",
-          "x": 1599.3898809523807,
-          "y": 309.5238095238095,
+          "x": 1546.079848057644,
+          "y": 308.51229636591484,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-aggregate",
-          "text": "Aggregate vulnerability reports",
+          "text": "Aggregate analysis reports",
           "type": "istar.Task",
-          "x": 1774.3898809523807,
-          "y": 309.5238095238095,
+          "x": 1743.5140585839597,
+          "y": 334.0920661027569,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-sbom",
-          "text": "Generate SBOM from pinned Code",
+          "text": "Generate SBOM",
           "type": "istar.Task",
           "x": 1997.27306547619,
-          "y": 272.1056547619048,
+          "y": 272.233121867168,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-issue",
-          "text": "Issue security Certificate from reports",
+          "text": "Issue security Certificate",
           "type": "istar.Task",
-          "x": 2124.3898809523807,
-          "y": 309.5238095238095,
+          "x": 2088.0740914786966,
+          "y": 344.4703555764411,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-store",
           "text": "Store full Certificate off-chain",
           "type": "istar.Task",
-          "x": 2299.3898809523807,
-          "y": 309.5238095238095,
+          "x": 2373.370144110276,
+          "y": 270.76558583959905,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-store-sbom",
-          "text": "Store SBOM off-chain & provide inspection",
+          "text": "Store SBOM off-chain",
           "type": "istar.Task",
-          "x": 1949.3898809523807,
-          "y": 429.5238095238095,
+          "x": 1942.8150454260651,
+          "y": 448.0188753132832,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-anchor",
           "text": "Anchor Certificate, SBOM & commit hashes on-chain",
           "type": "istar.Task",
-          "x": 2124.3898809523807,
-          "y": 429.5238095238095,
+          "x": 2109.291196741855,
+          "y": 424.7828555764411,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-providever",
-          "text": "Verify Certificate & SBOM via on-chain hash proofs",
+          "text": "Provide verification of saved results",
           "type": "istar.Task",
-          "x": 2299.3898809523807,
-          "y": 429.5238095238095,
+          "x": 2290.23280858396,
+          "y": 413.42594768170426,
           "customProperties": {}
         },
         {
@@ -157,15 +141,15 @@
           "text": "Login",
           "type": "istar.Resource",
           "x": 1258.0543154761904,
-          "y": 551.0119047619049,
+          "y": 551.1393718671682,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-code",
           "text": "Code",
           "type": "istar.Resource",
-          "x": 1599.3898809523807,
-          "y": 544.5238095238096,
+          "x": 1577.2887296365911,
+          "y": 561.0904213659148,
           "customProperties": {}
         },
         {
@@ -173,15 +157,15 @@
           "text": "SBOM",
           "type": "istar.Resource",
           "x": 1949.3898809523807,
-          "y": 544.5238095238096,
+          "y": 544.6512766290728,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-cert",
           "text": "Certificate",
           "type": "istar.Resource",
-          "x": 2214.3898809523807,
-          "y": 544.5238095238096,
+          "x": 2336.1990914786966,
+          "y": 537.0114739974938,
           "customProperties": {}
         }
       ]
@@ -190,32 +174,32 @@
       "id": "actor-ver-05",
       "text": "Security Analyzer",
       "type": "istar.Actor",
-      "x": 1457.243303571429,
-      "y": 797.4553571428571,
+      "x": 2603.4285714285716,
+      "y": 813.0290178571428,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-ver-qual-acc",
           "text": "Accurate vulnerability detection",
           "type": "istar.Quality",
-          "x": 1569.6949404761904,
-          "y": 851.1532738095237,
+          "x": 3021.06175820935,
+          "y": 913.8514763589964,
           "customProperties": {}
         },
         {
           "id": "el-ver-task-exec",
           "text": "Execute security analysis on pinned Code",
           "type": "istar.Task",
-          "x": 1469.6465773809527,
-          "y": 990.1227678571428,
+          "x": 2684.385093167702,
+          "y": 1003.1047166149068,
           "customProperties": {}
         },
         {
           "id": "el-ver-task-report",
           "text": "Produce vulnerability report",
           "type": "istar.Task",
-          "x": 1889.6688988095236,
-          "y": 913.1473214285712,
+          "x": 2668.712377070394,
+          "y": 891.9936594202896,
           "customProperties": {}
         }
       ]
@@ -224,8 +208,8 @@
       "id": "actor-sast-06",
       "text": "SAST",
       "type": "istar.Actor",
-      "x": 1434.8363095238094,
-      "y": 1127.9427083333337,
+      "x": 2820.055059523809,
+      "y": 525.1614583333337,
       "customProperties": {},
       "nodes": []
     },
@@ -233,8 +217,8 @@
       "id": "actor-dast-07",
       "text": "DAST",
       "type": "istar.Actor",
-      "x": 1579.4010416666667,
-      "y": 1129.8660714285716,
+      "x": 2610.229166666667,
+      "y": 550.5848214285716,
       "customProperties": {},
       "nodes": []
     },
@@ -242,8 +226,8 @@
       "id": "actor-llm-08",
       "text": "LLM",
       "type": "istar.Actor",
-      "x": 1735.279017857143,
-      "y": 1127.950148809524,
+      "x": 2976.997767857143,
+      "y": 611.1063988095241,
       "customProperties": {},
       "nodes": []
     },
@@ -251,240 +235,240 @@
       "id": "actor-abuse-ext",
       "text": "External Attacker",
       "type": "istar.Actor",
-      "x": 0,
-      "y": 1400,
+      "x": 77.6875,
+      "y": 1334.875,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-abuse-ext-001",
           "text": "Violation of Confidentiality [Login]",
           "type": "istar.Goal",
-          "x": 195,
-          "y": 1475,
+          "x": 272.6875,
+          "y": 1409.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-002",
           "text": "Credential stuffing on user accounts [AC-EXT-CRED-01]",
           "type": "istar.Task",
-          "x": 195,
-          "y": 1590,
+          "x": 272.6875,
+          "y": 1524.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-003",
           "text": "Collect leaked credential dumps",
           "type": "istar.Task",
-          "x": 40,
-          "y": 1705,
+          "x": 117.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-004",
           "text": "Automate low-rate login attempts",
           "type": "istar.Task",
-          "x": 195,
-          "y": 1705,
+          "x": 272.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-005",
           "text": "Leaked credentials",
           "type": "istar.Resource",
-          "x": 350,
-          "y": 1705,
+          "x": 427.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-006",
           "text": "Violation of Integrity [Code]",
           "type": "istar.Goal",
-          "x": 582,
-          "y": 1475,
+          "x": 659.6875,
+          "y": 1409.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-007",
           "text": "Malicious repository exploiting the git client [AC-EXT-CODE-01]",
           "type": "istar.Task",
-          "x": 582,
-          "y": 1590,
+          "x": 659.6875,
+          "y": 1524.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-008",
           "text": "Craft repo with malicious submodule/symlink",
           "type": "istar.Task",
-          "x": 505,
-          "y": 1705,
+          "x": 582.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-009",
           "text": "Trigger clone on vulnerable git",
           "type": "istar.Task",
-          "x": 660,
-          "y": 1705,
+          "x": 737.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-010",
           "text": "Violation of Integrity [SBOM]",
           "type": "istar.Goal",
-          "x": 892,
-          "y": 1475,
+          "x": 969.6875,
+          "y": 1409.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-011",
           "text": "Tamper the evidence bundle off-chain [AC-EXT-SBOM-01]",
           "type": "istar.Task",
-          "x": 892,
-          "y": 1590,
+          "x": 969.6875,
+          "y": 1524.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-012",
           "text": "Gain write access to storage or gateway",
           "type": "istar.Task",
-          "x": 815,
-          "y": 1705,
+          "x": 892.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-013",
           "text": "Replace SBOM/report content",
           "type": "istar.Task",
-          "x": 970,
-          "y": 1705,
+          "x": 1047.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-014",
           "text": "Violation of Authenticity [Certificate]",
           "type": "istar.Goal",
-          "x": 1590,
-          "y": 1475,
+          "x": 1667.9054276315792,
+          "y": 1366.811677631579,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-015",
           "text": "Register a certificate directly on-chain [AC-EXT-CERT-01]",
           "type": "istar.Task",
-          "x": 1202,
-          "y": 1590,
+          "x": 1279.6875,
+          "y": 1524.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-016",
           "text": "Find unprotected registration function",
           "type": "istar.Task",
-          "x": 1125,
-          "y": 1705,
+          "x": 1202.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-017",
           "text": "Send forged registration transaction",
           "type": "istar.Task",
-          "x": 1280,
-          "y": 1705,
+          "x": 1357.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-018",
           "text": "Impersonate an analyzer with a forged report [AC-EXT-CERT-02]",
           "type": "istar.Task",
-          "x": 1590,
-          "y": 1590,
+          "x": 1667.6875,
+          "y": 1524.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-019",
           "text": "Forge a PASS report and compute its hash",
           "type": "istar.Task",
-          "x": 1435,
-          "y": 1705,
+          "x": 1512.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-020",
           "text": "Submit it posing as a Security Analyzer",
           "type": "istar.Task",
-          "x": 1590,
-          "y": 1705,
+          "x": 1667.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-021",
           "text": "Forged report",
           "type": "istar.Resource",
-          "x": 1745,
-          "y": 1705,
+          "x": 1822.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-022",
           "text": "Fake verification portal [AC-EXT-CERT-03]",
           "type": "istar.Task",
-          "x": 1977,
-          "y": 1590,
+          "x": 2054.6875,
+          "y": 1524.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-023",
           "text": "Register look-alike domain",
           "type": "istar.Task",
-          "x": 1900,
-          "y": 1705,
+          "x": 1977.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-024",
           "text": "Phish requester with fake Evidence URI",
           "type": "istar.Task",
-          "x": 2055,
-          "y": 1705,
+          "x": 2132.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-025",
           "text": "Violation of Availability [Certificate]",
           "type": "istar.Goal",
-          "x": 2365,
-          "y": 1475,
+          "x": 2442.6875,
+          "y": 1409.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-026",
           "text": "DDoS on the public request endpoint [AC-EXT-CERT-04]",
           "type": "istar.Task",
-          "x": 2365,
-          "y": 1590,
+          "x": 2442.6875,
+          "y": 1524.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-027",
           "text": "Rent or control a botnet",
           "type": "istar.Task",
-          "x": 2210,
-          "y": 1705,
+          "x": 2287.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-028",
           "text": "Flood login and request API",
           "type": "istar.Task",
-          "x": 2365,
-          "y": 1705,
+          "x": 2442.6875,
+          "y": 1639.875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-ext-029",
           "text": "Botnet",
           "type": "istar.Resource",
-          "x": 2520,
-          "y": 1705,
+          "x": 2597.6875,
+          "y": 1639.875,
           "customProperties": {}
         }
       ]
@@ -493,216 +477,216 @@
       "id": "actor-abuse-dev",
       "text": "Malicious Developer",
       "type": "istar.Actor",
-      "x": 0,
-      "y": 2070,
+      "x": -5.21875,
+      "y": 1991.921875,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-abuse-dev-030",
-          "text": "Violation of Integrity [Analysis Target]",
+          "text": "Violation of Integrity [Code]",
           "type": "istar.Goal",
-          "x": 272,
-          "y": 2145,
+          "x": 266.78125,
+          "y": 2066.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-031",
           "text": "Swap commit after analysis (TOCTOU) [AC-INT-CODE-01]",
           "type": "istar.Task",
-          "x": 117,
-          "y": 2260,
+          "x": 111.78125,
+          "y": 2181.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-032",
           "text": "Request analysis of clean revision",
           "type": "istar.Task",
-          "x": 40,
-          "y": 2375,
+          "x": 34.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-033",
           "text": "Distribute malicious revision under same name",
           "type": "istar.Task",
-          "x": 195,
-          "y": 2375,
+          "x": 189.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-034",
           "text": "Hide code outside the digest (submodule/LFS) [AC-INT-CODE-02]",
           "type": "istar.Task",
-          "x": 427,
-          "y": 2260,
+          "x": 421.78125,
+          "y": 2181.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-035",
           "text": "Move payload into submodule or LFS object",
           "type": "istar.Task",
-          "x": 350,
-          "y": 2375,
+          "x": 344.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-036",
           "text": "Ship with recursive clone",
           "type": "istar.Task",
-          "x": 505,
-          "y": 2375,
+          "x": 499.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-037",
           "text": "Violation of Reliability [SBOM]",
           "type": "istar.Goal",
-          "x": 737,
-          "y": 2145,
+          "x": 731.78125,
+          "y": 2066.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-038",
           "text": "Hide dependencies (vendoring/dynamic import) [AC-INT-SBOM-01]",
           "type": "istar.Task",
-          "x": 737,
-          "y": 2260,
+          "x": 731.78125,
+          "y": 2181.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-039",
           "text": "Vendor and rename a library",
           "type": "istar.Task",
-          "x": 660,
-          "y": 2375,
+          "x": 654.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-040",
           "text": "Load it via dynamic import",
           "type": "istar.Task",
-          "x": 815,
-          "y": 2375,
+          "x": 809.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-041",
           "text": "Violation of Reliability [Certificate]",
           "type": "istar.Goal",
-          "x": 1435,
-          "y": 2145,
+          "x": 1429.78125,
+          "y": 2066.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-042",
           "text": "Evade all security analyzers",
           "type": "istar.Task",
-          "x": 1435,
-          "y": 2260,
+          "x": 1429.78125,
+          "y": 2181.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-043",
           "text": "Evade SAST",
           "type": "istar.Task",
-          "x": 1047,
-          "y": 2375,
+          "x": 1041.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-044",
           "text": "Suppress SAST findings with nosec/nosem [AC-INT-CERT-02]",
           "type": "istar.Task",
-          "x": 1047,
-          "y": 2490,
+          "x": 1041.78125,
+          "y": 2411.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-045",
           "text": "Mark vulnerable lines with suppression comments",
           "type": "istar.Task",
-          "x": 970,
-          "y": 2605,
+          "x": 964.78125,
+          "y": 2526.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-046",
           "text": "Rely on default suppression handling",
           "type": "istar.Task",
-          "x": 1125,
-          "y": 2605,
+          "x": 1119.78125,
+          "y": 2526.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-047",
           "text": "Evade LLM",
           "type": "istar.Task",
-          "x": 1435,
-          "y": 2375,
+          "x": 1429.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-048",
           "text": "Embed indirect prompt injection [AC-INT-CERT-03]",
           "type": "istar.Task",
-          "x": 1435,
-          "y": 2490,
+          "x": 1429.78125,
+          "y": 2411.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-049",
           "text": "Write instructions in comments/strings",
           "type": "istar.Task",
-          "x": 1280,
-          "y": 2605,
+          "x": 1274.78125,
+          "y": 2526.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-050",
           "text": "Place them inside the sink slice",
           "type": "istar.Task",
-          "x": 1435,
-          "y": 2605,
+          "x": 1429.78125,
+          "y": 2526.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-051",
           "text": "Prompt injection payload",
           "type": "istar.Resource",
-          "x": 1590,
-          "y": 2605,
+          "x": 1584.78125,
+          "y": 2526.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-052",
           "text": "Evade DAST",
           "type": "istar.Task",
-          "x": 1822,
-          "y": 2375,
+          "x": 1816.78125,
+          "y": 2296.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-053",
           "text": "Hide backdoor from DAST [AC-INT-CERT-04]",
           "type": "istar.Task",
-          "x": 1822,
-          "y": 2490,
+          "x": 1816.78125,
+          "y": 2411.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-054",
           "text": "Detect scanner or sandbox",
           "type": "istar.Task",
-          "x": 1745,
-          "y": 2605,
+          "x": 1739.78125,
+          "y": 2526.921875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-dev-055",
           "text": "Trigger backdoor only on secret header",
           "type": "istar.Task",
-          "x": 1900,
-          "y": 2605,
+          "x": 1894.78125,
+          "y": 2526.921875,
           "customProperties": {}
         }
       ]
@@ -711,40 +695,40 @@
       "id": "actor-abuse-req",
       "text": "Malicious Requester",
       "type": "istar.Actor",
-      "x": 2155,
-      "y": 2070,
+      "x": 2123.328125,
+      "y": 1994.359375,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-abuse-req-056",
           "text": "Violation of Availability [Certificate]",
           "type": "istar.Goal",
-          "x": 2272,
-          "y": 2145,
+          "x": 2240.328125,
+          "y": 2069.359375,
           "customProperties": {}
         },
         {
           "id": "el-abuse-req-057",
           "text": "Flood the analysis with requests and huge repositories [AC-INT-CERT-05]",
           "type": "istar.Task",
-          "x": 2272,
-          "y": 2260,
+          "x": 2240.328125,
+          "y": 2184.359375,
           "customProperties": {}
         },
         {
           "id": "el-abuse-req-058",
           "text": "Script continuous analysis requests",
           "type": "istar.Task",
-          "x": 2195,
-          "y": 2375,
+          "x": 2163.328125,
+          "y": 2299.359375,
           "customProperties": {}
         },
         {
           "id": "el-abuse-req-059",
           "text": "Submit huge repositories with many sinks",
           "type": "istar.Task",
-          "x": 2350,
-          "y": 2375,
+          "x": 2318.328125,
+          "y": 2299.359375,
           "customProperties": {}
         }
       ]
@@ -753,82 +737,40 @@
       "id": "actor-abuse-anl",
       "text": "Compromised Security Analyzer",
       "type": "istar.Actor",
-      "x": 2605,
-      "y": 2070,
+      "x": 2599.21875,
+      "y": 1987.1875,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-abuse-anl-060",
           "text": "Violation of Reliability [Certificate]",
           "type": "istar.Goal",
-          "x": 2722,
-          "y": 2145,
+          "x": 2716.21875,
+          "y": 2062.1875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-anl-061",
           "text": "Report PASS without real analysis [AC-INT-CERT-01]",
           "type": "istar.Task",
-          "x": 2722,
-          "y": 2260,
+          "x": 2716.21875,
+          "y": 2177.1875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-anl-062",
           "text": "Skip or truncate the analysis",
           "type": "istar.Task",
-          "x": 2645,
-          "y": 2375,
+          "x": 2639.21875,
+          "y": 2292.1875,
           "customProperties": {}
         },
         {
           "id": "el-abuse-anl-063",
           "text": "Return a clean report",
           "type": "istar.Task",
-          "x": 2800,
-          "y": 2375,
-          "customProperties": {}
-        }
-      ]
-    },
-    {
-      "id": "actor-abuse-val",
-      "text": "Rogue Consortium Validator",
-      "type": "istar.Actor",
-      "x": 3055,
-      "y": 2070,
-      "customProperties": {},
-      "nodes": [
-        {
-          "id": "el-abuse-val-064",
-          "text": "Violation of Availability [Certificate]",
-          "type": "istar.Goal",
-          "x": 3172,
-          "y": 2145,
-          "customProperties": {}
-        },
-        {
-          "id": "el-abuse-val-065",
-          "text": "Halt consensus or censor revocations [AC-INT-CERT-06]",
-          "type": "istar.Task",
-          "x": 3172,
-          "y": 2260,
-          "customProperties": {}
-        },
-        {
-          "id": "el-abuse-val-066",
-          "text": "Collude with at least 2 of 4 validators",
-          "type": "istar.Task",
-          "x": 3095,
-          "y": 2375,
-          "customProperties": {}
-        },
-        {
-          "id": "el-abuse-val-067",
-          "text": "Stop blocks or withhold revocation txs",
-          "type": "istar.Task",
-          "x": 3250,
-          "y": 2375,
+          "x": 2794.21875,
+          "y": 2292.1875,
           "customProperties": {}
         }
       ]
@@ -837,8 +779,8 @@
       "id": "actor-abuse-internal",
       "text": "Internal Attacker",
       "type": "istar.Actor",
-      "x": 3565,
-      "y": 2190,
+      "x": 1873.984375,
+      "y": 1837.484375,
       "customProperties": {},
       "nodes": []
     }
@@ -849,18 +791,18 @@
       "id": "dep-13-ver-sys-code",
       "text": "Pinned Code snapshot",
       "type": "istar.Resource",
-      "x": 1484.1034226190477,
-      "y": 705.0074404761905,
+      "x": 1440.9208568295742,
+      "y": 667.3018483709274,
       "source": "el-ver-task-exec",
       "target": "el-sys-task-dispatch",
       "customProperties": {}
     },
     {
       "id": "dep-14-sys-ver-report",
-      "text": "Vulnerability report",
+      "text": "Analysis report",
       "type": "istar.Resource",
-      "x": 1800.0,
-      "y": 700.0,
+      "x": 1824.1815476190477,
+      "y": 697.9389880952382,
       "source": "el-sys-task-aggregate",
       "target": "el-ver-task-report",
       "customProperties": {}
@@ -869,8 +811,8 @@
       "id": "dep-el-abuse-ext-001-auth",
       "text": "Violation of Confidentiality [Login]",
       "type": "istar.Goal",
-      "x": 634,
-      "y": 892,
+      "x": 634.0,
+      "y": 892.0,
       "source": "el-sys-task-auth",
       "target": "el-abuse-ext-001",
       "customProperties": {}
@@ -879,8 +821,8 @@
       "id": "dep-el-abuse-ext-006-fetch",
       "text": "Violation of Integrity [Code]",
       "type": "istar.Goal",
-      "x": 1003,
-      "y": 892,
+      "x": 877.9062500000001,
+      "y": 894.28125,
       "source": "el-sys-task-fetch",
       "target": "el-abuse-ext-006",
       "customProperties": {}
@@ -889,8 +831,8 @@
       "id": "dep-el-abuse-ext-010-storesbom",
       "text": "Violation of Integrity [SBOM]",
       "type": "istar.Goal",
-      "x": 1420,
-      "y": 952,
+      "x": 1420.0,
+      "y": 952.0,
       "source": "el-sys-task-store-sbom",
       "target": "el-abuse-ext-010",
       "customProperties": {}
@@ -899,8 +841,8 @@
       "id": "dep-el-abuse-ext-014-anchor",
       "text": "Violation of Authenticity [Certificate]",
       "type": "istar.Goal",
-      "x": 1857,
-      "y": 952,
+      "x": 1857.0,
+      "y": 952.0,
       "source": "el-sys-task-anchor",
       "target": "el-abuse-ext-014",
       "customProperties": {}
@@ -909,8 +851,8 @@
       "id": "dep-el-abuse-ext-014-aggregate",
       "text": "Violation of Authenticity [Certificate]",
       "type": "istar.Goal",
-      "x": 1682,
-      "y": 892,
+      "x": 1682.0,
+      "y": 892.0,
       "source": "el-sys-task-aggregate",
       "target": "el-abuse-ext-014",
       "customProperties": {}
@@ -919,8 +861,8 @@
       "id": "dep-el-abuse-ext-014-providever",
       "text": "Violation of Authenticity [Certificate]",
       "type": "istar.Goal",
-      "x": 1944,
-      "y": 952,
+      "x": 2030.5360014619887,
+      "y": 949.78310794347,
       "source": "el-sys-task-providever",
       "target": "el-abuse-ext-014",
       "customProperties": {}
@@ -929,18 +871,28 @@
       "id": "dep-el-abuse-ext-025-auth",
       "text": "Violation of Availability [Certificate]",
       "type": "istar.Goal",
-      "x": 1719,
-      "y": 892,
+      "x": 1531.5287828947369,
+      "y": 894.8495065789474,
       "source": "el-sys-task-auth",
       "target": "el-abuse-ext-025",
       "customProperties": {}
     },
     {
-      "id": "dep-el-abuse-dev-030-fetch",
-      "text": "Violation of Integrity [Analysis Target]",
+      "id": "dep-el-abuse-ext-025-fetch",
+      "text": "Violation of Availability [Certificate]",
       "type": "istar.Goal",
-      "x": 848,
-      "y": 1227,
+      "x": 2185.6652960526317,
+      "y": 952.8675986842104,
+      "source": "el-sys-task-fetch",
+      "target": "el-abuse-ext-025",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-el-abuse-dev-030-fetch",
+      "text": "Violation of Integrity [Code]",
+      "type": "istar.Goal",
+      "x": 1082.234375,
+      "y": 896.828125,
       "source": "el-sys-task-fetch",
       "target": "el-abuse-dev-030",
       "customProperties": {}
@@ -949,8 +901,8 @@
       "id": "dep-el-abuse-dev-037-sbom",
       "text": "Violation of Reliability [SBOM]",
       "type": "istar.Goal",
-      "x": 1367,
-      "y": 1208,
+      "x": 1465.53125,
+      "y": 1084.890625,
       "source": "el-sys-task-sbom",
       "target": "el-abuse-dev-037",
       "customProperties": {}
@@ -959,8 +911,8 @@
       "id": "dep-el-abuse-dev-041-exec",
       "text": "Violation of Reliability [Certificate]",
       "type": "istar.Goal",
-      "x": 1452,
-      "y": 1567,
+      "x": 1442.484375,
+      "y": 1868.390625,
       "source": "el-ver-task-exec",
       "target": "el-abuse-dev-041",
       "customProperties": {}
@@ -969,8 +921,8 @@
       "id": "dep-el-abuse-req-056-fetch",
       "text": "Violation of Availability [Certificate]",
       "type": "istar.Goal",
-      "x": 1848,
-      "y": 1227,
+      "x": 1854.4375,
+      "y": 1244.765625,
       "source": "el-sys-task-fetch",
       "target": "el-abuse-req-056",
       "customProperties": {}
@@ -979,8 +931,8 @@
       "id": "dep-el-abuse-req-056-dispatch",
       "text": "Violation of Availability [Certificate]",
       "type": "istar.Goal",
-      "x": 1935,
-      "y": 1227,
+      "x": 1988.0574324324325,
+      "y": 1225.684543918919,
       "source": "el-sys-task-dispatch",
       "target": "el-abuse-req-056",
       "customProperties": {}
@@ -989,48 +941,18 @@
       "id": "dep-el-abuse-anl-060-aggregate",
       "text": "Violation of Reliability [Certificate]",
       "type": "istar.Goal",
-      "x": 2248,
-      "y": 1227,
+      "x": 2248.0,
+      "y": 1227.0,
       "source": "el-sys-task-aggregate",
       "target": "el-abuse-anl-060",
-      "customProperties": {}
-    },
-    {
-      "id": "dep-el-abuse-val-064-anchor",
-      "text": "Violation of Availability [Certificate]",
-      "type": "istar.Goal",
-      "x": 2648,
-      "y": 1287,
-      "source": "el-sys-task-anchor",
-      "target": "el-abuse-val-064",
       "customProperties": {}
     }
   ],
   "links": [
     {
-      "id": "link-sys-01",
-      "type": "istar.ContributionLink",
-      "source": "el-sys-goal-login",
-      "target": "el-sys-qual-auth",
-      "label": "make"
-    },
-    {
-      "id": "link-sys-02",
-      "type": "istar.ContributionLink",
-      "source": "el-sys-goal-login",
-      "target": "el-sys-qual-integrity",
-      "label": "help"
-    },
-    {
       "id": "link-sys-03",
-      "type": "istar.AndRefinementLink",
+      "type": "istar.OrRefinementLink",
       "source": "el-sys-task-auth",
-      "target": "el-sys-goal-login"
-    },
-    {
-      "id": "link-sys-04",
-      "type": "istar.AndRefinementLink",
-      "source": "el-sys-task-rbac",
       "target": "el-sys-goal-login"
     },
     {
@@ -1038,18 +960,6 @@
       "type": "istar.NeededByLink",
       "source": "el-sys-res-login",
       "target": "el-sys-task-auth"
-    },
-    {
-      "id": "link-sys-06",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-login",
-      "target": "el-sys-task-rbac"
-    },
-    {
-      "id": "link-sys-07",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-login",
-      "target": "el-sys-task-fetch"
     },
     {
       "id": "link-sys-08",
@@ -1539,24 +1449,6 @@
       "target": "el-abuse-anl-061"
     },
     {
-      "id": "link-el-abuse-val-065",
-      "type": "istar.OrRefinementLink",
-      "source": "el-abuse-val-065",
-      "target": "el-abuse-val-064"
-    },
-    {
-      "id": "link-el-abuse-val-066",
-      "type": "istar.AndRefinementLink",
-      "source": "el-abuse-val-066",
-      "target": "el-abuse-val-065"
-    },
-    {
-      "id": "link-el-abuse-val-067",
-      "type": "istar.AndRefinementLink",
-      "source": "el-abuse-val-067",
-      "target": "el-abuse-val-065"
-    },
-    {
       "id": "link-isa-actor-abuse-dev",
       "type": "istar.IsALink",
       "source": "actor-abuse-dev",
@@ -1575,16 +1467,24 @@
       "target": "actor-abuse-internal"
     },
     {
-      "id": "link-isa-actor-abuse-val",
-      "type": "istar.IsALink",
-      "source": "actor-abuse-val",
-      "target": "actor-abuse-internal"
-    },
-    {
       "id": "link-isa-anl-secanalyzer",
       "type": "istar.IsALink",
       "source": "actor-abuse-anl",
       "target": "actor-ver-05"
+    },
+    {
+      "id": "link-sys-01",
+      "type": "istar.ContributionLink",
+      "source": "el-sys-goal-login",
+      "target": "el-sys-qual-quality",
+      "label": "help"
+    },
+    {
+      "id": "link-sys-02",
+      "type": "istar.ContributionLink",
+      "source": "el-sys-goal-login",
+      "target": "el-sys-qual-integrity",
+      "label": "help"
     }
   ],
   "display": {
@@ -1593,55 +1493,50 @@
       "width": 580.8965773809523,
       "height": 270.40550595238096
     },
-    "actor-sys-03": {
+    "actor-dast-07": {
+      "collapsed": true,
+      "width": 280.0,
+      "height": 240.0
+    },
+    "actor-abuse-dev": {
       "collapsed": false,
-      "width": 1480.0,
-      "height": 650.0
+      "width": 2075.0,
+      "height": 680.0
     },
     "actor-sast-06": {
       "collapsed": true,
       "width": 280.0,
       "height": 240.0
     },
+    "actor-abuse-internal": {
+      "collapsed": true,
+      "width": 280.0,
+      "height": 240.0
+    },
+    "actor-abuse-req": {
+      "collapsed": false,
+      "width": 370.0,
+      "height": 450.0
+    },
+    "actor-abuse-ext": {
+      "collapsed": false,
+      "width": 2695.0,
+      "height": 450.0
+    },
     "actor-llm-08": {
       "collapsed": true,
       "width": 280.0,
       "height": 240.0
     },
-    "actor-dast-07": {
-      "collapsed": true,
-      "width": 280.0,
-      "height": 240.0
-    },
-    "actor-abuse-ext": {
-      "collapsed": false,
-      "width": 2695,
-      "height": 450
-    },
-    "actor-abuse-dev": {
-      "collapsed": false,
-      "width": 2075,
-      "height": 680
-    },
-    "actor-abuse-req": {
-      "collapsed": false,
-      "width": 370,
-      "height": 450
-    },
     "actor-abuse-anl": {
       "collapsed": false,
-      "width": 370,
-      "height": 450
+      "width": 370.0,
+      "height": 450.0
     },
-    "actor-abuse-val": {
+    "actor-sys-03": {
       "collapsed": false,
-      "width": 370,
-      "height": 450
-    },
-    "actor-abuse-internal": {
-      "collapsed": true,
-      "width": 280,
-      "height": 240
+      "width": 1480.0,
+      "height": 650.0
     }
   },
   "tool": "pistar.2.1.0",

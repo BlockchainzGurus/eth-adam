@@ -71,6 +71,14 @@
           "x": 875.2516983695652,
           "y": -98.00849184782612,
           "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-aggregate",
+          "text": "Aggregate analysis reports",
+          "type": "istar.Task",
+          "x": 1750,
+          "y": -207,
+          "customProperties": {}
         }
       ]
     },
@@ -111,7 +119,7 @@
       "nodes": [
         {
           "id": "el-mwujastk-xshrz",
-          "text": "SBOM is incomplete or inaccurate",
+          "text": "SBOM is incomplete or inaccurate [MC-CLU-SBOM-01]",
           "type": "istar.Goal",
           "x": 900.0,
           "y": 470.0,
@@ -119,7 +127,7 @@
         },
         {
           "id": "el-mwujh45h-v18u8",
-          "text": "Submit a mutable branch instead of a commit SHA",
+          "text": "Submit a mutable branch instead of a commit SHA [MC-CLU-CODE-01]",
           "type": "istar.Task",
           "x": 1800.0,
           "y": 565.0,
@@ -143,7 +151,7 @@
         },
         {
           "id": "el-mwujp034-23wko",
-          "text": "Reuse weak credentials",
+          "text": "Reuse weak credentials [MC-CLU-LOGIN-01]",
           "type": "istar.Task",
           "x": 1440.0,
           "y": 565.0,
@@ -159,7 +167,7 @@
         },
         {
           "id": "el-mwujvkcp-fonml",
-          "text": "Ignore or misread vulnerability report",
+          "text": "Ignore or misread vulnerability report [MC-CLU-CODE-03]",
           "type": "istar.Task",
           "x": 1620.0,
           "y": 565.0,
@@ -225,7 +233,7 @@
         },
         {
           "id": "el-mwuk0qmj-4i4rt",
-          "text": "Trust Certificate without on-chain hash check",
+          "text": "Trust Certificate without on-chain hash check [MC-CLU-CERT-01]",
           "type": "istar.Task",
           "x": 2110.0,
           "y": 565.0,
@@ -233,7 +241,7 @@
         },
         {
           "id": "el-mwuk0sqq-zh6fl",
-          "text": "Use outdated or revoked Certificate",
+          "text": "Use outdated or revoked Certificate [MC-CLU-CERT-02]",
           "type": "istar.Task",
           "x": 2300.0,
           "y": 565.0,
@@ -241,7 +249,7 @@
         },
         {
           "id": "el-creq-task-cached-sbom",
-          "text": "Use cached or outdated SBOM without on-chain hash check",
+          "text": "Use cached or outdated SBOM without on-chain hash check [MC-CLU-SBOM-02]",
           "type": "istar.Task",
           "x": 2500.0,
           "y": 565.0,
@@ -249,13 +257,56 @@
         },
         {
           "id": "el-mwuka1me-qoin1",
-          "text": "Submit wrong repository URL",
+          "text": "Submit wrong repository URL [MC-CLU-CODE-02]",
           "type": "istar.Task",
           "x": 2700.0,
           "y": 565.0,
           "customProperties": {}
+        },
+        {
+          "id": "el-creq-goal-auth-weak",
+          "text": "Authentication is weakened",
+          "type": "istar.Goal",
+          "x": 2880,
+          "y": 470,
+          "customProperties": {}
+        },
+        {
+          "id": "el-creq-task-weak-creds",
+          "text": "Reuse weak credentials [MC-CLU-LOGIN-01]",
+          "type": "istar.Task",
+          "x": 2880,
+          "y": 565,
+          "customProperties": {}
         }
       ]
+    },
+    {
+      "id": "actor-sast-06",
+      "text": "SAST",
+      "type": "istar.Actor",
+      "x": 1440,
+      "y": 1160,
+      "customProperties": {},
+      "nodes": []
+    },
+    {
+      "id": "actor-dast-07",
+      "text": "DAST",
+      "type": "istar.Actor",
+      "x": 1620,
+      "y": 1160,
+      "customProperties": {},
+      "nodes": []
+    },
+    {
+      "id": "actor-llm-08",
+      "text": "LLM",
+      "type": "istar.Actor",
+      "x": 1800,
+      "y": 1160,
+      "customProperties": {},
+      "nodes": []
     }
   ],
   "orphans": [],
@@ -272,11 +323,11 @@
     },
     {
       "id": "dep-misuse-report",
-      "text": "Vulnerability report",
-      "type": "istar.Resource",
+      "text": "Vulnerability report review",
+      "type": "istar.Goal",
       "x": 780.0,
       "y": 650.0,
-      "source": "el-ver-task-report",
+      "source": "el-sys-task-aggregate",
       "target": "el-mwujuyv3-dta0w",
       "customProperties": {}
     },
@@ -328,6 +379,26 @@
       "y": 382.5669157608696,
       "source": "el-sys-task-sbom",
       "target": "el-mwujastk-xshrz",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-sys-ver-report",
+      "text": "Analysis report",
+      "type": "istar.Resource",
+      "x": 1730,
+      "y": 320,
+      "source": "el-sys-task-aggregate",
+      "target": "el-ver-task-report",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-misuse-req-auth",
+      "text": "Authentication",
+      "type": "istar.Goal",
+      "x": 1945,
+      "y": 395,
+      "source": "el-sys-task-auth",
+      "target": "el-creq-goal-auth-weak",
       "customProperties": {}
     }
   ],
@@ -411,21 +482,9 @@
       "target": "el-sys-task-auth"
     },
     {
-      "id": "link-mx4ic64k-80a55",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-code",
-      "target": "el-sys-task-fetch"
-    },
-    {
       "id": "link-mx4icq83-jce55",
       "type": "istar.NeededByLink",
       "source": "el-sys-res-code",
-      "target": "el-sys-task-sbom"
-    },
-    {
-      "id": "link-mx4icx4b-hea3c",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-sbom",
       "target": "el-sys-task-sbom"
     },
     {
@@ -439,6 +498,30 @@
       "type": "istar.NeededByLink",
       "source": "el-sys-res-cert",
       "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-isa-actor-sast-06",
+      "type": "istar.IsALink",
+      "source": "actor-sast-06",
+      "target": "actor-ver-05"
+    },
+    {
+      "id": "link-isa-actor-dast-07",
+      "type": "istar.IsALink",
+      "source": "actor-dast-07",
+      "target": "actor-ver-05"
+    },
+    {
+      "id": "link-isa-actor-llm-08",
+      "type": "istar.IsALink",
+      "source": "actor-llm-08",
+      "target": "actor-ver-05"
+    },
+    {
+      "id": "link-creq-or-auth-weak",
+      "type": "istar.OrRefinementLink",
+      "source": "el-creq-task-weak-creds",
+      "target": "el-creq-goal-auth-weak"
     }
   ],
   "display": {
@@ -449,7 +532,7 @@
     },
     "actor-mwuizs0v-72lhi": {
       "collapsed": false,
-      "width": 780.0,
+      "width": 960,
       "height": 270.0
     },
     "actor-ver-05": {
@@ -459,13 +542,28 @@
     },
     "actor-sys-03": {
       "collapsed": false,
-      "width": 992.5703125,
+      "width": 1210,
       "height": 324.42153532608694
     },
     "actor-mwuiy23d-ls805": {
       "collapsed": true,
       "width": 280.0,
       "height": 240.0
+    },
+    "actor-sast-06": {
+      "collapsed": true,
+      "width": 280,
+      "height": 240
+    },
+    "actor-dast-07": {
+      "collapsed": true,
+      "width": 280,
+      "height": 240
+    },
+    "actor-llm-08": {
+      "collapsed": true,
+      "width": 280,
+      "height": 240
     }
   },
   "tool": "pistar.2.1.0",

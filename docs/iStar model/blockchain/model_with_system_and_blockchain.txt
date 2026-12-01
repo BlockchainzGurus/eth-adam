@@ -307,6 +307,22 @@
           "x": 1487.3728197674418,
           "y": 522.1493459302325,
           "customProperties": {}
+        },
+        {
+          "id": "el-sys-res-login",
+          "text": "Login",
+          "type": "istar.Resource",
+          "x": 992,
+          "y": 440,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-store-sbom",
+          "text": "Store SBOM off-chain",
+          "type": "istar.Task",
+          "x": 1355,
+          "y": 431,
+          "customProperties": {}
         }
       ]
     },
@@ -470,22 +486,22 @@
     },
     {
       "id": "dep-07-dev-cert-passed",
-      "text": "Knowing that program passed tests",
-      "type": "istar.Goal",
+      "text": "Certificate & report",
+      "type": "istar.Resource",
       "x": 760.0,
       "y": 385.0,
       "source": "el-dev-task-review",
-      "target": "el-sys-res-cert",
+      "target": "el-sys-task-store",
       "customProperties": {}
     },
     {
       "id": "dep-08-req-cert-passed",
-      "text": "Knowing that program passed tests",
-      "type": "istar.Goal",
+      "text": "Certificate",
+      "type": "istar.Resource",
       "x": 760.0,
       "y": 765.0,
       "source": "el-req-task-verifycert",
-      "target": "el-sys-res-cert",
+      "target": "el-sys-task-store",
       "customProperties": {}
     },
     {
@@ -500,12 +516,12 @@
     },
     {
       "id": "dep-10-dev-detect-deps",
-      "text": "Detect other dependencies",
-      "type": "istar.Quality",
+      "text": "SBOM",
+      "type": "istar.Resource",
       "x": 760.0,
       "y": 290.0,
       "source": "el-dev-task-sbom",
-      "target": "el-sys-goal-trace",
+      "target": "el-sys-task-store-sbom",
       "customProperties": {}
     },
     {
@@ -717,7 +733,7 @@
     },
     {
       "id": "link-sys-10",
-      "type": "istar.OrRefinementLink",
+      "type": "istar.AndRefinementLink",
       "source": "el-sys-task-sbom",
       "target": "el-sys-goal-trace"
     },
@@ -764,12 +780,6 @@
       "type": "istar.AndRefinementLink",
       "source": "el-sys-task-providever",
       "target": "el-sys-goal-save"
-    },
-    {
-      "id": "link-sys-18",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-cert",
-      "target": "el-sys-task-issue"
     },
     {
       "id": "link-sys-19",
@@ -834,6 +844,43 @@
       "type": "istar.IsALink",
       "source": "actor-llm-08",
       "target": "actor-ver-05"
+    },
+    {
+      "id": "link-sys-store-sbom-ref",
+      "type": "istar.AndRefinementLink",
+      "source": "el-sys-task-store-sbom",
+      "target": "el-sys-goal-trace"
+    },
+    {
+      "id": "link-sys-login-auth",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-login",
+      "target": "el-sys-task-auth"
+    },
+    {
+      "id": "link-sys-sbom-store",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-sbom",
+      "target": "el-sys-task-store-sbom"
+    },
+    {
+      "id": "link-sys-sbom-providever",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-sbom",
+      "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-sys-cert-providever",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-cert",
+      "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-sys-auth-integrity",
+      "type": "istar.ContributionLink",
+      "source": "el-sys-goal-auth",
+      "target": "el-sys-qual-integrity",
+      "label": "help"
     }
   ],
   "display": {
