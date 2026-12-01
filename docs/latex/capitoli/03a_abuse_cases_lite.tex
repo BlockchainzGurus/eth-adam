@@ -1,0 +1,362 @@
+% =====================================================================
+%  Abuse case (generato da docs/risk_assessment/abuse/ - non modificare a mano
+%  i valori numerici: vanno cambiati nei dati e rigenerati, o tenuti allineati
+%  con DUAl-STRIDEv3_abuse.xlsx)
+% =====================================================================
+\section{Abuse case}
+\label{sec:abuse-case}
+
+Questa sezione documenta la fase di \emph{decomposizione del rischio} per le minacce intenzionali.
+Per ogni minaccia di ogni asset dell'attore \emph{System} e per ogni tipo di attaccante è stato definito un
+\emph{abuse case}, ricavato da una delle quattro analisi previste dal metodo: \emph{resistenza} (cataloghi CAPEC,
+ATT\&CK e ATLAS), \emph{ambiguità} (analisi condotta in parallelo da due coppie del gruppo e poi confrontata),
+\emph{debolezze} (cataloghi CWE e CVE, comprese le dipendenze del sistema stesso) e \emph{sopravvivenza} (condizioni in cui il
+sistema non riesce a operare o a ripartire). Il flusso di ogni caso segue le fasi \emph{Explore}, \emph{Experiment} ed
+\emph{Exploit} dell'\emph{Execution Flow} di CAPEC. I casi accidentali (utente maldestro) sono descritti nella sezione dei
+misuse case.
+
+Ogni caso ha un identificativo \codice{AC-<attore>-<asset>-nn} (\codice{EXT} = attaccante esterno, \codice{INT} = attaccante
+interno) che corrisponde a una o più righe della tabella DUAL-STRIDE (una riga per ogni controllo alternativo) e a un albero
+di attacco nel modello i* \emph{AD+Attackers} (Figura~\ref{fig:ad-attackers}).
+
+\paragraph{Attori attaccanti.} L'attore esterno è l'\emph{External Attacker}. Gli attaccanti interni sono specializzazioni (\emph{is-a}) dell'attore \emph{Internal Attacker}: \emph{Malicious Developer} (vuole un certificato per codice vulnerabile o malevolo), \emph{Malicious Requester} (abusa del servizio per raccogliere informazioni o esaurirne le risorse), \emph{Compromised Security Analyzer} (un analizzatore compromesso, anche \emph{is-a} Security Analyzer) e \emph{Malicious Administrator} (operatore con ruoli privilegiati).
+
+\paragraph{Asset.} Oltre a \emph{Code}, \emph{SBOM} e \emph{Certificate}, l'analisi ha fatto emergere due asset del System:
+le \emph{Signing keys} (chiavi di firma di oracolo, analizzatori e amministratori: chi le possiede emette certificati validi)
+e l'\emph{Analysis service} (coda dei job, inferenza GPU, evidence store e RPC di Besu), introdotti nel modello come nuove
+risorse dell'attore System.
+
+\paragraph{Valutazione e scelta dei controlli.} Per ogni caso sono indicati probabilità e impatto inerenti (minimo e
+massimo) e almeno due controlli alternativi con costo, probabilità e impatto residui. Il R.o.C. è calcolato come
+$\mathrm{R.o.C.}=(R_{\mathrm{inerente}}-R_{\mathrm{residuo}})/\mathrm{costo}-1$; il valore minimo usa l'ipotesi pessimistica
+$(R_{\mathrm{inerente,min}}-R_{\mathrm{residuo,max}})/\mathrm{costo}_{\max}-1$. Secondo la regola del metodo, tra i controlli
+fattibili si sceglie quello con R.o.C.\ più alto, e lo si adotta solo se il R.o.C.\ è positivo e il costo complessivo
+(costo massimo più rischio residuo massimo) è inferiore al valore minimo dell'asset; altrimenti il rischio viene tollerato.
+Valori, impatti e costi sono in unità economiche normalizzate (k€ equivalenti), le probabilità in $(0,1]$.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{immagini/ad_attackers.pdf}{%
+    \includegraphics[width=\linewidth]{immagini/ad_attackers.pdf}}{%
+    \fbox{\parbox{0.9\linewidth}{\centering\small Esportare da piStar il diagramma\\
+    \codice{docs/iStar model/cases/abuse\_cases\_AD\_attackers.pistar.txt}\\ in \codice{immagini/ad\_attackers.pdf}}}}
+  \caption{Modello i* AD+Attackers: attaccanti esterni e interni con i rispettivi alberi di attacco.}
+  \label{fig:ad-attackers}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Sintesi degli abuse case: rischio inerente (min--max) e controllo scelto con la regola del R.o.C.}
+  \label{tab:abuse-sintesi}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}l l l c X@{}}
+    \toprule
+    \textbf{ID} & \textbf{Attore} & \textbf{Asset} & \textbf{Rischio} & \textbf{Controllo scelto (R.o.C.\ min)}\\
+    \midrule
+    EXT-CODE-01 & Esterno & Code & 2,7--7,8 & MFA obbligatoria (0,66)\\
+    INT-CODE-01 & Mal. Developer & Code & 4--9,8 & Solo commit SHA + confronto del sourceDigest canonico (4,97)\\
+    INT-CODE-02 & Mal. Developer & Code & 2--5,6 & Rifiuto dei repository con submodule o LFS (4,73)\\
+    EXT-SBOM-01 & Esterno & SBOM & 2,4--5,5 & Verifica lato client con sbomHash e bundleHash on-chain (2,45)\\
+    EXT-SBOM-02 & Esterno & SBOM & 2,4--8 & Bundle cifrato (AES-GCM) per i requester autorizzati (0,9)\\
+    INT-SBOM-01 & Mal. Developer & SBOM & 2,1--6,6 & SBOM dell'immagine runtime confrontato con quello del sorgente (0,22)\\
+    EXT-CERT-01 & Esterno & Certificate & 7,2--14,4 & onlyAttestor con AccessControl di OpenZeppelin (16,2)\\
+    EXT-CERT-02 & Esterno & Certificate & 3,3--9 & Dominio EIP-712 con chainId e jobId (5)\\
+    INT-CERT-01 & Comp. Analyzer & Certificate & 1,2--4,8 & Policy che richiede SAST, DAST e LLM (diversity) (0,2)\\
+    INT-CERT-02 & Mal. Developer & Certificate & 5--12,6 & -{}-disable-nosem e -{}-ignore-nosec nel profilo di analisi (42)\\
+    INT-CERT-03 & Mal. Developer & Certificate & 3--8,4 & Rimozione dei commenti dallo slice prima del prompt (2,3)\\
+    INT-CERT-04 & Mal. Admin & Certificate & 0,65--2,55 & Ruoli separati e policy immutabili (nuovo policyId) (0,98)\\
+    EXT-KEY-01 & Esterno & Signing keys & 7--16,2 & gitleaks in CI e pre-commit, rotazione delle chiavi (19,33)\\
+    INT-SVC-01 & Mal. Requester & Analysis service & 2--5,6 & Code separate e quote per utente (2)\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Asset Code}
+
+\subsubsection*{\codice{AC-EXT-CODE-01} --- Credential stuffing sugli account}
+\label{abuse:AC-EXT-CODE-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante esterno (External Attacker)\\
+Bersaglio (AD) & System: Authenticate Developer and Requester\\
+Minaccia & Spoofing, Information disclosure, Elevation of privilege su \emph{Code} (\emph{Violation of Confidentiality [Code]})\\
+Analisi & resistenza\\
+Descrizione & L'attaccante prova coppie e-mail/password trapelate da altri servizi sugli account di Developer e Requester; con un account violato legge report, SBOM e codice dei repository privati di quell'utente.\\
+Precondizioni & Login con sola password; nessun limite ai tentativi per account o IP.\\
+Flow (CAPEC) & \emph{Explore:} raccolta di dump di credenziali e individuazione dell'endpoint di login; \emph{Experiment:} tentativi automatizzati a basso ritmo per non far scattare i blocchi; \emph{Exploit:} accesso all'account e download dei risultati delle analisi.\\
+Attack tree & Collect leaked credential dumps AND Automate low-rate login attempts; risorsa: Leaked credentials\\
+Riferimenti & CAPEC-600, CAPEC-16; ATT\&CK T1110.004, T1078; CWE-307, CWE-521\\
+Rischio inerente & probabilità 0,3--0,6, impatto 9--13, rischio 2,7--7,8 (priorità High, strategia Mitigate)\\
+Controlli & C1: MFA obbligatoria (fattibilità High, costo 0,6--1, rischio residuo 0,27--1,04, R.o.C.\ 0,66--11,55) $\Rightarrow$ \textbf{scelto} \newline C2: Rate limit e blocco progressivo (fattibilità High, costo 0,3--0,5, rischio residuo 0,9--2,6, R.o.C.\ -0,8--22) \newline C3: Login con firma del wallet (SIWE) (fattibilità Medium, costo 1--1,6, rischio residuo 0,18--0,65, R.o.C.\ 0,28--6,62)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-INT-CODE-01} --- Swap del commit dopo l'analisi (TOCTOU)}
+\label{abuse:AC-INT-CODE-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Malicious Developer\\
+Bersaglio (AD) & System: Validate target \& fetch pinned Code\\
+Minaccia & Tampering, Repudiation, Unreliability su \emph{Code} (\emph{Violation of Integrity [Analysis Target]})\\
+Analisi & resistenza\\
+Descrizione & Il Developer fa analizzare codice pulito e poi distribuisce codice diverso sotto lo stesso nome o branch, contando sul fatto che il certificato sembri valere ancora.\\
+Precondizioni & Il sistema identifica il codice con un URL o un branch invece che con un digest.\\
+Flow (CAPEC) & \emph{Explore:} verifica di come il sistema identifica il codice (URL, branch, commit); \emph{Experiment:} richiesta su un branch e push successivo di codice malevolo; \emph{Exploit:} distribuzione della versione malevola presentata con il certificato della prima.\\
+Attack tree & Request analysis of clean revision AND Distribute malicious revision under same name\\
+Riferimenti & CAPEC-29; ATT\&CK T1195.002; CWE-367\\
+Rischio inerente & probabilità 0,4--0,7, impatto 10--14, rischio 4--9,8 (priorità Critical, strategia Mitigate)\\
+Controlli & C1: Solo commit SHA + confronto del sourceDigest canonico (fattibilità High, costo 0,3--0,6, rischio residuo 0,1--0,42, R.o.C.\ 4,97--31,33) $\Rightarrow$ \textbf{scelto} \newline C2: Sola verifica del digest lato Requester (fattibilità High, costo 0,2--0,4, rischio residuo 1,5--4,2, R.o.C.\ -1--40,5)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-INT-CODE-02} --- Codice fuori dal digest: submodule e Git LFS}
+\label{abuse:AC-INT-CODE-02}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Malicious Developer\\
+Bersaglio (AD) & System: Validate target \& fetch pinned Code\\
+Minaccia & Tampering, Unreliability su \emph{Code} (\emph{Violation of Integrity [Analysis Target]})\\
+Analisi & ambiguità\\
+Descrizione & Il digest canonico copre i file del commit, ma un submodule e un file Git LFS sono solo puntatori: il codice reale, malevolo, resta fuori sia dal digest sia dall'analisi, e finisce nel software quando viene clonato con submodule o LFS.\\
+Precondizioni & L'algoritmo del digest non segue submodule e oggetti LFS.\\
+Flow (CAPEC) & \emph{Explore:} studio dell'algoritmo del digest e della gestione di submodule e LFS; \emph{Experiment:} spostamento del payload in un submodule o in un oggetto LFS; \emph{Exploit:} certificato valido per un prodotto che contiene codice mai analizzato.\\
+Attack tree & Move payload into submodule or LFS object AND Ship with recursive clone\\
+Riferimenti & CAPEC-446; ATT\&CK T1195.001; CWE-345, CWE-494\\
+Rischio inerente & probabilità 0,2--0,4, impatto 10--14, rischio 2--5,6 (priorità Medium, strategia Avoid)\\
+Controlli & C1: Rifiuto dei repository con submodule o LFS (fattibilità High, costo 0,1--0,3, rischio residuo 0,1--0,28, R.o.C.\ 4,73--54) $\Rightarrow$ \textbf{scelto} \newline C2: Digest e analisi ricorsivi di submodule e LFS (fattibilità Medium, costo 0,8--1,4, rischio residuo 0,2--0,7, R.o.C.\ -0,071--5,75)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Asset SBOM}
+
+\subsubsection*{\codice{AC-EXT-SBOM-01} --- Manomissione dell'evidence bundle off-chain}
+\label{abuse:AC-EXT-SBOM-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante esterno (External Attacker)\\
+Bersaglio (AD) & System: Store full Certificate off-chain (evidence bundle)\\
+Minaccia & Tampering, Repudiation, Unreliability su \emph{SBOM} (\emph{Violation of Integrity [SBOM]})\\
+Analisi & resistenza\\
+Descrizione & L'attaccante modifica SBOM o report nello storage off-chain, o fa servire un contenuto diverso da un gateway IPFS compromesso, per nascondere dipendenze vulnerabili.\\
+Precondizioni & Il client si fida del contenuto ricevuto senza confrontarlo con gli hash on-chain.\\
+Flow (CAPEC) & \emph{Explore:} individuazione di storage e gateway usati per le evidenze; \emph{Experiment:} accesso in scrittura o controllo di un gateway; \emph{Exploit:} sostituzione di SBOM o report con una versione ripulita.\\
+Attack tree & Gain write access to storage or gateway AND Replace SBOM/report content\\
+Riferimenti & CAPEC-165; ATT\&CK T1565.001; CWE-345, CWE-353\\
+Rischio inerente & probabilità 0,3--0,5, impatto 8--11, rischio 2,4--5,5 (priorità Medium, strategia Mitigate)\\
+Controlli & C1: Verifica lato client con sbomHash e bundleHash on-chain (fattibilità High, costo 0,3--0,6, rischio residuo 0,08--0,33, R.o.C.\ 2,45--17,07) $\Rightarrow$ \textbf{scelto} \newline C2: Bundle firmato dall'oracolo (fattibilità High, costo 0,3--0,5, rischio residuo 0,24--0,88, R.o.C.\ 2,04--16,53)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-EXT-SBOM-02} --- Raccolta di SBOM e VEX pubblici su IPFS}
+\label{abuse:AC-EXT-SBOM-02}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante esterno (External Attacker)\\
+Bersaglio (AD) & System: Store full Certificate off-chain (evidence bundle)\\
+Minaccia & Information disclosure su \emph{SBOM} (\emph{Violation of Confidentiality [SBOM]})\\
+Analisi & ambiguità\\
+Descrizione & Chiunque conosca un CID può scaricare il contenuto da IPFS, e i CID sono leggibili on-chain. I report VEX con stato exploitable sono una mappa delle vulnerabilità non ancora corrette dei clienti.\\
+Precondizioni & Bundle in chiaro sulla rete IPFS pubblica.\\
+Flow (CAPEC) & \emph{Explore:} lettura dei CID dai certificati on-chain; \emph{Experiment:} download dei bundle da un gateway pubblico; \emph{Exploit:} selezione dei bersagli con vulnerabilità exploitable.\\
+Attack tree & Read CIDs from on-chain data AND Download bundles via public gateway\\
+Riferimenti & CAPEC-169; ATT\&CK T1593, T1530; CWE-200, CWE-538\\
+Rischio inerente & probabilità 0,4--0,8, impatto 6--10, rischio 2,4--8 (priorità Critical, strategia Mitigate)\\
+Controlli & C1: Bundle cifrato (AES-GCM) per i requester autorizzati (fattibilità Medium, costo 0,6--1, rischio residuo 0,12--0,5, R.o.C.\ 0,9--12,13) $\Rightarrow$ \textbf{scelto} \newline C2: Rete IPFS privata (swarm key) (fattibilità High, costo 0,4--0,7, rischio residuo 0,3--1,2, R.o.C.\ 0,71--18,25)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-INT-SBOM-01} --- Dipendenze nascoste deliberatamente}
+\label{abuse:AC-INT-SBOM-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Malicious Developer\\
+Bersaglio (AD) & System: Generate SBOM\\
+Minaccia & Tampering, Unreliability su \emph{SBOM} (\emph{Violation of Reliability [SBOM]})\\
+Analisi & resistenza\\
+Descrizione & Codice di terzi copiato e rinominato, import dinamici o installazioni a runtime: la libreria vulnerabile non compare nello SBOM.\\
+Precondizioni & SBOM generato solo dai manifest dichiarati.\\
+Flow (CAPEC) & \emph{Explore:} scelta della libreria vulnerabile da nascondere; \emph{Experiment:} copia e rinomina nel repository, caricamento con import dinamico; \emph{Exploit:} SBOM e scansione CVE risultano puliti.\\
+Attack tree & Vendor and rename a library AND Load it via dynamic import\\
+Riferimenti & CAPEC-443; ATT\&CK T1027, T1195.001; CWE-1357\\
+Rischio inerente & probabilità 0,3--0,6, impatto 7--11, rischio 2,1--6,6 (priorità High, strategia Mitigate)\\
+Controlli & C1: SBOM dell'immagine runtime confrontato con quello del sorgente (fattibilità Medium, costo 0,6--1, rischio residuo 0,21--0,88, R.o.C.\ 0,22--9,65) $\Rightarrow$ \textbf{scelto} \newline C2: Rilevamento del codice vendorizzato per hash (fattibilità Medium, costo 0,5--0,9, rischio residuo 0,56--1,98, R.o.C.\ -0,87--11,08)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Asset Certificate}
+
+\subsubsection*{\codice{AC-EXT-CERT-01} --- Registrazione diretta di un certificato falso}
+\label{abuse:AC-EXT-CERT-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante esterno (External Attacker)\\
+Bersaglio (AD) & Blockchain: Register Certificate, SBOM \& commit hashes\\
+Minaccia & Spoofing, Tampering, Elevation of privilege su \emph{Certificate} (\emph{Violation of Authenticity [Certificate]})\\
+Analisi & resistenza, debolezze\\
+Descrizione & Se la funzione di registrazione del certificato (o attest del vecchio AttestationRegistry, oggi chiamabile da chiunque) non è limitata all'Attestor, chiunque può registrare un certificato valido.\\
+Precondizioni & Funzione di registrazione senza controllo d'accesso.\\
+Flow (CAPEC) & \emph{Explore:} lettura dell'ABI e del codice verificato del contratto; \emph{Experiment:} individuazione di una funzione di scrittura non protetta; \emph{Exploit:} invio di una transazione che registra un certificato per codice mai analizzato.\\
+Attack tree & Find unprotected registration function AND Send forged registration transaction\\
+Riferimenti & CAPEC-1; CWE-284, CWE-862; SWC-100, SWC-105\\
+Rischio inerente & probabilità 0,6--0,9, impatto 12--16, rischio 7,2--14,4 (priorità Critical, strategia Mitigate)\\
+Controlli & C1: onlyAttestor con AccessControl di OpenZeppelin (fattibilità High, costo 0,2--0,4, rischio residuo 0,06--0,32, R.o.C.\ 16,2--70,7) $\Rightarrow$ \textbf{scelto} \newline C2: Permissioning degli account Besu (fattibilità Medium, costo 0,5--0,9, rischio residuo 0,6--2,4, R.o.C.\ 4,33--26,6)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-EXT-CERT-02} --- Replay di attestazioni firmate}
+\label{abuse:AC-EXT-CERT-02}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante esterno (External Attacker)\\
+Bersaglio (AD) & System: Issue security Certificate\\
+Minaccia & Spoofing, Tampering, Repudiation su \emph{Certificate} (\emph{Violation of Authenticity [Certificate]})\\
+Analisi & resistenza, debolezze\\
+Descrizione & Un'attestazione valida (un PASS di un altro job o di un deploy su un'altra rete) viene riusata in un nuovo submitCertificate.\\
+Precondizioni & Il messaggio firmato non contiene dominio, chainId e jobId.\\
+Flow (CAPEC) & \emph{Explore:} raccolta di attestazioni valide dalle evidenze pubbliche; \emph{Experiment:} costruzione di una richiesta con le stesse firme; \emph{Exploit:} certificato emesso per un job mai analizzato.\\
+Attack tree & Capture valid attestation and signature AND Resubmit for another job or chain\\
+Riferimenti & CAPEC-60, CAPEC-94; ATT\&CK T1557; CWE-294; SWC-121\\
+Rischio inerente & probabilità 0,3--0,6, impatto 11--15, rischio 3,3--9 (priorità Critical, strategia Mitigate)\\
+Controlli & C1: Dominio EIP-712 con chainId e jobId (fattibilità High, costo 0,3--0,5, rischio residuo 0,055--0,3, R.o.C.\ 5--28,82) $\Rightarrow$ \textbf{scelto} \newline C2: Registro delle firme già usate (fattibilità High, costo 0,3--0,6, rischio residuo 0,55--1,8, R.o.C.\ 1,5--27,17)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-INT-CERT-01} --- Falsi negativi da un analizzatore compromesso}
+\label{abuse:AC-INT-CERT-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Compromised Security Analyzer\\
+Bersaglio (AD) & System: Aggregate analysis reports\\
+Minaccia & Tampering, Repudiation, Unreliability, Danger su \emph{Certificate} (\emph{Violation of Reliability [Certificate]})\\
+Analisi & resistenza, sopravvivenza\\
+Descrizione & Un tool compromesso firma PASS senza aver analizzato davvero il codice, oppure elimina dal report le vulnerabilità critiche.\\
+Precondizioni & La policy accetta il verdetto di un solo analizzatore.\\
+Flow (CAPEC) & \emph{Explore:} compromissione del tool o della sua chiave; \emph{Experiment:} analisi saltata o report ripulito; \emph{Exploit:} attestazione firmata PASS che porta all'emissione del certificato.\\
+Attack tree & Skip or truncate the analysis AND Sign a clean attestation\\
+Riferimenti & CAPEC-438; ATLAS AML.T0010; ATT\&CK T1565; CWE-345\\
+Rischio inerente & probabilità 0,1--0,3, impatto 12--16, rischio 1,2--4,8 (priorità Medium, strategia Mitigate)\\
+Controlli & C1: Policy che richiede SAST, DAST e LLM (diversity) (fattibilità High, costo 0,3--0,6, rischio residuo 0,12--0,48, R.o.C.\ 0,2--14,6) $\Rightarrow$ \textbf{scelto} \newline C2: Repository canary con vulnerabilità note (fattibilità Medium, costo 0,4--0,8, rischio residuo 0,24--0,96, R.o.C.\ -0,7--10,4)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-INT-CERT-02} --- Commenti che spengono il SAST}
+\label{abuse:AC-INT-CERT-02}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Malicious Developer\\
+Bersaglio (AD) & Security Analyzer: Execute security analysis on pinned Code\\
+Minaccia & Tampering, Unreliability su \emph{Certificate} (\emph{Violation of Reliability [Certificate]})\\
+Analisi & debolezze\\
+Descrizione & Bandit non riporta i problemi sulle righe marcate \# nosec e Semgrep, di default, non riporta i finding sulle righe con un commento nosem. L'attaccante marca così le righe vulnerabili.\\
+Precondizioni & Il profilo SAST lascia attive le soppressioni inline.\\
+Flow (CAPEC) & \emph{Explore:} lettura della documentazione degli strumenti SAST; \emph{Experiment:} aggiunta di \# nosec / nosem sulle righe vulnerabili; \emph{Exploit:} report SAST pulito su codice vulnerabile.\\
+Attack tree & ramo di \emph{Evade SAST} nell'albero \emph{Evade all security analyzers} (AND tra SAST e LLM); foglie: Mark vulnerable lines with suppression comments AND Rely on default suppression handling\\
+Riferimenti & ATT\&CK T1562.001; CWE-1357\\
+Rischio inerente & probabilità 0,5--0,9, impatto 10--14, rischio 5--12,6 (priorità Critical, strategia Mitigate)\\
+Controlli & C1: -{}-disable-nosem e -{}-ignore-nosec nel profilo di analisi (fattibilità High, costo 0,05--0,1, rischio residuo 0,2--0,7, R.o.C.\ 42--247) $\Rightarrow$ \textbf{scelto} \newline C2: Commenti di soppressione segnalati come finding (fattibilità High, costo 0,2--0,4, rischio residuo 0,5--1,4, R.o.C.\ 8--59,5)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-INT-CERT-03} --- Prompt injection indiretta all'LLM}
+\label{abuse:AC-INT-CERT-03}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Malicious Developer\\
+Bersaglio (AD) & Security Analyzer: Execute security analysis on pinned Code\\
+Minaccia & Tampering, Unreliability su \emph{Certificate} (\emph{Violation of Reliability [Certificate]})\\
+Analisi & resistenza\\
+Descrizione & Commenti, stringhe o nomi di variabili contengono istruzioni per il modello (per esempio che il sink è già sanificato). Il modello le legge nello slice e cambia il verdetto.\\
+Precondizioni & Lo slice passato al modello contiene commenti e stringhe del codice.\\
+Flow (CAPEC) & \emph{Explore:} studio del formato del prompt e dello slice; \emph{Experiment:} inserimento di istruzioni vicino al sink; \emph{Exploit:} verdetto not\_affected su codice vulnerabile.\\
+Attack tree & ramo di \emph{Evade LLM} nell'albero \emph{Evade all security analyzers} (AND tra SAST e LLM); foglie: Write instructions in comments/strings AND Place them inside the sink slice; risorsa: Prompt injection payload\\
+Riferimenti & ATLAS AML.T0051.001; OWASP LLM01; CWE-1427\\
+Rischio inerente & probabilità 0,3--0,6, impatto 10--14, rischio 3--8,4 (priorità Critical, strategia Mitigate)\\
+Controlli & C1: Rimozione dei commenti dallo slice prima del prompt (fattibilità High, costo 0,2--0,4, rischio residuo 0,5--1,68, R.o.C.\ 2,3--38,5) $\Rightarrow$ \textbf{scelto} \newline C2: Set di test anti-injection e prompt di sistema ''dati non fidati'' (fattibilità Medium, costo 0,5--0,9, rischio residuo 1--2,8, R.o.C.\ -0,78--13,8)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{AC-INT-CERT-04} --- Admin malevolo: chiavi amiche e soglie abbassate}
+\label{abuse:AC-INT-CERT-04}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Malicious Administrator\\
+Bersaglio (AD) & System: Issue security Certificate\\
+Minaccia & Tampering, Elevation of privilege, Repudiation su \emph{Certificate} (\emph{Violation of Integrity [Certificate]})\\
+Analisi & resistenza, ambiguità\\
+Descrizione & Chi ha il ruolo di amministratore registra la propria chiave come analizzatore, oppure crea una policy con soglia molto bassa e la usa per un cliente compiacente.\\
+Precondizioni & Un solo ruolo amministrativo con effetto immediato.\\
+Flow (CAPEC) & \emph{Explore:} possesso del ruolo di amministrazione; \emph{Experiment:} registrazione di una chiave propria o di una policy permissiva; \emph{Exploit:} emissione di certificati validi per codice non conforme.\\
+Attack tree & Register a rogue analyzer key OR Lower the policy threshold\\
+Riferimenti & CAPEC-122; ATT\&CK T1098; CWE-269, CWE-284\\
+Rischio inerente & probabilità 0,05--0,15, impatto 13--17, rischio 0,65--2,55 (priorità Low, strategia Mitigate)\\
+Controlli & C1: Ruoli separati e policy immutabili (nuovo policyId) (fattibilità High, costo 0,1--0,2, rischio residuo 0,065--0,26, R.o.C.\ 0,98--23,85) $\Rightarrow$ \textbf{scelto} \newline C2: Multisig o timelock sulle modifiche amministrative (fattibilità Medium, costo 0,8--1,4, rischio residuo 0,065--0,34, R.o.C.\ -0,78--2,11)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Asset Signing keys}
+
+\subsubsection*{\codice{AC-EXT-KEY-01} --- Chiave privata nel repository}
+\label{abuse:AC-EXT-KEY-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante esterno (External Attacker)\\
+Bersaglio (AD) & System: Signing keys (risorsa nuova)\\
+Minaccia & Information disclosure, Spoofing su \emph{Signing keys} (\emph{Violation of Confidentiality [Signing keys]})\\
+Analisi & debolezze\\
+Descrizione & Una chiave scritta nel sorgente o finita nella storia Git viene trovata con uno scanner di segreti e usata per firmare attestazioni. Nel progetto è già successo: lo script script\_vllm2.py conteneva una chiave privata.\\
+Precondizioni & Chiavi nel codice o nella storia di un repository pubblico.\\
+Flow (CAPEC) & \emph{Explore:} scansione automatica dei repository pubblici alla ricerca di segreti; \emph{Experiment:} estrazione della chiave dalla storia Git; \emph{Exploit:} firma di attestazioni a nome dell'analizzatore.\\
+Attack tree & Scan repository history for secrets AND Sign attestations with the leaked key\\
+Riferimenti & CAPEC-37; ATT\&CK T1552.001; CWE-798\\
+Rischio inerente & probabilità 0,5--0,9, impatto 14--18, rischio 7--16,2 (priorità Critical, strategia Mitigate)\\
+Controlli & C1: gitleaks in CI e pre-commit, rotazione delle chiavi (fattibilità High, costo 0,1--0,3, rischio residuo 0,28--0,9, R.o.C.\ 19,33--158,2) $\Rightarrow$ \textbf{scelto} \newline C2: Chiavi solo da keystore cifrato o Docker secrets (fattibilità High, costo 0,2--0,4, rischio residuo 0,42--1,44, R.o.C.\ 12,9--77,9)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Asset Analysis service}
+
+\subsubsection*{\codice{AC-INT-SVC-01} --- Monopolio della coda di analisi}
+\label{abuse:AC-INT-SVC-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Malicious Requester\\
+Bersaglio (AD) & System: Analysis queue \& GPU (risorsa nuova)\\
+Minaccia & Denial of service su \emph{Analysis service} (\emph{Violation of Availability [Analysis service]})\\
+Analisi & sopravvivenza\\
+Descrizione & Con un solo slot di analisi (MAX\_CONCURRENT\_ANALYSES=1 in Tunatron) e fino a 300 sink per repository, un utente che invia richieste in continuazione blocca tutti gli altri e occupa la GPU (cost harvesting).\\
+Precondizioni & Coda unica senza quote per utente.\\
+Flow (CAPEC) & \emph{Explore:} osservazione dei tempi di attesa; \emph{Experiment:} script che invia repository con molti sink; \emph{Exploit:} coda e GPU occupate in modo continuo.\\
+Attack tree & Script continuous requests AND Maximize sinks per repository\\
+Riferimenti & CAPEC-125; ATT\&CK T1499.003; ATLAS Cost Harvesting; CWE-770\\
+Rischio inerente & probabilità 0,4--0,7, impatto 5--8, rischio 2--5,6 (priorità Medium, strategia Mitigate)\\
+Controlli & C1: Code separate e quote per utente (fattibilità High, costo 0,3--0,5, rischio residuo 0,15--0,5, R.o.C.\ 2--17,17) $\Rightarrow$ \textbf{scelto} \newline C2: Più istanze del motore (ridondanza) (fattibilità Medium, costo 1--1,6, rischio residuo 0,4--1,6, R.o.C.\ -0,75--4,2)\\
+\bottomrule
+\end{tabularx}
+\end{center}
