@@ -1,0 +1,777 @@
+{
+  "id": "model-1",
+  "name": "system_decomposition",
+  "version": "2.0",
+  "actors": [
+    {
+      "id": "actor-mx8vac5j-b57yp",
+      "name": "Blockchain",
+      "kind": "actor",
+      "x": 325.82798032407413,
+      "y": 491.4690806878308,
+      "width": 337.6320773100907,
+      "height": 270.9859664351852,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mx8vas1w-e7hp5",
+      "name": "Certificate DB",
+      "kind": "actor",
+      "x": 897.9871238425926,
+      "y": 455.0526236536281,
+      "width": 646.252314814815,
+      "height": 495.2300347222222,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mx8vb5xm-s7vmg",
+      "name": "On-Chain Oracle",
+      "kind": "actor",
+      "x": 495,
+      "y": 188.7906066940665,
+      "width": 301.83871586829184,
+      "height": 240,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mx8vbzub-vi51p",
+      "name": "Off-Chain Oracle",
+      "kind": "actor",
+      "x": 132.78110532407408,
+      "y": -613.6702363236963,
+      "width": 818.1954571759259,
+      "height": 327.67023632369626,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mx8vcqed-of784",
+      "name": "SBOM Generator",
+      "kind": "actor",
+      "x": 1004,
+      "y": -29.00608819916854,
+      "width": 473.16811342592587,
+      "height": 391.0886863425926,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mx8vdpw3-8a3yj",
+      "name": "Verifier Interface",
+      "kind": "actor",
+      "x": 1025.347945601852,
+      "y": -482.8323973686697,
+      "width": 453.12331113000755,
+      "height": 328.3202445908919,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mx8vebz2-owtx5",
+      "name": "Autentication Service",
+      "kind": "actor",
+      "x": 14.715490362811806,
+      "y": -187.43917115457293,
+      "width": 344.8943865740741,
+      "height": 308.9236111111111,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mx8vfj81-jjp2t",
+      "name": "Users DB",
+      "kind": "actor",
+      "x": -388.11536281179133,
+      "y": -3.024459089191142,
+      "width": 280,
+      "height": 287.02445908919117,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-mx8z0s2f-o7bw8",
+      "name": "URL form",
+      "kind": "actor",
+      "x": 20.81698495370368,
+      "y": 194.7540509259259,
+      "width": 280,
+      "height": 240,
+      "collapsed": false,
+      "customProperties": {}
+    }
+  ],
+  "elements": [
+    {
+      "id": "el-mx8vxbpi-afb9s",
+      "name": "Immutability & Non-Repudiation",
+      "kind": "goal",
+      "actorId": "actor-mx8vac5j-b57yp",
+      "x": 428.9788773148149,
+      "y": 560.2349537037042,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8vyhuo-2sikw",
+      "name": "Certificate register",
+      "kind": "task",
+      "actorId": "actor-mx8vac5j-b57yp",
+      "x": 352.4019097222224,
+      "y": 643.7123842592596,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8w1opy-du0uv",
+      "name": "Return anchored hash proofs",
+      "kind": "task",
+      "actorId": "actor-mx8vac5j-b57yp",
+      "x": 503.98943865740745,
+      "y": 647.1731770833336,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8w5om8-2jwg3",
+      "name": "Save results",
+      "kind": "goal",
+      "actorId": "actor-mx8vas1w-e7hp5",
+      "x": 1091.1011284722222,
+      "y": 540.6044560185187,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8w8tbl-82kt1",
+      "name": "Store full certificate",
+      "kind": "task",
+      "actorId": "actor-mx8vas1w-e7hp5",
+      "x": 938.4927662037037,
+      "y": 634.1720196759259,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8w9foz-dnakn",
+      "name": "Provide certification of saved results ",
+      "kind": "task",
+      "actorId": "actor-mx8vas1w-e7hp5",
+      "x": 1016.9871238425926,
+      "y": 715.3913483796296,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8waah5-o4sii",
+      "name": "Issue security certificate",
+      "kind": "task",
+      "actorId": "actor-mx8vas1w-e7hp5",
+      "x": 1248.7825520833333,
+      "y": 631.2799479166666,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wbvsz-vh0ng",
+      "name": "Anchor certificate, SBOM & commit",
+      "kind": "task",
+      "actorId": "actor-mx8vas1w-e7hp5",
+      "x": 1166.0969328703702,
+      "y": 718.1335358796296,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wdzra-x2pqy",
+      "name": "Certificate",
+      "kind": "resource",
+      "actorId": "actor-mx8vas1w-e7hp5",
+      "x": 944.8323206018517,
+      "y": 835.6001157407405,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8weate-m8ati",
+      "name": "SBOM",
+      "kind": "resource",
+      "actorId": "actor-mx8vas1w-e7hp5",
+      "x": 1082.9835069444446,
+      "y": 835.2906539351852,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wp6j5-kxfyx",
+      "name": "Generate component traceability",
+      "kind": "goal",
+      "actorId": "actor-mx8vcqed-of784",
+      "x": 1200.1436631944446,
+      "y": 34.613425925925895,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wr5qp-a3hx3",
+      "name": "Generate SBOM",
+      "kind": "task",
+      "actorId": "actor-mx8vcqed-of784",
+      "x": 1070.707609953704,
+      "y": 171.73191550925927,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wu2s8-nlzg2",
+      "name": "Store SBOM",
+      "kind": "task",
+      "actorId": "actor-mx8vcqed-of784",
+      "x": 1307.4421296296296,
+      "y": 166.8930844907408,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wurml-rrnfp",
+      "name": "Store SBOM",
+      "kind": "task",
+      "actorId": "actor-mx8vas1w-e7hp5",
+      "x": 1313.5075231481483,
+      "y": 783.8518518518518,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wwyf3-kafjy",
+      "name": "SBOM",
+      "kind": "resource",
+      "actorId": "actor-mx8vcqed-of784",
+      "x": 1311.959346064815,
+      "y": 285.27430555555554,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wx7ib-ku8ir",
+      "name": "Code",
+      "kind": "resource",
+      "actorId": "actor-mx8vcqed-of784",
+      "x": 1070.7442129629633,
+      "y": 285.5662615740741,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8wyuby-9zz10",
+      "name": "Coordinate analysis systems",
+      "kind": "goal",
+      "actorId": "actor-mx8vdpw3-8a3yj",
+      "x": 1175.2809606481485,
+      "y": -417.3909143518519,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8x0egq-lb6ny",
+      "name": "Dispatch pinned code to security analyzers",
+      "kind": "task",
+      "actorId": "actor-mx8vdpw3-8a3yj",
+      "x": 1313.3971354166667,
+      "y": -354.7604166666667,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8x242p-jm3ow",
+      "name": "Aggregate analysis reports",
+      "kind": "task",
+      "actorId": "actor-mx8vdpw3-8a3yj",
+      "x": 1170.8796296296298,
+      "y": -353.50824652777777,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8x31py-d9jli",
+      "name": "Validate target & fetch pinned code",
+      "kind": "task",
+      "actorId": "actor-mx8vdpw3-8a3yj",
+      "x": 1023.758101851852,
+      "y": -353.69632523148147,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx8x4pse-gj7xg",
+      "name": "Code",
+      "kind": "resource",
+      "actorId": "actor-mx8vdpw3-8a3yj",
+      "x": 1320.361255787037,
+      "y": -252.42693865740733,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97faan-adp3n",
+      "name": "Manage user autentication",
+      "kind": "goal",
+      "actorId": "actor-mx8vebz2-owtx5",
+      "x": 96.19256365740742,
+      "y": -130.61212384259272,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97glzs-y4nmr",
+      "name": "Autenticate Developer and Requester",
+      "kind": "task",
+      "actorId": "actor-mx8vebz2-owtx5",
+      "x": 93.03920717592592,
+      "y": -37.16739004629631,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97hlvb-k1ggt",
+      "name": "Login",
+      "kind": "resource",
+      "actorId": "actor-mx8vebz2-owtx5",
+      "x": 94.02112268518519,
+      "y": 52.4224537037037,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97l1q3-olxq8",
+      "name": "Managing user data",
+      "kind": "goal",
+      "actorId": "actor-mx8vfj81-jjp2t",
+      "x": -303.96412037037027,
+      "y": 61.43055555555556,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97ljnp-glcar",
+      "name": "Storing user data",
+      "kind": "task",
+      "actorId": "actor-mx8vfj81-jjp2t",
+      "x": -308.29224537037055,
+      "y": 143.03110532407408,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97lpb2-o6je5",
+      "name": "User data",
+      "kind": "resource",
+      "actorId": "actor-mx8vfj81-jjp2t",
+      "x": -303.47685185185185,
+      "y": 237.4307002314815,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97nddk-6mnum",
+      "name": "Managing user commits",
+      "kind": "goal",
+      "actorId": "actor-mx8z0s2f-o7bw8",
+      "x": 102.43214699074073,
+      "y": 260.3564814814814,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97nuy3-ys7nm",
+      "name": "Submit commit",
+      "kind": "task",
+      "actorId": "actor-mx8z0s2f-o7bw8",
+      "x": 100.5713252314815,
+      "y": 342.6561053240741,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97vway-yjl4o",
+      "name": "Comparing code",
+      "kind": "goal",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 251.27690972222223,
+      "y": -542.0339988425926,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97wwvm-opha0",
+      "name": "Proof of work",
+      "kind": "goal",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 472.56365740740733,
+      "y": -543.4699074074073,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx97xc10-683mh",
+      "name": "Manage certificates and SBOMs",
+      "kind": "goal",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 690.2168692129625,
+      "y": -546.8666087962963,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx980ehu-ph9wn",
+      "name": "Register certificates and SBOMs",
+      "kind": "goal",
+      "actorId": "actor-mx8vb5xm-s7vmg",
+      "x": 663.8800636574074,
+      "y": 275.70847800925924,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx98153l-d688h",
+      "name": "Verify ZK proofs",
+      "kind": "goal",
+      "actorId": "actor-mx8vb5xm-s7vmg",
+      "x": 500.1701388888888,
+      "y": 277.02719907407413,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx982vez-w5xyq",
+      "name": "Generate source digest",
+      "kind": "task",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 317.61226851851853,
+      "y": -446.08116319444497,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx984nt6-18t0u",
+      "name": "Storing source digest",
+      "kind": "task",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 135.5315393518518,
+      "y": -464.2392939814818,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx985xi7-k3thv",
+      "name": "Comparing source digest",
+      "kind": "task",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 227.56944444444443,
+      "y": -386.72077546296293,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx987a9k-8cinz",
+      "name": "Generate SBOM",
+      "kind": "task",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 618.8677662037035,
+      "y": -456.0953414351853,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx987n5s-brs04",
+      "name": "Verify analizer signatures",
+      "kind": "task",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 785.3810763888886,
+      "y": -466.96788194444446,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx989fcv-u85o4",
+      "name": "Generate ZK proof",
+      "kind": "task",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 470.38425925925924,
+      "y": -458.86747685185185,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx989q75-zgxxx",
+      "name": "ZK proof",
+      "kind": "resource",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 468.89930555555554,
+      "y": -382.25130208333337,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-mx98aehu-efx1i",
+      "name": "SBOM",
+      "kind": "resource",
+      "actorId": "actor-mx8vbzub-vi51p",
+      "x": 624.9246238425925,
+      "y": -361.24768518518516,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    }
+  ],
+  "links": [
+    {
+      "id": "link-mx8w48b9-ottfu",
+      "sourceId": "el-mx8vyhuo-2sikw",
+      "targetId": "el-mx8vxbpi-afb9s",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8w4beb-m663b",
+      "sourceId": "el-mx8w1opy-du0uv",
+      "targetId": "el-mx8vxbpi-afb9s",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8wd1vg-483ul",
+      "sourceId": "el-mx8w8tbl-82kt1",
+      "targetId": "el-mx8w5om8-2jwg3",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8wd3tu-2x2e8",
+      "sourceId": "el-mx8w9foz-dnakn",
+      "targetId": "el-mx8w5om8-2jwg3",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8wd75h-p4e3e",
+      "sourceId": "el-mx8wbvsz-vh0ng",
+      "targetId": "el-mx8w5om8-2jwg3",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8wd8ya-7zmp1",
+      "sourceId": "el-mx8waah5-o4sii",
+      "targetId": "el-mx8w5om8-2jwg3",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8wf2mf-dplys",
+      "sourceId": "el-mx8wdzra-x2pqy",
+      "targetId": "el-mx8w8tbl-82kt1",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx8wg6rf-gnj02",
+      "sourceId": "el-mx8wdzra-x2pqy",
+      "targetId": "el-mx8w9foz-dnakn",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx8wg92e-popur",
+      "sourceId": "el-mx8weate-m8ati",
+      "targetId": "el-mx8w9foz-dnakn",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx8wmh3y-kkpys",
+      "sourceId": "el-mx8wdzra-x2pqy",
+      "targetId": "el-mx8wbvsz-vh0ng",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx8wmj77-fo0z8",
+      "sourceId": "el-mx8weate-m8ati",
+      "targetId": "el-mx8wbvsz-vh0ng",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx8wv5rq-zljbo",
+      "sourceId": "el-mx8weate-m8ati",
+      "targetId": "el-mx8wurml-rrnfp",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx8wv7u5-qv7a0",
+      "sourceId": "el-mx8wurml-rrnfp",
+      "targetId": "el-mx8w5om8-2jwg3",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8wvnf5-38ybf",
+      "sourceId": "el-mx8wr5qp-a3hx3",
+      "targetId": "el-mx8wp6j5-kxfyx",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8wvq2t-04q8b",
+      "sourceId": "el-mx8wu2s8-nlzg2",
+      "targetId": "el-mx8wp6j5-kxfyx",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8wxh8c-saskz",
+      "sourceId": "el-mx8wwyf3-kafjy",
+      "targetId": "el-mx8wu2s8-nlzg2",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx8wxkoi-6bfpc",
+      "sourceId": "el-mx8wx7ib-ku8ir",
+      "targetId": "el-mx8wr5qp-a3hx3",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx8y0gu9-z7d8z",
+      "sourceId": "el-mx8x31py-d9jli",
+      "targetId": "el-mx8wyuby-9zz10",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8y0iew-j86o7",
+      "sourceId": "el-mx8x242p-jm3ow",
+      "targetId": "el-mx8wyuby-9zz10",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8y0k4s-b1j0b",
+      "sourceId": "el-mx8x0egq-lb6ny",
+      "targetId": "el-mx8wyuby-9zz10",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx8y1h3v-sxs0o",
+      "sourceId": "el-mx8x4pse-gj7xg",
+      "targetId": "el-mx8x0egq-lb6ny",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx97hasi-iy1l2",
+      "sourceId": "el-mx97glzs-y4nmr",
+      "targetId": "el-mx97faan-adp3n",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mx97htwq-ilb67",
+      "sourceId": "el-mx97hlvb-k1ggt",
+      "targetId": "el-mx97glzs-y4nmr",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx97mfkv-982qd",
+      "sourceId": "el-mx97ljnp-glcar",
+      "targetId": "el-mx97l1q3-olxq8",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mx97mkp0-s2e2n",
+      "sourceId": "el-mx97lpb2-o6je5",
+      "targetId": "el-mx97ljnp-glcar",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx986c7j-xq1ic",
+      "sourceId": "el-mx984nt6-18t0u",
+      "targetId": "el-mx97vway-yjl4o",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx986gof-mcza2",
+      "sourceId": "el-mx985xi7-k3thv",
+      "targetId": "el-mx97vway-yjl4o",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx986k7z-zkrip",
+      "sourceId": "el-mx982vez-w5xyq",
+      "targetId": "el-mx97vway-yjl4o",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx988azo-lo8rv",
+      "sourceId": "el-mx987a9k-8cinz",
+      "targetId": "el-mx97xc10-683mh",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx988cgx-5mufi",
+      "sourceId": "el-mx987n5s-brs04",
+      "targetId": "el-mx97xc10-683mh",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-mx98a3du-i26ra",
+      "sourceId": "el-mx989fcv-u85o4",
+      "targetId": "el-mx97wwvm-opha0",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-mx98a83u-mfbzq",
+      "sourceId": "el-mx989q75-zgxxx",
+      "targetId": "el-mx989fcv-u85o4",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-mx98aha9-jyw5z",
+      "sourceId": "el-mx98aehu-efx1i",
+      "targetId": "el-mx987a9k-8cinz",
+      "kind": "neededBy"
+    }
+  ],
+  "dependencies": [],
+  "metadata": {
+    "author": "",
+    "description": "",
+    "createdAt": "",
+    "updatedAt": ""
+  }
+}
