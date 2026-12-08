@@ -51,8 +51,8 @@
       "id": "actor-mx8vcqed-of784",
       "name": "SBOM Generator",
       "kind": "actor",
-      "x": 1004.2201704545455,
-      "y": -28.896002971895822,
+      "x": 1004.2201704545456,
+      "y": -28.896002971895825,
       "width": 351.6588804713806,
       "height": 346.14195338804717,
       "collapsed": false,
@@ -153,7 +153,7 @@
       "name": "Store full certificate",
       "kind": "task",
       "actorId": "actor-mx8vas1w-e7hp5",
-      "x": 914.4416025236337,
+      "x": 914.4416025236336,
       "y": 628.2133494399119,
       "width": 130,
       "height": 52,
@@ -296,21 +296,10 @@
       "name": "Autenticate Developer and Requester",
       "kind": "task",
       "actorId": "actor-mx8vebz2-owtx5",
-      "x": 93.79136808018123,
+      "x": 93.79136808018124,
       "y": -64.59840733353033,
       "width": 130,
       "height": 52,
-      "customProperties": {}
-    },
-    {
-      "id": "el-mx97hlvb-k1ggt",
-      "name": "Login",
-      "kind": "resource",
-      "actorId": "actor-mx8vebz2-owtx5",
-      "x": 61.61171444050434,
-      "y": 30.809255565405856,
-      "width": 122,
-      "height": 48,
       "customProperties": {}
     },
     {
@@ -351,7 +340,7 @@
       "name": "Managing user commits",
       "kind": "goal",
       "actorId": "actor-mx8z0s2f-o7bw8",
-      "x": -10.651297158195451,
+      "x": -10.651297158195453,
       "y": 326.60058810623957,
       "width": 124,
       "height": 50,
@@ -429,7 +418,7 @@
       "kind": "task",
       "actorId": "actor-mx8vbzub-vi51p",
       "x": 310.05921036343835,
-      "y": -458.68915951797436,
+      "y": -458.6891595179744,
       "width": 130,
       "height": 52,
       "customProperties": {}
@@ -495,7 +484,7 @@
       "kind": "task",
       "actorId": "actor-mx8vb5xm-s7vmg",
       "x": 811.5848163385529,
-      "y": 109.36644639328067,
+      "y": 109.36644639328068,
       "width": 130,
       "height": 52,
       "customProperties": {}
@@ -614,12 +603,6 @@
       "kind": "orRefinement"
     },
     {
-      "id": "link-mx97htwq-ilb67",
-      "sourceId": "el-mx97hlvb-k1ggt",
-      "targetId": "el-mx97glzs-y4nmr",
-      "kind": "neededBy"
-    },
-    {
       "id": "link-mx97mfkv-982qd",
       "sourceId": "el-mx97ljnp-glcar",
       "targetId": "el-mx97l1q3-olxq8",
@@ -707,7 +690,7 @@
       "dependeeElementId": "el-mx97ljnp-glcar",
       "dependumName": "Verify user autentication",
       "dependumKind": "task",
-      "x": -118.72070093785001,
+      "x": -118.72070093785,
       "y": -50.224480333146744,
       "customProperties": {}
     },
@@ -785,7 +768,7 @@
       "dependumName": "Hashed attestation",
       "dependumKind": "resource",
       "x": 715.7113486842105,
-      "y": -216.46628289473682,
+      "y": -216.4662828947368,
       "customProperties": {},
       "color": "#c26d1f"
     },
@@ -861,7 +844,7 @@
       "dependeeElementId": "el-mx987n5s-brs04",
       "dependumName": "Certificate",
       "dependumKind": "resource",
-      "x": 1571.8228352529823,
+      "x": 1571.8228352529825,
       "y": 101.16370417266556,
       "customProperties": {},
       "color": "#2b6cb0"
@@ -887,7 +870,7 @@
       "dependeeElementId": "el-mx987a9k-8cinz",
       "dependumName": "SBOM",
       "dependumKind": "resource",
-      "x": 1427.9486933103663,
+      "x": 1427.9486933103665,
       "y": 102.34472857106128,
       "customProperties": {},
       "color": "#2b6cb0"
