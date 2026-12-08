@@ -1,0 +1,135 @@
+% ===================================================================
+%  GENERATO da docs/threat model/generator/ - non modificare a mano:
+%  i numeri vengono da DUAl-STRIDE_version3.xlsx, i testi da texts.py
+% ===================================================================
+
+\section{Misuse case}
+\label{sec:misuse-case}
+
+I \emph{misuse case} descrivono i danni causati senza intenzione da un \emph{utente maldestro} (\emph{Clumsy Developer}, \emph{Clumsy Requester}): errori di configurazione, verifiche saltate, credenziali deboli. Seguono lo stesso schema degli abuse case (Sezione~\ref{sec:abuse-case}); gli identificativi \codice{MC-CLU-<asset>-nn} corrispondono alle righe della tabella DUAL-STRIDE e agli alberi del modello i* degli utenti maldestri costruito sull'AD.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Sintesi dei misuse case: rischio inerente (min--max), priorità e controllo scelto.}
+  \label{tab:misuse-sintesi}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}l l c c X@{}}
+    \toprule
+    \textbf{ID} & \textbf{Asset} & \textbf{Rischio} & \textbf{Priorità} & \textbf{Controllo scelto (R.o.C.\ min)}\\
+    \midrule
+    MC-CLU-LOGIN-01 & Manage Users Authentication & 2--9 & High & \emph{rischio tollerato}\\
+    MC-CLU-SBOM-01 & SBOM & 1--4,8 & Medium & \emph{rischio tollerato}\\
+    MC-CLU-SBOM-02 & SBOM & 1--4,8 & Medium & \emph{rischio tollerato}\\
+    MC-CLU-CERT-01 & Certificate & 4--10,8 & High & Mandatory automatic on-chain hash verification workflow in UI rejecting unverified files (2,25)\\
+    MC-CLU-CERT-02 & Certificate & 4--9,9 & High & Enforce on-chain expiresAt and revoked status check inside smart contract isValid() and runtime monitor (2,5)\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Asset Manage Users Authentication}
+
+\subsubsection*{\codice{MC-CLU-LOGIN-01} --- Credenziali deboli o già trapelate}
+\label{misuse:MC-CLU-LOGIN-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Utente maldestro: Clumsy Developer e Utente maldestro: Clumsy Requester\\
+Bersaglio (AD) & Autentication Service: Autenticate Developer and Requester\\
+Minaccia & Spoofing, Information disclosure, Elevation of privilege, Unreliability su \emph{Manage Users Authentication} (\emph{Authentication is weakened})\\
+Analisi & resistenza\\
+Descrizione & Developer o Requester usano una password debole o la stessa già usata su altri servizi violati. Chi la conosce entra nell'account e agisce a suo nome, senza bisogno di attaccare il sistema.\\
+Precondizioni & Nessun controllo sulla robustezza della password né sulle liste di password trapelate.\\
+Flow (CAPEC) & \emph{Explore:} l'utente sceglie una password semplice o riusata; \emph{Experiment:} la password compare in un dump pubblico o viene indovinata; \emph{Exploit:} un terzo accede all'account con credenziali valide.\\
+Albero (misuse) & Reuse weak credentials\\
+Riferimenti & CAPEC-560; ATT\&CK T1078; CWE-521, CWE-1391\\
+Rischio inerente & probabilità 0,2--0,6, impatto 10--15, rischio 2--9 (priorità High, strategia Mitigate)\\
+Controlli & C1: Strong password policy, breached-password screening at signup and mandatory MFA (fattibilità High, costo 0,3--0,6, rischio residuo 0,5--1,5, R.o.C.\ -0,17--27,33) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Asset SBOM}
+
+\subsubsection*{\codice{MC-CLU-SBOM-01} --- SBOM incompleto per manifest senza lockfile}
+\label{misuse:MC-CLU-SBOM-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Utente maldestro: Clumsy Developer\\
+Bersaglio (AD) & SBOM Generator: Generate SBOM\\
+Minaccia & Tampering, Repudiation su \emph{SBOM} (\emph{SBOM is incomplete or inaccurate})\\
+Analisi & ambiguità, debolezze\\
+Descrizione & Il Developer carica i manifest senza lockfile, dichiara intervalli di versione aperti o copia codice di terzi senza dichiararlo. Lo SBOM generato non corrisponde alle versioni che verranno davvero installate.\\
+Precondizioni & Il generatore accetta manifest senza lockfile e non segnala il codice copiato.\\
+Flow (CAPEC) & \emph{Explore:} il Developer prepara il repository senza lockfile o con versioni non fissate; \emph{Experiment:} lo SBOM viene generato dalle dipendenze dichiarate; \emph{Exploit:} il certificato riporta uno SBOM diverso da ciò che finisce in esecuzione.\\
+Albero (misuse) & Commit manifest without lockfile OR Declare unpinned version ranges OR Vendor third-party code without declaring it\\
+Riferimenti & CWE-1357, CWE-1104\\
+Rischio inerente & probabilità 0,2--0,6, impatto 5--8, rischio 1--4,8 (priorità Medium, strategia Mitigate)\\
+Controlli & C1: Pre-flight manifest/lockfile validator rejecting unpinned ranges and automated vendored-code check (fattibilità High, costo 0,4--0,8, rischio residuo 0,2--0,8, R.o.C.\ -0,75--10,5) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{MC-CLU-SBOM-02} --- SBOM vecchio usato senza controllare l'hash on-chain}
+\label{misuse:MC-CLU-SBOM-02}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Utente maldestro: Clumsy Requester\\
+Bersaglio (AD) & Certificate DB: Provide certification of saved results\\
+Minaccia & Spoofing, Tampering su \emph{SBOM} (\emph{SBOM integrity or freshness is not checked})\\
+Analisi & ambiguità\\
+Descrizione & Il Requester usa una copia locale o in cache dello SBOM senza confrontarne l'hash con quello registrato on-chain per il commit che sta installando: può valutare il software su una lista di componenti superata.\\
+Precondizioni & La verifica dell'hash è facoltativa; lo SBOM non riporta commit e data in modo evidente.\\
+Flow (CAPEC) & \emph{Explore:} il Requester scarica lo SBOM una volta e lo conserva; \emph{Experiment:} il software viene aggiornato e il commit cambia; \emph{Exploit:} le decisioni vengono prese su uno SBOM che non corrisponde al software.\\
+Albero (misuse) & Use cached or outdated SBOM without on-chain hash check\\
+Riferimenti & CWE-345\\
+Rischio inerente & probabilità 0,2--0,6, impatto 5--8, rischio 1--4,8 (priorità Medium, strategia Mitigate)\\
+Controlli & C1: Embed commit SHA and timestamp in SBOM header with automatic client-side on-chain hash check (fattibilità High, costo 0,3--0,7, rischio residuo 0,1--0,45, R.o.C.\ -0,21--14,67) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Asset Certificate}
+
+\subsubsection*{\codice{MC-CLU-CERT-01} --- Certificato accettato senza controllo on-chain}
+\label{misuse:MC-CLU-CERT-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Utente maldestro: Clumsy Requester\\
+Bersaglio (AD) & Certificate DB: Provide certification of saved results, On-Chain Oracle: Return certificate and SBOM\\
+Minaccia & Spoofing, Tampering su \emph{Certificate} (\emph{Certificate authenticity or validity is not checked})\\
+Analisi & ambiguità\\
+Descrizione & Il Requester si fida di un file di certificato ricevuto o scaricato dal Certificate DB senza confrontarne l'hash con quello ancorato on-chain: un certificato alterato o falso viene accettato.\\
+Precondizioni & La verifica on-chain non è automatica; l'interfaccia mostra il certificato prima del risultato della verifica.\\
+Flow (CAPEC) & \emph{Explore:} il Requester riceve il certificato come file o link; \emph{Experiment:} apre il file e legge l'esito senza verificare l'hash; \emph{Exploit:} accetta un certificato che non corrisponde a quello registrato.\\
+Albero (misuse) & Trust Certificate without on-chain hash check\\
+Riferimenti & CWE-345\\
+Rischio inerente & probabilità 0,5--0,9, impatto 8--12, rischio 4--10,8 (priorità High, strategia Mitigate)\\
+Controlli & C1: Mandatory automatic on-chain hash verification workflow in UI rejecting unverified files (fattibilità High, costo 0,5--1, rischio residuo 0,15--0,75, R.o.C.\ 2,25--20,3) $\Rightarrow$ \textbf{scelto}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsubsection*{\codice{MC-CLU-CERT-02} --- Certificato scaduto o revocato usato lo stesso}
+\label{misuse:MC-CLU-CERT-02}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Utente maldestro: Clumsy Requester\\
+Bersaglio (AD) & On-Chain Oracle: Return certificate and SBOM\\
+Minaccia & Spoofing, Elevation of privilege su \emph{Certificate} (\emph{Certificate authenticity or validity is not checked})\\
+Analisi & ambiguità, sopravvivenza\\
+Descrizione & Il Requester usa un certificato scaduto o revocato perché non ne controlla lo stato on-chain al momento dell'uso: software con vulnerabilità note nel frattempo viene messo in produzione.\\
+Precondizioni & Lo stato del certificato (scadenza, revoca) non è controllato automaticamente.\\
+Flow (CAPEC) & \emph{Explore:} il Requester conserva un certificato emesso in passato; \emph{Experiment:} il certificato viene revocato o scade; \emph{Exploit:} il software viene usato come se fosse ancora certificato.\\
+Albero (misuse) & Use outdated or revoked Certificate\\
+Riferimenti & CWE-298, CWE-299\\
+Rischio inerente & probabilità 0,5--0,9, impatto 8--11, rischio 4--9,9 (priorità High, strategia Mitigate)\\
+Controlli & C1: Enforce on-chain expiresAt and revoked status check inside smart contract isValid() and runtime monitor (fattibilità High, costo 0,5--1, rischio residuo 0,15--0,5, R.o.C.\ 2,5--18,5) $\Rightarrow$ \textbf{scelto}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Rischi tollerati.} Per i casi seguenti nessun controllo ha R.o.C.\ minimo positivo e, secondo la regola del metodo, il rischio viene tollerato: \codice{MC-CLU-LOGIN-01} (priorità High), \codice{MC-CLU-SBOM-01} (priorità Medium), \codice{MC-CLU-SBOM-02} (priorità Medium). Dove la priorità è \emph{High}, il rischio supera la soglia di tolleranza: le stime di questi casi vanno riviste oppure va scelta una strategia diversa dalla mitigazione.
