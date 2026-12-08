@@ -23,6 +23,7 @@
 __pycache__/
 *.pyc
 docs/risk_assessment/old/_pycache_generator*/
+# AGGIUNGERE docs/development!!
 
 # Office temp files
 ~$*
