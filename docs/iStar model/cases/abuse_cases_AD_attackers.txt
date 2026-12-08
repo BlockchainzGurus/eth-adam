@@ -3,169 +3,225 @@
     {
       "id": "actor-sys-03",
       "text": "System",
-      "type": "istar.Actor",
+      "type": "istar.Agent",
       "x": 1039.3898809523807,
       "y": -5.348723370927303,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-sys-qual-quality",
-          "text": "Analyze quality of software",
+          "text": "Effective software assessment",
           "type": "istar.Quality",
-          "x": 1649.3898809523807,
-          "y": 64.6512766290727,
+          "x": 1540.0,
+          "y": 55.0,
           "customProperties": {}
         },
         {
-          "id": "el-sys-qual-integrity",
-          "text": "Integrity and traceability of results",
+          "id": "el-sys-qual-trace",
+          "text": "Traceability of results",
           "type": "istar.Quality",
-          "x": 2129.3898809523807,
-          "y": 64.6512766290727,
+          "x": 2220.0,
+          "y": 55.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-login",
-          "text": "Manage user authentication",
+          "text": "Users authentication managed",
           "type": "istar.Goal",
-          "x": 1169.3898809523807,
-          "y": 179.6512766290727,
+          "x": 1120.0,
+          "y": 170.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-code",
-          "text": "Coordinate analysis systems",
+          "text": "Security analysis coordinated",
           "type": "istar.Goal",
-          "x": 1559.3898809523807,
-          "y": 179.6512766290727,
+          "x": 1460.0,
+          "y": 170.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-sbom",
-          "text": "Generate component traceability (SBOM)",
+          "text": "Software SBOM produced",
           "type": "istar.Goal",
-          "x": 1851.819196428571,
-          "y": 206.86481829573933,
+          "x": 1820.0,
+          "y": 170.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-goal-issue",
+          "text": "Security Certificate issued",
+          "type": "istar.Goal",
+          "x": 2070.0,
+          "y": 170.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-goal-cert",
-          "text": "Save results",
+          "text": "Analysis results preserved and verifiable",
           "type": "istar.Goal",
-          "x": 2229.3898809523807,
-          "y": 179.6512766290727,
+          "x": 2380.0,
+          "y": 170.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-auth",
-          "text": "Authenticate Developer and Requester",
+          "text": "Manage Users Authentication",
           "type": "istar.Task",
-          "x": 1083.20978226817,
-          "y": 334.8198621553885,
+          "x": 1120.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-fetch",
-          "text": "Validate target & fetch pinned Code",
+          "text": "Acquire software version to analyze",
           "type": "istar.Task",
-          "x": 1268.5387296365911,
-          "y": 339.68417136591484,
+          "x": 1300.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-dispatch",
-          "text": "Dispatch pinned Code to Security Analyzers",
+          "text": "Dispatch Code & SBOM to Security Analyzer",
           "type": "istar.Task",
-          "x": 1546.079848057644,
-          "y": 308.51229636591484,
+          "x": 1460.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-aggregate",
-          "text": "Aggregate analysis reports",
+          "text": "Consolidate analysis reports",
           "type": "istar.Task",
-          "x": 1743.5140585839597,
-          "y": 334.0920661027569,
+          "x": 1630.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-sbom",
           "text": "Generate SBOM",
           "type": "istar.Task",
-          "x": 1997.27306547619,
-          "y": 272.233121867168,
+          "x": 1820.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-issue",
           "text": "Issue security Certificate",
           "type": "istar.Task",
-          "x": 2088.0740914786966,
-          "y": 344.4703555764411,
-          "customProperties": {}
-        },
-        {
-          "id": "el-sys-task-store",
-          "text": "Store full Certificate off-chain",
-          "type": "istar.Task",
-          "x": 2373.370144110276,
-          "y": 270.76558583959905,
+          "x": 2070.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-store-sbom",
-          "text": "Store SBOM off-chain",
+          "text": "Store SBOM",
           "type": "istar.Task",
-          "x": 1942.8150454260651,
-          "y": 448.0188753132832,
+          "x": 2240.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
-          "id": "el-sys-task-anchor",
-          "text": "Anchor Certificate, SBOM & commit hashes on-chain",
+          "id": "el-sys-task-store",
+          "text": "Store Certificate",
           "type": "istar.Task",
-          "x": 2109.291196741855,
-          "y": 424.7828555764411,
+          "x": 2380.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-task-providever",
-          "text": "Provide verification of saved results",
+          "text": "Provide results verification",
           "type": "istar.Task",
-          "x": 2290.23280858396,
-          "y": 413.42594768170426,
+          "x": 2520.0,
+          "y": 305.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-login",
-          "text": "Login",
+          "text": "User Credentials",
           "type": "istar.Resource",
-          "x": 1258.0543154761904,
-          "y": 551.1393718671682,
+          "x": 1120.0,
+          "y": 540.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-code",
           "text": "Code",
           "type": "istar.Resource",
-          "x": 1577.2887296365911,
-          "y": 561.0904213659148,
+          "x": 1550.0,
+          "y": 540.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-sbom",
           "text": "SBOM",
           "type": "istar.Resource",
-          "x": 1949.3898809523807,
-          "y": 544.6512766290728,
+          "x": 2100.0,
+          "y": 540.0,
           "customProperties": {}
         },
         {
           "id": "el-sys-res-cert",
           "text": "Certificate",
           "type": "istar.Resource",
-          "x": 2336.1990914786966,
-          "y": 537.0114739974938,
+          "x": 2450.0,
+          "y": 540.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-qual-acc",
+          "text": "Accurate vulnerability detection",
+          "type": "istar.Quality",
+          "x": 1820.0,
+          "y": 55.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-goal-creds",
+          "text": "User credentials obtained",
+          "type": "istar.Goal",
+          "x": 1290.0,
+          "y": 170.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-get-dev-creds",
+          "text": "Receive Developer Credentials",
+          "type": "istar.Task",
+          "x": 1200.0,
+          "y": 420.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-get-req-creds",
+          "text": "Receive Requester Credentials",
+          "type": "istar.Task",
+          "x": 1345.0,
+          "y": 420.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-fetch-dev",
+          "text": "Acquire software from Developer",
+          "type": "istar.Task",
+          "x": 1490.0,
+          "y": 420.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-task-fetch-req",
+          "text": "Acquire software from Requester",
+          "type": "istar.Task",
+          "x": 1635.0,
+          "y": 420.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-sys-goal-analyzed",
+          "text": "Software analyzed for vulnerabilities",
+          "type": "istar.Goal",
+          "x": 1640.0,
+          "y": 170.0,
           "customProperties": {}
         }
       ]
@@ -173,7 +229,7 @@
     {
       "id": "actor-ver-05",
       "text": "Security Analyzer",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 2603.4285714285716,
       "y": 813.0290178571428,
       "customProperties": {},
@@ -182,66 +238,47 @@
           "id": "el-ver-qual-acc",
           "text": "Accurate vulnerability detection",
           "type": "istar.Quality",
-          "x": 3021.06175820935,
-          "y": 913.8514763589964,
+          "x": 2825.0,
+          "y": 860.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-ver-goal-analyze",
+          "text": "Software analyzed for vulnerabilities",
+          "type": "istar.Goal",
+          "x": 2825.0,
+          "y": 950.0,
           "customProperties": {}
         },
         {
           "id": "el-ver-task-exec",
-          "text": "Execute security analysis on pinned Code",
+          "text": "Execute security analysis",
           "type": "istar.Task",
-          "x": 2684.385093167702,
-          "y": 1003.1047166149068,
+          "x": 2665.0,
+          "y": 1045.0,
           "customProperties": {}
         },
         {
           "id": "el-ver-task-report",
           "text": "Produce vulnerability report",
           "type": "istar.Task",
-          "x": 2668.712377070394,
-          "y": 891.9936594202896,
+          "x": 2985.0,
+          "y": 1045.0,
           "customProperties": {}
         }
       ]
     },
     {
-      "id": "actor-sast-06",
-      "text": "SAST",
-      "type": "istar.Actor",
-      "x": 2820.055059523809,
-      "y": 525.1614583333337,
-      "customProperties": {},
-      "nodes": []
-    },
-    {
-      "id": "actor-dast-07",
-      "text": "DAST",
-      "type": "istar.Actor",
-      "x": 2610.229166666667,
-      "y": 550.5848214285716,
-      "customProperties": {},
-      "nodes": []
-    },
-    {
-      "id": "actor-llm-08",
-      "text": "LLM",
-      "type": "istar.Actor",
-      "x": 2976.997767857143,
-      "y": 611.1063988095241,
-      "customProperties": {},
-      "nodes": []
-    },
-    {
       "id": "actor-abuse-ext",
       "text": "External Attacker",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 77.6875,
       "y": 1334.875,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-abuse-ext-001",
-          "text": "Violation of Confidentiality [Login]",
+          "text": "Violation of Confidentiality [Manage Users Authentication]",
           "type": "istar.Goal",
           "x": 272.6875,
           "y": 1409.875,
@@ -476,7 +513,7 @@
     {
       "id": "actor-abuse-dev",
       "text": "Malicious Developer",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": -5.21875,
       "y": 1991.921875,
       "customProperties": {},
@@ -694,7 +731,7 @@
     {
       "id": "actor-abuse-req",
       "text": "Malicious Requester",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 2123.328125,
       "y": 1994.359375,
       "customProperties": {},
@@ -736,7 +773,7 @@
     {
       "id": "actor-abuse-anl",
       "text": "Compromised Security Analyzer",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 2599.21875,
       "y": 1987.1875,
       "customProperties": {},
@@ -778,7 +815,7 @@
     {
       "id": "actor-abuse-internal",
       "text": "Internal Attacker",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 1873.984375,
       "y": 1837.484375,
       "customProperties": {},
@@ -789,27 +826,47 @@
   "dependencies": [
     {
       "id": "dep-13-ver-sys-code",
-      "text": "Pinned Code snapshot",
+      "text": "Code to analyze",
       "type": "istar.Resource",
-      "x": 1440.9208568295742,
-      "y": 667.3018483709274,
+      "x": 2150.0,
+      "y": 710.0,
       "source": "el-ver-task-exec",
       "target": "el-sys-task-dispatch",
       "customProperties": {}
     },
     {
       "id": "dep-14-sys-ver-report",
-      "text": "Analysis report",
+      "text": "Vulnerability report",
       "type": "istar.Resource",
-      "x": 1824.1815476190477,
-      "y": 697.9389880952382,
+      "x": 2320.0,
+      "y": 710.0,
       "source": "el-sys-task-aggregate",
       "target": "el-ver-task-report",
       "customProperties": {}
     },
     {
+      "id": "dep-15-sys-ver-analyze",
+      "text": "Software analyzed for vulnerabilities",
+      "type": "istar.Goal",
+      "x": 2490.0,
+      "y": 710.0,
+      "source": "el-sys-goal-analyzed",
+      "target": "el-ver-goal-analyze",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-16-sys-ver-acc",
+      "text": "Accurate vulnerability detection",
+      "type": "istar.Quality",
+      "x": 2660.0,
+      "y": 710.0,
+      "source": "el-sys-qual-acc",
+      "target": "el-ver-qual-acc",
+      "customProperties": {}
+    },
+    {
       "id": "dep-el-abuse-ext-001-auth",
-      "text": "Violation of Confidentiality [Login]",
+      "text": "Violation of Confidentiality [Manage Users Authentication]",
       "type": "istar.Goal",
       "x": 634.0,
       "y": 892.0,
@@ -843,7 +900,7 @@
       "type": "istar.Goal",
       "x": 1857.0,
       "y": 952.0,
-      "source": "el-sys-task-anchor",
+      "source": "el-sys-task-store",
       "target": "el-abuse-ext-014",
       "customProperties": {}
     },
@@ -950,79 +1007,111 @@
   ],
   "links": [
     {
-      "id": "link-sys-03",
-      "type": "istar.OrRefinementLink",
+      "id": "link-sys-01",
+      "type": "istar.AndRefinementLink",
       "source": "el-sys-task-auth",
       "target": "el-sys-goal-login"
     },
     {
-      "id": "link-sys-05",
+      "id": "link-sys-02",
       "type": "istar.NeededByLink",
       "source": "el-sys-res-login",
       "target": "el-sys-task-auth"
     },
     {
-      "id": "link-sys-08",
+      "id": "link-sys-03",
       "type": "istar.ContributionLink",
       "source": "el-sys-goal-code",
       "target": "el-sys-qual-quality",
       "label": "make"
     },
     {
-      "id": "link-sys-09",
+      "id": "link-sys-04",
       "type": "istar.AndRefinementLink",
       "source": "el-sys-task-fetch",
       "target": "el-sys-goal-code"
     },
     {
-      "id": "link-sys-10",
+      "id": "link-sys-05",
       "type": "istar.AndRefinementLink",
       "source": "el-sys-task-dispatch",
       "target": "el-sys-goal-code"
     },
     {
-      "id": "link-sys-11",
+      "id": "link-sys-06",
       "type": "istar.AndRefinementLink",
       "source": "el-sys-task-aggregate",
       "target": "el-sys-goal-code"
     },
     {
-      "id": "link-sys-12",
+      "id": "link-sys-07",
       "type": "istar.NeededByLink",
       "source": "el-sys-res-code",
       "target": "el-sys-task-dispatch"
     },
     {
-      "id": "link-sys-13",
+      "id": "link-sys-08",
       "type": "istar.ContributionLink",
       "source": "el-sys-goal-sbom",
       "target": "el-sys-qual-quality",
       "label": "help"
     },
     {
-      "id": "link-sys-14",
+      "id": "link-sys-09",
       "type": "istar.ContributionLink",
       "source": "el-sys-goal-sbom",
-      "target": "el-sys-qual-integrity",
+      "target": "el-sys-qual-trace",
       "label": "help"
     },
     {
-      "id": "link-sys-15",
-      "type": "istar.AndRefinementLink",
+      "id": "link-sys-10",
+      "type": "istar.OrRefinementLink",
       "source": "el-sys-task-sbom",
       "target": "el-sys-goal-sbom"
     },
     {
-      "id": "link-sys-16",
-      "type": "istar.AndRefinementLink",
-      "source": "el-sys-task-store-sbom",
-      "target": "el-sys-goal-sbom"
-    },
-    {
-      "id": "link-sys-17",
+      "id": "link-sys-11",
       "type": "istar.NeededByLink",
       "source": "el-sys-res-code",
       "target": "el-sys-task-sbom"
+    },
+    {
+      "id": "link-sys-12",
+      "type": "istar.ContributionLink",
+      "source": "el-sys-goal-issue",
+      "target": "el-sys-qual-quality",
+      "label": "help"
+    },
+    {
+      "id": "link-sys-13",
+      "type": "istar.OrRefinementLink",
+      "source": "el-sys-task-issue",
+      "target": "el-sys-goal-issue"
+    },
+    {
+      "id": "link-sys-14",
+      "type": "istar.ContributionLink",
+      "source": "el-sys-goal-cert",
+      "target": "el-sys-qual-trace",
+      "label": "make"
+    },
+    {
+      "id": "link-sys-15",
+      "type": "istar.AndRefinementLink",
+      "source": "el-sys-task-store-sbom",
+      "target": "el-sys-goal-cert"
+    },
+    {
+      "id": "link-sys-16",
+      "type": "istar.AndRefinementLink",
+      "source": "el-sys-task-store",
+      "target": "el-sys-goal-cert"
+    },
+    {
+      "id": "link-sys-17",
+      "type": "istar.AndRefinementLink",
+      "source": "el-sys-task-providever",
+      "target": "el-sys-goal-cert"
     },
     {
       "id": "link-sys-18",
@@ -1032,103 +1121,90 @@
     },
     {
       "id": "link-sys-19",
-      "type": "istar.ContributionLink",
-      "source": "el-sys-goal-cert",
-      "target": "el-sys-qual-quality",
-      "label": "help"
-    },
-    {
-      "id": "link-sys-20",
-      "type": "istar.ContributionLink",
-      "source": "el-sys-goal-cert",
-      "target": "el-sys-qual-integrity",
-      "label": "make"
-    },
-    {
-      "id": "link-sys-21",
-      "type": "istar.AndRefinementLink",
-      "source": "el-sys-task-issue",
-      "target": "el-sys-goal-cert"
-    },
-    {
-      "id": "link-sys-22",
-      "type": "istar.AndRefinementLink",
-      "source": "el-sys-task-store",
-      "target": "el-sys-goal-cert"
-    },
-    {
-      "id": "link-sys-23",
-      "type": "istar.AndRefinementLink",
-      "source": "el-sys-task-anchor",
-      "target": "el-sys-goal-cert"
-    },
-    {
-      "id": "link-sys-24",
-      "type": "istar.AndRefinementLink",
-      "source": "el-sys-task-providever",
-      "target": "el-sys-goal-cert"
-    },
-    {
-      "id": "link-sys-25",
       "type": "istar.NeededByLink",
       "source": "el-sys-res-cert",
       "target": "el-sys-task-store"
     },
     {
-      "id": "link-sys-26",
+      "id": "link-sys-20",
+      "type": "istar.NeededByLink",
+      "source": "el-sys-res-sbom",
+      "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-sys-21",
       "type": "istar.NeededByLink",
       "source": "el-sys-res-cert",
-      "target": "el-sys-task-anchor"
+      "target": "el-sys-task-providever"
+    },
+    {
+      "id": "link-sys-22",
+      "type": "istar.AndRefinementLink",
+      "source": "el-sys-goal-creds",
+      "target": "el-sys-goal-login"
+    },
+    {
+      "id": "link-sys-23",
+      "type": "istar.OrRefinementLink",
+      "source": "el-sys-task-get-dev-creds",
+      "target": "el-sys-goal-creds"
+    },
+    {
+      "id": "link-sys-24",
+      "type": "istar.OrRefinementLink",
+      "source": "el-sys-task-get-req-creds",
+      "target": "el-sys-goal-creds"
+    },
+    {
+      "id": "link-sys-25",
+      "type": "istar.OrRefinementLink",
+      "source": "el-sys-task-fetch-dev",
+      "target": "el-sys-task-fetch"
+    },
+    {
+      "id": "link-sys-26",
+      "type": "istar.OrRefinementLink",
+      "source": "el-sys-task-fetch-req",
+      "target": "el-sys-task-fetch"
     },
     {
       "id": "link-sys-27",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-sbom",
-      "target": "el-sys-task-anchor"
+      "type": "istar.AndRefinementLink",
+      "source": "el-sys-goal-analyzed",
+      "target": "el-sys-goal-code"
     },
     {
       "id": "link-sys-28",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-cert",
-      "target": "el-sys-task-providever"
-    },
-    {
-      "id": "link-sys-29",
-      "type": "istar.NeededByLink",
-      "source": "el-sys-res-sbom",
-      "target": "el-sys-task-providever"
+      "type": "istar.ContributionLink",
+      "source": "el-sys-qual-acc",
+      "target": "el-sys-qual-quality",
+      "label": "help"
     },
     {
       "id": "link-ver-01",
+      "type": "istar.AndRefinementLink",
+      "source": "el-ver-task-exec",
+      "target": "el-ver-goal-analyze"
+    },
+    {
+      "id": "link-ver-02",
+      "type": "istar.AndRefinementLink",
+      "source": "el-ver-task-report",
+      "target": "el-ver-goal-analyze"
+    },
+    {
+      "id": "link-ver-03",
       "type": "istar.ContributionLink",
       "source": "el-ver-task-exec",
       "target": "el-ver-qual-acc",
       "label": "make"
     },
     {
-      "id": "link-ver-02",
+      "id": "link-ver-04",
       "type": "istar.ContributionLink",
       "source": "el-ver-task-report",
       "target": "el-ver-qual-acc",
       "label": "help"
-    },
-    {
-      "id": "link-isa-01",
-      "type": "istar.IsALink",
-      "source": "actor-sast-06",
-      "target": "actor-ver-05"
-    },
-    {
-      "id": "link-isa-02",
-      "type": "istar.IsALink",
-      "source": "actor-dast-07",
-      "target": "actor-ver-05"
-    },
-    {
-      "id": "link-isa-03",
-      "type": "istar.IsALink",
-      "source": "actor-llm-08",
-      "target": "actor-ver-05"
     },
     {
       "id": "link-el-abuse-ext-002",
@@ -1471,42 +1547,18 @@
       "type": "istar.IsALink",
       "source": "actor-abuse-anl",
       "target": "actor-ver-05"
-    },
-    {
-      "id": "link-sys-01",
-      "type": "istar.ContributionLink",
-      "source": "el-sys-goal-login",
-      "target": "el-sys-qual-quality",
-      "label": "help"
-    },
-    {
-      "id": "link-sys-02",
-      "type": "istar.ContributionLink",
-      "source": "el-sys-goal-login",
-      "target": "el-sys-qual-integrity",
-      "label": "help"
     }
   ],
   "display": {
     "actor-ver-05": {
       "collapsed": false,
-      "width": 580.8965773809523,
-      "height": 270.40550595238096
-    },
-    "actor-dast-07": {
-      "collapsed": true,
-      "width": 280.0,
-      "height": 240.0
+      "width": 580.0,
+      "height": 320.0
     },
     "actor-abuse-dev": {
       "collapsed": false,
       "width": 2075.0,
       "height": 680.0
-    },
-    "actor-sast-06": {
-      "collapsed": true,
-      "width": 280.0,
-      "height": 240.0
     },
     "actor-abuse-internal": {
       "collapsed": true,
@@ -1523,11 +1575,6 @@
       "width": 2695.0,
       "height": 450.0
     },
-    "actor-llm-08": {
-      "collapsed": true,
-      "width": 280.0,
-      "height": 240.0
-    },
     "actor-abuse-anl": {
       "collapsed": false,
       "width": 370.0,
@@ -1535,12 +1582,12 @@
     },
     "actor-sys-03": {
       "collapsed": false,
-      "width": 1480.0,
-      "height": 650.0
+      "width": 1680.0,
+      "height": 665.0
     }
   },
   "tool": "pistar.2.1.0",
   "istar": "2.0",
-  "saveDate": "2026-12-01T12:00:00.000Z",
+  "saveDate": "2026-12-08T13:30:00.000Z",
   "name": "eth-adam - AD+Attackers (abuse cases, iStar 2.0)"
 }

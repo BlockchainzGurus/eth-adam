@@ -1,0 +1,1554 @@
+{
+  "id": "imported-model",
+  "name": "Use cases",
+  "version": "2.0",
+  "actors": [
+    {
+      "id": "actor-dev-01",
+      "name": "Developer",
+      "kind": "role",
+      "x": -0.5072294776119861,
+      "y": -27.344504499560948,
+      "width": 879.7784514925373,
+      "height": 489.0648320895522,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-req-02",
+      "name": "Requester",
+      "kind": "role",
+      "x": -0.7092629672005586,
+      "y": 518.5101902173914,
+      "width": 880,
+      "height": 553,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-sys-03",
+      "name": "System",
+      "kind": "agent",
+      "x": 1209.353693181818,
+      "y": -17.17274912587419,
+      "width": 2020,
+      "height": 640,
+      "collapsed": false,
+      "customProperties": {}
+    },
+    {
+      "id": "actor-ver-05",
+      "name": "Security Analyzer",
+      "kind": "role",
+      "x": 1540,
+      "y": 800,
+      "width": 860,
+      "height": 340,
+      "collapsed": false,
+      "customProperties": {}
+    }
+  ],
+  "elements": [
+    {
+      "id": "el-dev-qual-secure",
+      "name": "Secure software",
+      "kind": "quality",
+      "actorId": "actor-dev-01",
+      "x": 129.22108208955217,
+      "y": -15.352008340649636,
+      "width": 128,
+      "height": 56,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-goal-auth",
+      "name": "Access to system obtained",
+      "kind": "goal",
+      "actorId": "actor-dev-01",
+      "x": 532.9716308165059,
+      "y": -10.322445676031544,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-goal-submit",
+      "name": "Software submitted for analysis",
+      "kind": "goal",
+      "actorId": "actor-dev-01",
+      "x": 431.43732166374,
+      "y": 42.17844600526786,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-goal-sbom",
+      "name": "Software components reviewed",
+      "kind": "goal",
+      "actorId": "actor-dev-01",
+      "x": 199.1391845917471,
+      "y": 180.3213482221248,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-goal-cert",
+      "name": "Detected vulnerabilities handled",
+      "kind": "goal",
+      "actorId": "actor-dev-01",
+      "x": 80.24185140474087,
+      "y": 104.71431902985097,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-task-auth",
+      "name": "Provide Developer Credentials",
+      "kind": "task",
+      "actorId": "actor-dev-01",
+      "x": 595.0960890165511,
+      "y": 72.4136182892324,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-task-submit",
+      "name": "Submit software version",
+      "kind": "task",
+      "actorId": "actor-dev-01",
+      "x": 533.357934591747,
+      "y": 148.78059152765604,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-task-sbom",
+      "name": "Inspect SBOM dependencies",
+      "kind": "task",
+      "actorId": "actor-dev-01",
+      "x": 206.26028863037743,
+      "y": 288.2789865013169,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-task-review",
+      "name": "Review vulnerability report & Certificate",
+      "kind": "task",
+      "actorId": "actor-dev-01",
+      "x": 87.95345423617226,
+      "y": 395.4726596795434,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-task-remediate",
+      "name": "Remediate detected vulnerabilities",
+      "kind": "task",
+      "actorId": "actor-dev-01",
+      "x": 9.046998463564464,
+      "y": 261.9615616769096,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-res-creds",
+      "name": "Developer Credentials",
+      "kind": "resource",
+      "actorId": "actor-dev-01",
+      "x": 728.2219263684491,
+      "y": 154.16564708490185,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-res-repo",
+      "name": "Source Code",
+      "kind": "resource",
+      "actorId": "actor-dev-01",
+      "x": 711.2117262949955,
+      "y": 225.16406935908708,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-goal-authenticated",
+      "name": "Developer authenticated",
+      "kind": "goal",
+      "actorId": "actor-dev-01",
+      "x": 696.133395522388,
+      "y": -10.329430970149255,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-qual-secure",
+      "name": "Confidence in software security",
+      "kind": "quality",
+      "actorId": "actor-req-02",
+      "x": 26.16030225019138,
+      "y": 826.2441123188406,
+      "width": 128,
+      "height": 56,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-goal-auth",
+      "name": "Access to system obtained",
+      "kind": "goal",
+      "actorId": "actor-req-02",
+      "x": 154.44278514068998,
+      "y": 593.8078200483094,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-goal-trace",
+      "name": "Software components traced",
+      "kind": "goal",
+      "actorId": "actor-req-02",
+      "x": 180.63833667048118,
+      "y": 720.1947463768116,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-goal-vuln",
+      "name": "Software vulnerabilities known",
+      "kind": "goal",
+      "actorId": "actor-req-02",
+      "x": 158.10840961098424,
+      "y": 940.6880363272312,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-task-auth",
+      "name": "Provide Requester Credentials",
+      "kind": "task",
+      "actorId": "actor-req-02",
+      "x": 344.6390160183069,
+      "y": 627.3933423913046,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-task-sbom",
+      "name": "Inspect & verify SBOM",
+      "kind": "task",
+      "actorId": "actor-req-02",
+      "x": 386.5640970633111,
+      "y": 877.4756149885586,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-task-request",
+      "name": "Request security analysis",
+      "kind": "task",
+      "actorId": "actor-req-02",
+      "x": 400.97161041189946,
+      "y": 802.0654319221969,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-task-verifycert",
+      "name": "Review report & verify Certificate",
+      "kind": "task",
+      "actorId": "actor-req-02",
+      "x": 436.33584811212893,
+      "y": 938.3423078756679,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-res-creds",
+      "name": "Requester Credentials",
+      "kind": "resource",
+      "actorId": "actor-req-02",
+      "x": 536.1575848588866,
+      "y": 639.0774456521735,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-res-program",
+      "name": "Target Software",
+      "kind": "resource",
+      "actorId": "actor-req-02",
+      "x": 567.3854762585819,
+      "y": 729.3803513539284,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-goal-authenticated",
+      "name": "Requester authenticated",
+      "kind": "goal",
+      "actorId": "actor-req-02",
+      "x": 498.24725877192975,
+      "y": 555.9288194444445,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-goal-analysis",
+      "name": "Security analysis performed",
+      "kind": "goal",
+      "actorId": "actor-req-02",
+      "x": 389.577850877193,
+      "y": 711.5963815789472,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-qual-quality",
+      "name": "Effective software assessment",
+      "kind": "quality",
+      "actorId": "actor-sys-03",
+      "x": 1834.9210008741256,
+      "y": 20.626930361305313,
+      "width": 128,
+      "height": 56,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-qual-trace",
+      "name": "Traceability of results",
+      "kind": "quality",
+      "actorId": "actor-sys-03",
+      "x": 2361.3669143356647,
+      "y": 23.698645104895036,
+      "width": 128,
+      "height": 56,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-goal-login",
+      "name": "Users authentication managed",
+      "kind": "goal",
+      "actorId": "actor-sys-03",
+      "x": 1285.0108832998687,
+      "y": 2.6776055009346535,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-goal-code",
+      "name": "Security analysis coordinated",
+      "kind": "goal",
+      "actorId": "actor-sys-03",
+      "x": 1673.6565777972023,
+      "y": 121.23470279720271,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-goal-sbom",
+      "name": "Software SBOM produced",
+      "kind": "goal",
+      "actorId": "actor-sys-03",
+      "x": 1989.353693181818,
+      "y": 157.8272508741258,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-goal-issue",
+      "name": "Security Certificate issued",
+      "kind": "goal",
+      "actorId": "actor-sys-03",
+      "x": 2201.805616258742,
+      "y": 157.29840472027965,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-goal-cert",
+      "name": "Analysis results preserved and verifiable",
+      "kind": "goal",
+      "actorId": "actor-sys-03",
+      "x": 2549.3536931818185,
+      "y": 157.8272508741258,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-auth",
+      "name": "Manage Users Authentication",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1286.9859047202794,
+      "y": 300.08085664335647,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-fetch",
+      "name": "Acquire software version to analyze",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1480.2045952191372,
+      "y": 170.38006012139672,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-dispatch",
+      "name": "Dispatch Code & SBOM to Security Analyzer",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1646.4546190195942,
+      "y": 301.6337174582841,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-aggregate",
+      "name": "Consolidate analysis reports",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1786.160471350832,
+      "y": 282.0658072121538,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-sbom",
+      "name": "Generate SBOM",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1967.9552923602216,
+      "y": 244.892064434978,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-issue",
+      "name": "Issue security Certificate",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 2196.649366258742,
+      "y": 335.2551354895102,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-store-sbom",
+      "name": "Store SBOM",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 2545.252680857875,
+      "y": 331.6366698882101,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-store",
+      "name": "Store Certificate",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 2692.9826544494244,
+      "y": 330.46479488821024,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-providever",
+      "name": "Provide results verification",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 2395.059018886044,
+      "y": 332.6820043952524,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-res-login",
+      "name": "User Credentials",
+      "kind": "resource",
+      "actorId": "actor-sys-03",
+      "x": 1286.0828598484843,
+      "y": 450.5876675407925,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-res-code",
+      "name": "Code",
+      "kind": "resource",
+      "actorId": "actor-sys-03",
+      "x": 1719.353693181818,
+      "y": 502.82725087412575,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-res-sbom",
+      "name": "SBOM",
+      "kind": "resource",
+      "actorId": "actor-sys-03",
+      "x": 2458.302451521329,
+      "y": 485.8196294879136,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-res-cert",
+      "name": "Certificate",
+      "kind": "resource",
+      "actorId": "actor-sys-03",
+      "x": 2643.173999890491,
+      "y": 486.8171276346892,
+      "width": 122,
+      "height": 48,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-qual-acc",
+      "name": "Accurate vulnerability detection",
+      "kind": "quality",
+      "actorId": "actor-sys-03",
+      "x": 2102.701437793427,
+      "y": 51.19081572769954,
+      "width": 128,
+      "height": 56,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-goal-creds",
+      "name": "User credentials obtained",
+      "kind": "goal",
+      "actorId": "actor-sys-03",
+      "x": 1371.0635829207922,
+      "y": 98.91166460396038,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-get-dev-creds",
+      "name": "Receive Developer Credentials",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1217.018100247525,
+      "y": 218.3995977722772,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-get-req-creds",
+      "name": "Receive Requester Credentials",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1365,
+      "y": 230,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-fetch-dev",
+      "name": "Acquire software from Developer",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1531.752011138614,
+      "y": 391.8997524752475,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-fetch-req",
+      "name": "Acquire software from Requester",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 1428.0167079207922,
+      "y": 451.51840965346537,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-goal-analyzed",
+      "name": "Software analyzed for vulnerabilities",
+      "kind": "goal",
+      "actorId": "actor-sys-03",
+      "x": 1830,
+      "y": 175,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-ver-qual-acc",
+      "name": "Accurate vulnerability detection",
+      "kind": "quality",
+      "actorId": "actor-ver-05",
+      "x": 1799.5572916666667,
+      "y": 871.03125,
+      "width": 128,
+      "height": 56,
+      "customProperties": {}
+    },
+    {
+      "id": "el-ver-goal-analyze",
+      "name": "Software analyzed for vulnerabilities",
+      "kind": "goal",
+      "actorId": "actor-ver-05",
+      "x": 1809.6145833333333,
+      "y": 958.09375,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-ver-task-exec",
+      "name": "Execute security analysis",
+      "kind": "task",
+      "actorId": "actor-ver-05",
+      "x": 1620,
+      "y": 1040,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-ver-task-report",
+      "name": "Produce vulnerability report",
+      "kind": "task",
+      "actorId": "actor-ver-05",
+      "x": 2001.3177083333337,
+      "y": 1041.984375,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-ver-goal-update",
+      "name": "Security rules updated",
+      "kind": "goal",
+      "actorId": "actor-ver-05",
+      "x": 2150.0466417910447,
+      "y": 900.6844682835821,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-ver-task-notify-update",
+      "name": "Notify security update",
+      "kind": "task",
+      "actorId": "actor-ver-05",
+      "x": 2220.773087686567,
+      "y": 1037.784514925373,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-ver-task-sbom-check",
+      "name": "Analyze SBOM vulnerabilities",
+      "kind": "task",
+      "actorId": "actor-ver-05",
+      "x": 1810,
+      "y": 1040,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-goal-reverify",
+      "name": "Outdated Certificates flagged for re-verification",
+      "kind": "goal",
+      "actorId": "actor-sys-03",
+      "x": 3020,
+      "y": 158,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-flag-certs",
+      "name": "Mark existing Certificates to re-verify",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 3072.147108843537,
+      "y": 498.4736394557823,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-notify-dev",
+      "name": "Send in-app re-verification notification",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 2926.9988307823132,
+      "y": 422.6046981292517,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-sys-task-history",
+      "name": "Provide analysis status & history",
+      "kind": "task",
+      "actorId": "actor-sys-03",
+      "x": 2845,
+      "y": 330,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-goal-reverify",
+      "name": "Outdated software re-verified",
+      "kind": "goal",
+      "actorId": "actor-dev-01",
+      "x": 350.88900355505933,
+      "y": 214.68847323422273,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-task-reverify-notif",
+      "name": "Receive in-app re-verification notification",
+      "kind": "task",
+      "actorId": "actor-dev-01",
+      "x": 433.61524378599114,
+      "y": 325.43710152485596,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-goal-history",
+      "name": "Analysis status & history tracked",
+      "kind": "goal",
+      "actorId": "actor-dev-01",
+      "x": 398.2159514925373,
+      "y": 128.6217350746269,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-dev-task-history",
+      "name": "Check analysis status & history",
+      "kind": "task",
+      "actorId": "actor-dev-01",
+      "x": 560.459421641791,
+      "y": 274.8915578358207,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-goal-assess",
+      "name": "Security assessment obtained",
+      "kind": "goal",
+      "actorId": "actor-req-02",
+      "x": 408.02631578947364,
+      "y": 1009.453125,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-goal-new-analysis",
+      "name": "New security analysis requested",
+      "kind": "goal",
+      "actorId": "actor-req-02",
+      "x": 199.4777960526315,
+      "y": 847.1916118421053,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-req-task-consult",
+      "name": "Consult existing results & history",
+      "kind": "task",
+      "actorId": "actor-req-02",
+      "x": 599.5970394736843,
+      "y": 1010.4029605263158,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
+    }
+  ],
+  "links": [
+    {
+      "id": "link-dev-01",
+      "sourceId": "el-dev-task-auth",
+      "targetId": "el-dev-goal-auth",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-dev-02",
+      "sourceId": "el-dev-res-creds",
+      "targetId": "el-dev-task-auth",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-dev-03",
+      "sourceId": "el-dev-goal-submit",
+      "targetId": "el-dev-qual-secure",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-dev-04",
+      "sourceId": "el-dev-task-submit",
+      "targetId": "el-dev-goal-submit",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-dev-05",
+      "sourceId": "el-dev-res-repo",
+      "targetId": "el-dev-task-submit",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-dev-06",
+      "sourceId": "el-dev-goal-sbom",
+      "targetId": "el-dev-qual-secure",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-dev-07",
+      "sourceId": "el-dev-task-sbom",
+      "targetId": "el-dev-goal-sbom",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-dev-08",
+      "sourceId": "el-dev-goal-cert",
+      "targetId": "el-dev-qual-secure",
+      "kind": "contribution",
+      "value": "make"
+    },
+    {
+      "id": "link-dev-09",
+      "sourceId": "el-dev-task-review",
+      "targetId": "el-dev-goal-cert",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-dev-10",
+      "sourceId": "el-dev-task-remediate",
+      "targetId": "el-dev-goal-cert",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-req-01",
+      "sourceId": "el-req-task-auth",
+      "targetId": "el-req-goal-auth",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-req-02",
+      "sourceId": "el-req-res-creds",
+      "targetId": "el-req-task-auth",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-req-03",
+      "sourceId": "el-req-goal-trace",
+      "targetId": "el-req-qual-secure",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-req-04",
+      "sourceId": "el-req-task-sbom",
+      "targetId": "el-req-goal-trace",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-req-05",
+      "sourceId": "el-req-goal-vuln",
+      "targetId": "el-req-qual-secure",
+      "kind": "contribution",
+      "value": "make"
+    },
+    {
+      "id": "link-req-06",
+      "sourceId": "el-req-task-request",
+      "targetId": "el-req-goal-new-analysis",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-req-07",
+      "sourceId": "el-req-task-verifycert",
+      "targetId": "el-req-goal-vuln",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-req-08",
+      "sourceId": "el-req-res-program",
+      "targetId": "el-req-task-request",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-01",
+      "sourceId": "el-sys-task-auth",
+      "targetId": "el-sys-goal-login",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-02",
+      "sourceId": "el-sys-res-login",
+      "targetId": "el-sys-task-auth",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-03",
+      "sourceId": "el-sys-goal-code",
+      "targetId": "el-sys-qual-quality",
+      "kind": "contribution",
+      "value": "make"
+    },
+    {
+      "id": "link-sys-04",
+      "sourceId": "el-sys-task-fetch",
+      "targetId": "el-sys-goal-code",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-05",
+      "sourceId": "el-sys-task-dispatch",
+      "targetId": "el-sys-goal-code",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-06",
+      "sourceId": "el-sys-task-aggregate",
+      "targetId": "el-sys-goal-code",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-07",
+      "sourceId": "el-sys-res-code",
+      "targetId": "el-sys-task-dispatch",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-08",
+      "sourceId": "el-sys-goal-sbom",
+      "targetId": "el-sys-qual-quality",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-sys-09",
+      "sourceId": "el-sys-goal-sbom",
+      "targetId": "el-sys-qual-trace",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-sys-10",
+      "sourceId": "el-sys-task-sbom",
+      "targetId": "el-sys-goal-sbom",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-sys-11",
+      "sourceId": "el-sys-res-code",
+      "targetId": "el-sys-task-sbom",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-12",
+      "sourceId": "el-sys-goal-issue",
+      "targetId": "el-sys-qual-quality",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-sys-13",
+      "sourceId": "el-sys-task-issue",
+      "targetId": "el-sys-goal-issue",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-sys-14",
+      "sourceId": "el-sys-goal-cert",
+      "targetId": "el-sys-qual-trace",
+      "kind": "contribution",
+      "value": "make"
+    },
+    {
+      "id": "link-sys-15",
+      "sourceId": "el-sys-task-store-sbom",
+      "targetId": "el-sys-goal-cert",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-16",
+      "sourceId": "el-sys-task-store",
+      "targetId": "el-sys-goal-cert",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-17",
+      "sourceId": "el-sys-task-providever",
+      "targetId": "el-sys-goal-cert",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-18",
+      "sourceId": "el-sys-res-sbom",
+      "targetId": "el-sys-task-store-sbom",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-19",
+      "sourceId": "el-sys-res-cert",
+      "targetId": "el-sys-task-store",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-20",
+      "sourceId": "el-sys-res-sbom",
+      "targetId": "el-sys-task-providever",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-21",
+      "sourceId": "el-sys-res-cert",
+      "targetId": "el-sys-task-providever",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-ver-01",
+      "sourceId": "el-ver-task-exec",
+      "targetId": "el-ver-goal-analyze",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-ver-02",
+      "sourceId": "el-ver-task-report",
+      "targetId": "el-ver-goal-analyze",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-ver-03",
+      "sourceId": "el-ver-task-exec",
+      "targetId": "el-ver-qual-acc",
+      "kind": "contribution",
+      "value": "make"
+    },
+    {
+      "id": "link-ver-04",
+      "sourceId": "el-ver-task-report",
+      "targetId": "el-ver-qual-acc",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-dev-11",
+      "sourceId": "el-dev-goal-authenticated",
+      "targetId": "el-dev-goal-auth",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-req-09",
+      "sourceId": "el-req-goal-authenticated",
+      "targetId": "el-req-goal-auth",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-req-10",
+      "sourceId": "el-req-goal-analysis",
+      "targetId": "el-req-goal-new-analysis",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-22",
+      "sourceId": "el-sys-goal-creds",
+      "targetId": "el-sys-goal-login",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-23",
+      "sourceId": "el-sys-task-get-dev-creds",
+      "targetId": "el-sys-goal-creds",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-sys-24",
+      "sourceId": "el-sys-task-get-req-creds",
+      "targetId": "el-sys-goal-creds",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-sys-25",
+      "sourceId": "el-sys-task-fetch-dev",
+      "targetId": "el-sys-task-fetch",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-sys-26",
+      "sourceId": "el-sys-task-fetch-req",
+      "targetId": "el-sys-task-fetch",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-sys-27",
+      "sourceId": "el-sys-goal-analyzed",
+      "targetId": "el-sys-goal-code",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-28",
+      "sourceId": "el-sys-qual-acc",
+      "targetId": "el-sys-qual-quality",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-ver-05",
+      "sourceId": "el-ver-task-notify-update",
+      "targetId": "el-ver-goal-update",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-ver-06",
+      "sourceId": "el-ver-goal-update",
+      "targetId": "el-ver-qual-acc",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-ver-07",
+      "sourceId": "el-ver-task-sbom-check",
+      "targetId": "el-ver-goal-analyze",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-ver-08",
+      "sourceId": "el-ver-task-sbom-check",
+      "targetId": "el-ver-qual-acc",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-sys-29",
+      "sourceId": "el-sys-goal-reverify",
+      "targetId": "el-sys-qual-trace",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-sys-30",
+      "sourceId": "el-sys-goal-reverify",
+      "targetId": "el-sys-qual-quality",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-sys-31",
+      "sourceId": "el-sys-task-flag-certs",
+      "targetId": "el-sys-goal-reverify",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-32",
+      "sourceId": "el-sys-task-notify-dev",
+      "targetId": "el-sys-goal-reverify",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-33",
+      "sourceId": "el-sys-res-cert",
+      "targetId": "el-sys-task-flag-certs",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-34",
+      "sourceId": "el-sys-task-history",
+      "targetId": "el-sys-goal-cert",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-sys-35",
+      "sourceId": "el-sys-res-cert",
+      "targetId": "el-sys-task-history",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-36",
+      "sourceId": "el-sys-res-sbom",
+      "targetId": "el-sys-task-history",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-sys-37",
+      "sourceId": "el-sys-res-sbom",
+      "targetId": "el-sys-task-dispatch",
+      "kind": "neededBy"
+    },
+    {
+      "id": "link-dev-12",
+      "sourceId": "el-dev-goal-reverify",
+      "targetId": "el-dev-qual-secure",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-dev-13",
+      "sourceId": "el-dev-task-reverify-notif",
+      "targetId": "el-dev-goal-reverify",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-dev-14",
+      "sourceId": "el-dev-goal-history",
+      "targetId": "el-dev-qual-secure",
+      "kind": "contribution",
+      "value": "help"
+    },
+    {
+      "id": "link-dev-15",
+      "sourceId": "el-dev-task-history",
+      "targetId": "el-dev-goal-history",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-req-11",
+      "sourceId": "el-req-goal-assess",
+      "targetId": "el-req-goal-vuln",
+      "kind": "andRefinement"
+    },
+    {
+      "id": "link-req-12",
+      "sourceId": "el-req-goal-new-analysis",
+      "targetId": "el-req-goal-assess",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-req-13",
+      "sourceId": "el-req-task-consult",
+      "targetId": "el-req-goal-assess",
+      "kind": "orRefinement"
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "dep-01-dev-login",
+      "dependerActorId": "actor-dev-01",
+      "dependerElementId": "el-dev-goal-authenticated",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-goal-login",
+      "dependumName": "Developer authenticated",
+      "dependumKind": "goal",
+      "x": 956.7310855263158,
+      "y": -45.11239035087719,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-02-sys-dev-creds",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-get-dev-creds",
+      "dependeeActorId": "actor-dev-01",
+      "dependeeElementId": "el-dev-task-auth",
+      "dependumName": "Developer Credentials",
+      "dependumKind": "resource",
+      "x": 962.2546600877193,
+      "y": 16.88733552631579,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-03-sys-dev-code",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-fetch-dev",
+      "dependeeActorId": "actor-dev-01",
+      "dependeeElementId": "el-dev-task-submit",
+      "dependumName": "Software version to analyze",
+      "dependumKind": "resource",
+      "x": 961.9218814753418,
+      "y": 86.66561981972646,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-04-dev-sbom",
+      "dependerActorId": "actor-dev-01",
+      "dependerElementId": "el-dev-task-sbom",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-sbom",
+      "dependumName": "SBOM",
+      "dependumKind": "resource",
+      "x": 964.8953584749274,
+      "y": 151.74680600586686,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-05-dev-cert",
+      "dependerActorId": "actor-dev-01",
+      "dependerElementId": "el-dev-task-review",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-issue",
+      "dependumName": "Certificate & vulnerability report",
+      "dependumKind": "resource",
+      "x": 957.7917465292168,
+      "y": 367.88874270698756,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-06-req-login",
+      "dependerActorId": "actor-req-02",
+      "dependerElementId": "el-req-goal-authenticated",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-goal-login",
+      "dependumName": "Requester authenticated",
+      "dependumKind": "goal",
+      "x": 960,
+      "y": 455,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-07-sys-req-creds",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-get-req-creds",
+      "dependeeActorId": "actor-req-02",
+      "dependeeElementId": "el-req-task-auth",
+      "dependumName": "Requester Credentials",
+      "dependumKind": "resource",
+      "x": 960,
+      "y": 530,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-08-sys-req-code",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-fetch-req",
+      "dependeeActorId": "actor-req-02",
+      "dependeeElementId": "el-req-task-request",
+      "dependumName": "Target software to analyze",
+      "dependumKind": "resource",
+      "x": 960.9169407894738,
+      "y": 683.4128289473684,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-09-req-analysis",
+      "dependerActorId": "actor-req-02",
+      "dependerElementId": "el-req-goal-analysis",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-goal-code",
+      "dependumName": "Security analysis performed",
+      "dependumKind": "goal",
+      "x": 959.0131578947369,
+      "y": 610.6620065789474,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-10-req-sbom",
+      "dependerActorId": "actor-req-02",
+      "dependerElementId": "el-req-task-sbom",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-sbom",
+      "dependumName": "SBOM",
+      "dependumKind": "resource",
+      "x": 960,
+      "y": 755,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-10b-req-sbom-verify",
+      "dependerActorId": "actor-req-02",
+      "dependerElementId": "el-req-task-sbom",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-providever",
+      "dependumName": "SBOM verified",
+      "dependumKind": "goal",
+      "x": 955.026408450704,
+      "y": 826.0387323943662,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-11-req-cert",
+      "dependerActorId": "actor-req-02",
+      "dependerElementId": "el-req-task-verifycert",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-issue",
+      "dependumName": "Certificate & vulnerability report",
+      "dependumKind": "resource",
+      "x": 961.5542763157896,
+      "y": 884.4037828947369,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-12-req-verify",
+      "dependerActorId": "actor-req-02",
+      "dependerElementId": "el-req-task-verifycert",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-providever",
+      "dependumName": "Certificate verified",
+      "dependumKind": "goal",
+      "x": 958.9761513157895,
+      "y": 944.1200657894735,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-13-ver-sys-code",
+      "dependerActorId": "actor-ver-05",
+      "dependerElementId": "el-ver-task-exec",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-dispatch",
+      "dependumName": "Code to analyze",
+      "dependumKind": "resource",
+      "x": 1540.0484154929577,
+      "y": 702.9445422535211,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-14-sys-ver-report",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-aggregate",
+      "dependeeActorId": "actor-ver-05",
+      "dependeeElementId": "el-ver-task-report",
+      "dependumName": "Vulnerability report",
+      "dependumKind": "resource",
+      "x": 2060,
+      "y": 695,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-15-sys-ver-analyze",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-goal-analyzed",
+      "dependeeActorId": "actor-ver-05",
+      "dependeeElementId": "el-ver-goal-analyze",
+      "dependumName": "Software analyzed for vulnerabilities",
+      "dependumKind": "goal",
+      "x": 1683.1041666666663,
+      "y": 712.46875,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-16-sys-ver-acc",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-qual-acc",
+      "dependeeActorId": "actor-ver-05",
+      "dependeeElementId": "el-ver-qual-acc",
+      "dependumName": "Accurate vulnerability detection",
+      "dependumKind": "quality",
+      "x": 1912.4570129107988,
+      "y": 679.6849325117373,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-17-sys-ver-update",
+      "dependerActorId": "actor-sys-03",
+      "dependerElementId": "el-sys-task-flag-certs",
+      "dependeeActorId": "actor-ver-05",
+      "dependeeElementId": "el-ver-task-notify-update",
+      "dependumName": "Security update notification",
+      "dependumKind": "resource",
+      "x": 2310,
+      "y": 700,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-18-dev-reverify-notif",
+      "dependerActorId": "actor-dev-01",
+      "dependerElementId": "el-dev-task-reverify-notif",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-notify-dev",
+      "dependumName": "In-app re-verification notification",
+      "dependumKind": "resource",
+      "x": 958.3739369044438,
+      "y": 287.1945311694691,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-19-req-history",
+      "dependerActorId": "actor-req-02",
+      "dependerElementId": "el-req-task-consult",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-history",
+      "dependumName": "Analysis status & history",
+      "dependumKind": "resource",
+      "x": 960.3412828947369,
+      "y": 1001.8379934210523,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-20-dev-history",
+      "dependerActorId": "actor-dev-01",
+      "dependerElementId": "el-dev-task-history",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-history",
+      "dependumName": "Analysis status & history",
+      "dependumKind": "resource",
+      "x": 962.1193705283983,
+      "y": 212.72723667512693,
+      "customProperties": {}
+    },
+    {
+      "id": "dep-21-ver-sys-sbom",
+      "dependerActorId": "actor-ver-05",
+      "dependerElementId": "el-ver-task-sbom-check",
+      "dependeeActorId": "actor-sys-03",
+      "dependeeElementId": "el-sys-task-dispatch",
+      "dependumName": "SBOM to analyze",
+      "dependumKind": "resource",
+      "x": 1400,
+      "y": 700,
+      "customProperties": {}
+    }
+  ],
+  "metadata": {
+    "author": "",
+    "description": "",
+    "createdAt": "",
+    "updatedAt": "2026-12-08T13:30:00.000Z"
+  }
+}

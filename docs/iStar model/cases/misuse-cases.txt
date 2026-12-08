@@ -3,14 +3,14 @@
     {
       "id": "actor-sys-03",
       "text": "System",
-      "type": "istar.Actor",
+      "type": "istar.Agent",
       "x": 790.8940217391305,
       "y": -316.92391304347825,
       "customProperties": {},
       "nodes": [
         {
           "id": "el-sys-task-auth",
-          "text": "Authenticate Developer and Requester",
+          "text": "Manage Users Authentication",
           "type": "istar.Task",
           "x": 870.8940217391305,
           "y": -206.92391304347825,
@@ -18,7 +18,7 @@
         },
         {
           "id": "el-sys-task-fetch",
-          "text": "Validate target & fetch pinned Code",
+          "text": "Acquire software version to analyze",
           "type": "istar.Task",
           "x": 1090.8940217391305,
           "y": -206.92391304347825,
@@ -42,7 +42,7 @@
         },
         {
           "id": "el-sys-task-providever",
-          "text": "Provide verification of saved results",
+          "text": "Provide results verification",
           "type": "istar.Task",
           "x": 1530.8940217391307,
           "y": -206.92391304347825,
@@ -66,7 +66,7 @@
         },
         {
           "id": "el-mx4ia5zu-c0jhr",
-          "text": "Login",
+          "text": "User Credentials",
           "type": "istar.Resource",
           "x": 875.2516983695652,
           "y": -98.00849184782612,
@@ -74,7 +74,7 @@
         },
         {
           "id": "el-sys-task-aggregate",
-          "text": "Aggregate analysis reports",
+          "text": "Consolidate analysis reports",
           "type": "istar.Task",
           "x": 1750,
           "y": -207,
@@ -85,7 +85,7 @@
     {
       "id": "actor-ver-05",
       "text": "Security Analyzer",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 1598.421875,
       "y": 845.328125,
       "customProperties": {},
@@ -103,7 +103,7 @@
     {
       "id": "actor-mwuiy23d-ls805",
       "text": "Clumsy User",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 1703.234375,
       "y": 12.59375,
       "customProperties": {},
@@ -112,7 +112,7 @@
     {
       "id": "actor-mwuiz9e8-w6l15",
       "text": "Clumsy Developer",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 876.0,
       "y": 380.0,
       "customProperties": {},
@@ -202,7 +202,7 @@
     {
       "id": "actor-mwuizs0v-72lhi",
       "text": "Clumsy Requester",
-      "type": "istar.Actor",
+      "type": "istar.Role",
       "x": 2080.0,
       "y": 380.0,
       "customProperties": {},
@@ -280,33 +280,6 @@
           "customProperties": {}
         }
       ]
-    },
-    {
-      "id": "actor-sast-06",
-      "text": "SAST",
-      "type": "istar.Actor",
-      "x": 1440,
-      "y": 1160,
-      "customProperties": {},
-      "nodes": []
-    },
-    {
-      "id": "actor-dast-07",
-      "text": "DAST",
-      "type": "istar.Actor",
-      "x": 1620,
-      "y": 1160,
-      "customProperties": {},
-      "nodes": []
-    },
-    {
-      "id": "actor-llm-08",
-      "text": "LLM",
-      "type": "istar.Actor",
-      "x": 1800,
-      "y": 1160,
-      "customProperties": {},
-      "nodes": []
     }
   ],
   "orphans": [],
@@ -383,7 +356,7 @@
     },
     {
       "id": "dep-sys-ver-report",
-      "text": "Analysis report",
+      "text": "Vulnerability report",
       "type": "istar.Resource",
       "x": 1730,
       "y": 320,
@@ -500,24 +473,6 @@
       "target": "el-sys-task-providever"
     },
     {
-      "id": "link-isa-actor-sast-06",
-      "type": "istar.IsALink",
-      "source": "actor-sast-06",
-      "target": "actor-ver-05"
-    },
-    {
-      "id": "link-isa-actor-dast-07",
-      "type": "istar.IsALink",
-      "source": "actor-dast-07",
-      "target": "actor-ver-05"
-    },
-    {
-      "id": "link-isa-actor-llm-08",
-      "type": "istar.IsALink",
-      "source": "actor-llm-08",
-      "target": "actor-ver-05"
-    },
-    {
       "id": "link-creq-or-auth-weak",
       "type": "istar.OrRefinementLink",
       "source": "el-creq-task-weak-creds",
@@ -549,25 +504,10 @@
       "collapsed": true,
       "width": 280.0,
       "height": 240.0
-    },
-    "actor-sast-06": {
-      "collapsed": true,
-      "width": 280,
-      "height": 240
-    },
-    "actor-dast-07": {
-      "collapsed": true,
-      "width": 280,
-      "height": 240
-    },
-    "actor-llm-08": {
-      "collapsed": true,
-      "width": 280,
-      "height": 240
     }
   },
   "tool": "pistar.2.1.0",
   "istar": "2.0",
-  "saveDate": "2026-11-27T12:00:00.000Z",
+  "saveDate": "2026-12-08T13:30:00.000Z",
   "name": "eth-adam - Misuse Cases (iStar 2.0)"
 }
