@@ -1,6 +1,6 @@
 # eth-adam — Cosa fare da qui in avanti
 
-**Ultimo aggiornamento: 08/12/2026** (repo dopo il commit `87f22e4` di Gabriele + revisione STRIDE/abuse/misuse di oggi) · Gruppo BlockchainzGurus · Prof. Spalazzi
+**Ultimo aggiornamento: 10/12/2026** (repo al commit `a2a85e9` di Alessandro + diagramma abuse rifatto dalla tabella v2) · Gruppo BlockchainzGurus · Prof. Spalazzi
 
 > File vivo: va aggiornato a ogni avanzamento. Dice **a che punto siamo** (guardando i file del repo) e **cosa resta**.
 > Per capire il progetto nel suo insieme: `Progetto/01_Panoramica_progetto.md`. Guida ufficiale: `docs/development/steps.md`. Criteri: `docs/development/eval_criteria.md`.
@@ -15,6 +15,8 @@
 | 07–08/12 | Alessandro | AD con 20 dipendenze (`system-decomposition.lonestar.json`), identificazione degli asset (`assets_identification.png`) |
 | 08/12 | Gabriele, Serena | Use case in lonestar, tabella `threat model/DUAl-STRIDE_version2.xlsx` (asset dell'AD, nuovi attacchi sul Login) |
 | 08/12 | Nicola (+Claude) | Revisione tabella → `DUAl-STRIDE_version3.xlsx`; abuse e misuse rigenerati **sull'AD** e allineati alla tabella; misuse aggiunti alla relazione; generatore in `docs/threat model/generator/` |
+| 10/12 | Alessandro | Template Jacobson (`docs/risk_assessment/Jacobson_scheme-template.xlsx`); diagrammi abuse/misuse del 08/12 spostati in `cases/old/` |
+| 10/12 | Nicola (+Claude) | **Diagramma abuse rifatto sull'AD a partire dalla tabella v2** (`cases/abuse_cases_AD_attackers.lonestar.json`): 13 casi, 5 attaccanti, dipendenze da e verso gli attaccanti in rosso. Script `generator/gen_istar_v2.py` |
 
 ---
 
@@ -49,7 +51,7 @@ Legenda: ✅ fatto · 🟡 in parte / da sistemare · 🔴 non iniziato
 | 2–6 | Tabella DUAL-STRIDE | ✅ | **`threat model/DUAl-STRIDE_version3.xlsx`** (fonte unica). Celle cambiate in giallo, motivo nel commento. `version2` resta come riferimento |
 | 4 | Abuse case | ✅ | 14 casi in tabella = 14 schede in `latex/capitoli/03a_abuse_cases.tex` = 14 alberi in `cases/abuse_cases_AD_attackers.lonestar.json` (+5 solo nel diagramma, §3) |
 | 4 | Misuse case | ✅ | 5 casi in tabella = 5 schede in `03b_misuse_cases.tex` (nuovo) = alberi in `cases/misuse_cases_AD.lonestar.json` (+3 solo nel diagramma, §3) |
-| 4 | Attack tree (AD+Attackers) | ✅ | Rigenerati **sull'AD**: le dipendenze puntano ai sotto-attori (es. Autentication Service, Verifier Interface, On-Chain Oracle). Vecchi diagrammi piStar sull'LR in `cases/old/` |
+| 4 | Attack tree (AD+Attackers) | 🟡 | **Abuse**: `cases/abuse_cases_AD_attackers.lonestar.json`, costruito sull'AD dalla **tabella v2** (10/12). Da aprire in lonestar: layout, is-a, export SVG. **Misuse**: la versione sull'AD (dalla v3) è in `cases/old/misuse_cases_AD.lonestar.json`, oggi non c'è un diagramma misuse attivo |
 | 5–6 | Probabilità, rischio, strategie, controlli, R.o.C. | 🟡 | Nella tabella; regola di selezione con **R.o.C. min** e soglie di priorità scritte nella nota in fondo. 6 casi risultano tollerati (§3) |
 | — | Riferimenti ai cataloghi | 🟡 | Presenti; **da controllare sui siti ufficiali** annotando la versione |
 | 7 | Specifica dei requisiti | 🔴 | §4 |
@@ -68,6 +70,13 @@ Legenda: ✅ fatto · 🟡 in parte / da sistemare · 🔴 non iniziato
 ---
 
 ## 3. Decisioni in sospeso (da prendere insieme)
+
+0. **Quale tabella è quella ufficiale, v2 o v3?** Dal 10/12 il diagramma abuse viene dalla **v2**, mentre la relazione (`03a_abuse_cases.tex`, `03b_misuse_cases.tex`) è ancora generata dalla **v3**. Differenze che oggi rendono diagramma e relazione diversi:
+   - v2: `AC-EXT-LOGIN-03` copre due attacchi (flooding e DoS); v3: separati in `AC-EXT-LOGIN-03` e `AC-EXT-LOGIN-04`
+   - v2: `AC-INT-LOGIN-01` è di un "Internal Attacker" generico; v3: Malicious Requester
+   - v3 ha anche le correzioni numeriche (probabilità di `AC-EXT-CERT-01`, impatto della prompt injection), le priorità calcolate e la colonna di selezione
+   - nel diagramma v2 non ci sono i casi "solo diagramma" (punto 1) né l'albero *Evade all security analyzers*
+   Scelta la tabella, si rigenerano dalla stessa sia il diagramma sia la relazione.
 
 1. **Casi presenti solo nei diagrammi** (né in tabella né nella relazione). Per ognuno: o si aggiunge in tabella (con numeri e controlli), o si toglie dal diagramma.
    - `AC-EXT-CODE-01` repository malevolo che attacca il client git
