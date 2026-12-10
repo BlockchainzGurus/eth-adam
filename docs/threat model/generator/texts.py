@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Parte narrativa degli abuse/misuse case. I NUMERI (probabilità, impatti, controlli, costi, R.o.C.) NON stanno qui:
-vengono letti dalla tabella DUAl-STRIDE_version3.xlsx, che è la fonte unica."""
+vengono letti dalla tabella ufficiale DUAl-STRIDE_version2.xlsx, che è la fonte unica."""
 import legacy_texts as L
 _old = {c['id']: c for c in L.CASES}
 
@@ -168,3 +168,23 @@ MISUSE_DIAGRAM_ONLY = {
 "MC-CLU-CODE-02": dict(actor=["CREQ"], goal="Wrong repository or commit is analyzed", targets=["submit"], title="Submit wrong repository URL"),
 "MC-CLU-CODE-03": dict(actor=["CDEV"], goal="Vulnerability report is ignored or misread", targets=["provide"], title="Ignore or misread vulnerability report"),
 }
+
+# ----------------------------------------------------------------- casi secondo la tabella ufficiale v2
+# Nella v2 AC-EXT-LOGIN-03 copre due attacchi (flooding e DoS): un solo caso con due varianti in OR.
+# Nessun albero "Evade all security analyzers" e nessun caso solo-diagramma.
+import copy as _copy
+ABUSE_V2 = {k: _copy.deepcopy(v) for k, v in ABUSE.items() if k != "AC-EXT-LOGIN-04"}
+for _v in ABUSE_V2.values():
+    _v.pop('parent', None); _v.pop('also_under', None)
+_f, _d = ABUSE["AC-EXT-LOGIN-03"], ABUSE["AC-EXT-LOGIN-04"]
+ABUSE_V2["AC-EXT-LOGIN-03"] = dict(_f, title="Authentication flooding / DoS on authentication service", steps=[], res=None,
+    targets=list(dict.fromkeys(_f['targets'] + _d['targets'])),
+    sub=[dict(title=_f['title'], steps=_f['steps'], res=_f.get('res')), dict(title=_d['title'], steps=_d['steps'], res=_d.get('res'))],
+    it_title="Flooding e DoS del servizio di autenticazione",
+    desc="L'attaccante rende il login indisponibile in due modi alternativi: inviando in continuazione tentativi di login, anche con "
+         "nomi utente reali, così che i blocchi automatici chiudano fuori gli utenti legittimi (variante 1); oppure inviando da molte "
+         "sorgenti richieste costose (hash della password, query) che esauriscono CPU e connessioni dell'Identity DB (variante 2).",
+    pre=_f['pre'] + " " + _d['pre'],
+    flow=["misura dei tempi di risposta, della soglia di blocco e delle richieste più costose",
+          "script o botnet che invia tentativi di login o richieste costose in parallelo",
+          "utenti legittimi bloccati, servizio di autenticazione e database saturati"])

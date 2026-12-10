@@ -1,6 +1,6 @@
 % ===================================================================
 %  GENERATO da docs/threat model/generator/ - non modificare a mano:
-%  i numeri vengono da DUAl-STRIDE_version3.xlsx, i testi da texts.py
+%  i numeri vengono da DUAl-STRIDE_version2.xlsx, i testi da texts.py
 % ===================================================================
 
 \section{Abuse case}
@@ -8,9 +8,9 @@
 
 Questa sezione documenta la \emph{decomposizione del rischio} per le minacce intenzionali. Per ogni minaccia degli asset dell'attore \emph{System} e per ogni tipo di attaccante è stato definito un \emph{abuse case}, ricavato da una delle quattro analisi del metodo: \emph{resistenza} (CAPEC, MITRE ATT\&CK, MITRE ATLAS), \emph{ambiguità} (esperienza del gruppo), \emph{debolezze} (CWE, CVE) e \emph{sopravvivenza}. Il flusso di ogni caso segue le fasi \emph{Explore}, \emph{Experiment} ed \emph{Exploit} dell'\emph{Execution Flow} di CAPEC. Ogni caso ha un identificativo \codice{AC-<EXT|INT>-<asset>-nn} che corrisponde a una o più righe della tabella DUAL-STRIDE (una per controllo alternativo) e a un albero di attacco nel modello i* \emph{AD+Attackers}, in cui le dipendenze collegano ogni attaccante ai sotto-attori del System che colpisce.
 
-\paragraph{Attori attaccanti.} \emph{External Attacker} (esterno); \emph{Malicious Developer}, \emph{Malicious Requester} e \emph{Compromised Security Analyzer} (interni).
+\paragraph{Attori attaccanti.} \emph{External Attacker} (esterno); \emph{Malicious Developer}, \emph{Malicious Requester}, \emph{Compromised Security Analyzer} e \emph{Internal Attacker} (interni).
 
-\paragraph{Valutazione e scelta dei controlli.} Rischio = probabilità $\times$ impatto, con valori minimi e massimi. Priorità dal rischio inerente massimo: \emph{Low} sotto 4,5 (entro l'appetito al rischio), \emph{Medium} da 4,5 a 9 (entro la tolleranza solo se controllato o monitorato), \emph{High} da 9 in su (da evitare, trasferire o mitigare). $\mathrm{R.o.C.}_{\min}=(R_{\mathrm{inerente},\min}-R_{\mathrm{residuo},\max})/\mathrm{costo}_{\max}-1$. Tra i controlli fattibili si sceglie quello con R.o.C.\ minimo più alto, adottato solo se positivo e con costo complessivo (costo massimo più rischio residuo massimo) inferiore al valore minimo dell'asset; altrimenti il rischio è tollerato.
+\paragraph{Valutazione e scelta dei controlli.} Rischio = probabilità $\times$ impatto, con valori minimi e massimi. La priorità (\emph{High}, \emph{Medium}, \emph{Low}) e la strategia sono quelle assegnate nella tabella. $\mathrm{R.o.C.}_{\min}=(R_{\mathrm{inerente},\min}-R_{\mathrm{residuo},\max})/\mathrm{costo}_{\max}-1$. Tra i controlli fattibili si sceglie quello con R.o.C.\ minimo più alto, adottato solo se positivo e con costo complessivo (costo massimo più rischio residuo massimo) inferiore al valore minimo dell'asset; altrimenti il rischio è tollerato.
 
 \begin{table}[htbp]
   \centering
@@ -24,15 +24,15 @@ Questa sezione documenta la \emph{decomposizione del rischio} per le minacce int
     AC-EXT-LOGIN-01 & Manage Users Authentication & 5--13,5 & High & Breached-password check at signup (3,17)\\
     AC-EXT-LOGIN-02 & Manage Users Authentication & 5--13,5 & High & Use of parameterized queries or stored procedures, Strong input validation (filter illegal characters and SQL keywords), Use of custom error pages (hide DB error details) (13,67)\\
     AC-INT-LOGIN-01 & Manage Users Authentication & 5--13,5 & High & Short-lived signed tokens (HttpOnly/Secure) and immutable auth audit logging, token signing using tpm/secure-enclave (9,25)\\
-    AC-EXT-LOGIN-03 & Manage Users Authentication & 2--9 & High & \emph{rischio tollerato}\\
-    AC-EXT-LOGIN-04 & Manage Users Authentication & 0,5--4,5 & Medium & \emph{rischio tollerato}\\
-    AC-INT-CODE-01 & Code & 3--9 & High & Strip comments/strings and pass code slice strictly as untrusted data (3,5)\\
+    AC-EXT-LOGIN-03 & Manage Users Authentication & 2--9 & Medium & \emph{rischio tollerato}\\
+     &  & 0,5--4,5 & Low & \emph{rischio tollerato}\\
+    AC-INT-CODE-01 & Code & 5--12,6 & High & Strip comments/strings and pass code slice strictly as untrusted data (7,3)\\
     AC-EXT-SBOM-01 & SBOM & 1,6--6,6 & Medium & Client-side hash verification against on-chain SBOM \& Attestions  (1,12)\\
     AC-INT-SBOM-01 & SBOM & 3,5--9,9 & High & Hash-based vendored-code detection during SBOM generation (1,62)\\
-    AC-EXT-CERT-01 & Certificate & 7,2--14,4 & High & (SMART CONTRACT) onlyAttestor role enforcement via OpenZeppelin AccessControl (16,2)\\
+    AC-EXT-CERT-01 & Certificate & 0,6--4,8 & Low & \emph{rischio tollerato}\\
     AC-EXT-CERT-02 & Certificate & 5,5--13,5 & High & Mutual TLS + cryptographic analyzer signatures verified by Off-Chain Oracle and onlyOracle check (9,1)\\
-    AC-EXT-CERT-04 & Certificate & 1,8--6 & Medium & Managed anti-DDoS / CDN service (risk transfer) (0,4)\\
-    AC-INT-CERT-01 & Certificate & 2,4--9,6 & High & Multi-analyzer diversity policy requiring SAST+DAST+LLM signed attestations (2,2)\\
+    AC-EXT-CERT-04 & Certificate & 1,8--6 & High & Managed anti-DDoS / CDN service (risk transfer) (0,4)\\
+    AC-INT-CERT-01 & Certificate & 2,4--9,6 & Medium & Multi-analyzer diversity policy requiring SAST+DAST+LLM signed attestations (2,2)\\
     AC-INT-CERT-02 & Certificate & 5--12,6 & High & Enforce -{}-disable-nosem / -{}-ignore-nosec in SAST analysis profile (42)\\
     AC-INT-CERT-04 & Certificate & 1--4,8 & Medium & \emph{rischio tollerato}\\
     \bottomrule
@@ -86,7 +86,7 @@ Controlli & C1: Use of parameterized queries or stored procedures, Strong input 
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
 \toprule
-Attore & Attaccante interno: Malicious Requester\\
+Attore & Attaccante interno (Internal Attacker)\\
 Bersaglio (AD) & Autentication Service: Autenticate Developer and Requester\\
 Minaccia & Spoofing, Repudiation, Elevation of privilege, Danger su \emph{Manage Users Authentication} (\emph{Violation of Authenticity [Manage Users Authentication]})\\
 Analisi & resistenza, ambiguità\\
@@ -101,28 +101,8 @@ Controlli & C1: Short-lived signed tokens (HttpOnly/Secure) and immutable auth a
 \end{tabularx}
 \end{center}
 
-\subsubsection*{\codice{AC-EXT-LOGIN-03} --- Flooding del servizio di autenticazione}
+\subsubsection*{\codice{AC-EXT-LOGIN-03} --- Flooding e DoS del servizio di autenticazione}
 \label{abuse:AC-EXT-LOGIN-03}
-\begin{center}\small
-\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
-\toprule
-Attore & Attaccante esterno (External Attacker)\\
-Bersaglio (AD) & Autentication Service: Autenticate Developer and Requester\\
-Minaccia & Denial of service, Unreliability, Absence of resilience su \emph{Manage Users Authentication} (\emph{Violation of Availability [Manage Users Authentication]})\\
-Analisi & sopravvivenza\\
-Descrizione & L'attaccante invia in continuazione tentativi di login, anche con nomi utente reali: il servizio rallenta e i blocchi automatici per troppi tentativi chiudono fuori gli utenti legittimi.\\
-Precondizioni & Blocco degli account dopo N tentativi senza distinguere l'origine; nessun limite per IP.\\
-Flow (CAPEC) & \emph{Explore:} misura dei tempi di risposta e della soglia di blocco; \emph{Experiment:} script che invia tentativi su molti account; \emph{Exploit:} utenti legittimi bloccati e login non disponibile.\\
-Attack tree & Script massive login attempts AND Trigger account lockouts of real users\\
-Riferimenti & CAPEC-125; ATT\&CK T1499; CWE-400, CWE-770\\
-Rischio inerente & probabilità 0,2--0,6, impatto 10--15, rischio 2--9 (priorità High, strategia Mitigate)\\
-Controlli & C1: per IP rate limiter (fattibilità High, costo 0,25--0,5, rischio residuo 0,4--1,5, R.o.C.\ 0--33,4) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
-\bottomrule
-\end{tabularx}
-\end{center}
-
-\subsubsection*{\codice{AC-EXT-LOGIN-04} --- DoS sul servizio di autenticazione e sull'Identity DB}
-\label{abuse:AC-EXT-LOGIN-04}
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
 \toprule
@@ -130,13 +110,15 @@ Attore & Attaccante esterno (External Attacker)\\
 Bersaglio (AD) & Autentication Service: Autenticate Developer and Requester, Identity DB: Storing user data\\
 Minaccia & Denial of service, Unreliability, Absence of resilience su \emph{Manage Users Authentication} (\emph{Violation of Availability [Manage Users Authentication]})\\
 Analisi & sopravvivenza\\
-Descrizione & Richieste costose (hash della password, query sul database) inviate da molte sorgenti esauriscono CPU e connessioni dell'Identity DB: nessuno riesce più ad autenticarsi.\\
-Precondizioni & Nessun limite di connessioni verso il database; hash della password eseguito prima di ogni controllo di traffico.\\
-Flow (CAPEC) & \emph{Explore:} individuazione delle richieste più costose per il server; \emph{Experiment:} invio in parallelo da molte sorgenti; \emph{Exploit:} servizio di autenticazione e database saturati.\\
-Attack tree & Send expensive requests to the auth API AND Exhaust Identity DB connections; risorsa: Botnet\\
-Riferimenti & CAPEC-469; ATT\&CK T1499; CWE-400, CWE-770\\
-Rischio inerente & probabilità 0,05--0,3, impatto 10--15, rischio 0,5--4,5 (priorità Medium, strategia Mitigate)\\
-Controlli & C1: per IP rate limiter (fattibilità High, costo 0,15--0,3, rischio residuo 0,8--2,7, R.o.C.\ -1--23,67) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
+Descrizione & L'attaccante rende il login indisponibile in due modi alternativi: inviando in continuazione tentativi di login, anche con nomi utente reali, così che i blocchi automatici chiudano fuori gli utenti legittimi (variante 1); oppure inviando da molte sorgenti richieste costose (hash della password, query) che esauriscono CPU e connessioni dell'Identity DB (variante 2).\\
+Precondizioni & Blocco degli account dopo N tentativi senza distinguere l'origine; nessun limite per IP. Nessun limite di connessioni verso il database; hash della password eseguito prima di ogni controllo di traffico.\\
+Flow (CAPEC) & \emph{Explore:} misura dei tempi di risposta, della soglia di blocco e delle richieste più costose; \emph{Experiment:} script o botnet che invia tentativi di login o richieste costose in parallelo; \emph{Exploit:} utenti legittimi bloccati, servizio di autenticazione e database saturati.\\
+Attack tree & (Authentication flooding: Script massive login attempts AND Trigger account lockouts of real users) OR (DoS on authentication service and Identity DB: Send expensive requests to the auth API AND Exhaust Identity DB connections; risorsa: Botnet)\\
+Riferimenti & CAPEC-125; ATT\&CK T1499; CWE-400, CWE-770; CAPEC-469; ATT\&CK T1499; CWE-400, CWE-770\\
+Rischio inerente 1 & probabilità 0,2--0,6, impatto 10--15, rischio 2--9 (priorità Medium, strategia Mitigate) (variante 1: Authentication flooding against Authentication Service and Identity DB locking out legitimate users)\\
+Controlli 1 & C1: per IP rate limiter (fattibilità High, costo 0,25--0,5, rischio residuo 0,4--1,5, R.o.C.\ 0--33,4) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
+Rischio inerente 2 & probabilità 0,05--0,3, impatto 10--15, rischio 0,5--4,5 (priorità Low, strategia Mitigate) (variante 2: DoS against Authentication Service and Identity DB locking out legitimate users)\\
+Controlli 2 & C1: per IP rate limiter (fattibilità High, costo 0,15--0,3, rischio residuo 0,8--2,7, R.o.C.\ -1--23,67) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -155,10 +137,10 @@ Analisi & resistenza\\
 Descrizione & Commenti, stringhe o nomi di variabili contengono istruzioni per il modello (per esempio che il sink è già sanificato). Il modello le legge nello slice e cambia il verdetto.\\
 Precondizioni & Lo slice passato al modello contiene commenti e stringhe del codice.\\
 Flow (CAPEC) & \emph{Explore:} studio del formato del prompt e dello slice; \emph{Experiment:} inserimento di istruzioni vicino al sink; \emph{Exploit:} verdetto not\_affected su codice vulnerabile.\\
-Attack tree & ramo \emph{Evade LLM} dell'albero \emph{Evade all security analyzers} (AND tra SAST, LLM e DAST); foglie: Write instructions in comments/strings AND Place them inside the sink slice; risorsa: Prompt injection payload\\
+Attack tree & Write instructions in comments/strings AND Place them inside the sink slice; risorsa: Prompt injection payload\\
 Riferimenti & ATLAS AML.T0051.001; OWASP LLM01; CWE-1427\\
-Rischio inerente & probabilità 0,5--0,9, impatto 6--10, rischio 3--9 (priorità High, strategia Mitigate)\\
-Controlli & C1: Strip comments/strings and pass code slice strictly as untrusted data (fattibilità High, costo 0,2--0,4, rischio residuo 0,3--1,2, R.o.C.\ 3,5--42,5) $\Rightarrow$ \textbf{scelto} \newline C2: Secondary LLM/classifier guardrail to detect jailbreak prompts before analysis (fattibilità Medium, costo 0,5--0,9, rischio residuo 0,6--2, R.o.C.\ 0,11--15,8)\\
+Rischio inerente & probabilità 0,5--0,9, impatto 10--14, rischio 5--12,6 (priorità High, strategia Mitigate)\\
+Controlli & C1: Strip comments/strings and pass code slice strictly as untrusted data (fattibilità High, costo 0,2--0,4, rischio residuo 0,5--1,68, R.o.C.\ 7,3--59,5) $\Rightarrow$ \textbf{scelto} \newline C2: Secondary LLM/classifier guardrail to detect jailbreak prompts before analysis (fattibilità Medium, costo 0,5--0,9, rischio residuo 1--2,8, R.o.C.\ 1,44--22,2)\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -221,8 +203,8 @@ Precondizioni & Funzione di registrazione senza controllo d'accesso.\\
 Flow (CAPEC) & \emph{Explore:} lettura dell'ABI e del codice verificato del contratto; \emph{Experiment:} individuazione di una funzione di scrittura non protetta; \emph{Exploit:} invio di una transazione che registra un certificato per codice mai analizzato.\\
 Attack tree & Find unprotected registration function AND Send forged registration transaction\\
 Riferimenti & CAPEC-1; CWE-284, CWE-862\\
-Rischio inerente & probabilità 0,6--0,9, impatto 12--16, rischio 7,2--14,4 (priorità High, strategia Mitigate)\\
-Controlli & C1: (SMART CONTRACT) onlyAttestor role enforcement via OpenZeppelin AccessControl (fattibilità High, costo 0,2--0,4, rischio residuo 0,06--0,32, R.o.C.\ 16,2--70,7) $\Rightarrow$ \textbf{scelto}\\
+Rischio inerente & probabilità 0,05--0,3, impatto 12--16, rischio 0,6--4,8 (priorità Low, strategia Mitigate)\\
+Controlli & C1: (SMART CONTRACT) onlyAttestor role enforcement via OpenZeppelin AccessControl (fattibilità High, costo 0,2--0,4, rischio residuo 0,06--0,32, R.o.C.\ -0,3--22,7) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -261,7 +243,7 @@ Precondizioni & Endpoint pubblico senza limiti di traffico per IP e senza protez
 Flow (CAPEC) & \emph{Explore:} misura della capacità dell'endpoint con un traffico ridotto; \emph{Experiment:} attivazione della botnet contro login e API delle richieste; \emph{Exploit:} servizio irraggiungibile per Developer e Requester.\\
 Attack tree & Rent or control a botnet AND Flood login and request API; risorsa: Botnet\\
 Riferimenti & CAPEC-125, CAPEC-469; ATT\&CK T1498, T1499.002; CWE-400, CWE-770\\
-Rischio inerente & probabilità 0,3--0,6, impatto 6--10, rischio 1,8--6 (priorità Medium, strategia Transfer)\\
+Rischio inerente & probabilità 0,3--0,6, impatto 6--10, rischio 1,8--6 (priorità High, strategia Transfer)\\
 Controlli & C1: Per-IP rate limiting and request size limits at API gateway (fattibilità High, costo 0,1--0,3, rischio residuo 0,4--1,75, R.o.C.\ -0,83--55) \newline C2: Managed anti-DDoS / CDN service (risk transfer) (fattibilità Medium, costo 0,6--1, rischio residuo 0,09--0,4, R.o.C.\ 0,4--8,85) $\Rightarrow$ \textbf{scelto}\\
 \bottomrule
 \end{tabularx}
@@ -281,7 +263,7 @@ Precondizioni & La policy accetta il verdetto di un solo analizzatore.\\
 Flow (CAPEC) & \emph{Explore:} compromissione del tool (immagine o dipendenza modificata); \emph{Experiment:} analisi saltata o report ripulito; \emph{Exploit:} report PASS che porta all'emissione del certificato.\\
 Attack tree & Skip or truncate the analysis AND Return a clean report\\
 Riferimenti & CAPEC-554; ATT\&CK T1565; CWE-345\\
-Rischio inerente & probabilità 0,2--0,6, impatto 12--16, rischio 2,4--9,6 (priorità High, strategia Mitigate)\\
+Rischio inerente & probabilità 0,2--0,6, impatto 12--16, rischio 2,4--9,6 (priorità Medium, strategia Mitigate)\\
 Controlli & C1: Multi-analyzer diversity policy requiring SAST+DAST+LLM signed attestations (fattibilità High, costo 0,3--0,6, rischio residuo 0,12--0,48, R.o.C.\ 2,2--30,6) $\Rightarrow$ \textbf{scelto} \newline C2: Canary repositories with known seeded vulnerabilities (fattibilità Medium, costo 0,4--0,8, rischio residuo 0,24--0,96, R.o.C.\ 0,8--22,4)\\
 \bottomrule
 \end{tabularx}
@@ -299,7 +281,7 @@ Analisi & debolezze\\
 Descrizione & Bandit non riporta i problemi sulle righe marcate \# nosec e Semgrep, di default, non riporta i finding sulle righe con un commento nosem. L'attaccante marca così le righe vulnerabili.\\
 Precondizioni & Il profilo SAST lascia attive le soppressioni inline.\\
 Flow (CAPEC) & \emph{Explore:} lettura della documentazione degli strumenti SAST; \emph{Experiment:} aggiunta di \# nosec / nosem sulle righe vulnerabili; \emph{Exploit:} report SAST pulito su codice vulnerabile.\\
-Attack tree & ramo \emph{Evade SAST} dell'albero \emph{Evade all security analyzers} (AND tra SAST, LLM e DAST); foglie: Mark vulnerable lines with suppression comments AND Rely on default suppression handling\\
+Attack tree & Mark vulnerable lines with suppression comments AND Rely on default suppression handling\\
 Riferimenti & CAPEC-554\\
 Rischio inerente & probabilità 0,5--0,9, impatto 10--14, rischio 5--12,6 (priorità High, strategia Mitigate)\\
 Controlli & C1: Enforce -{}-disable-nosem / -{}-ignore-nosec in SAST analysis profile (fattibilità High, costo 0,05--0,1, rischio residuo 0,2--0,7, R.o.C.\ 42--247) $\Rightarrow$ \textbf{scelto} \newline C2: Flag suppression comments as explicit findings in report (fattibilità High, costo 0,2--0,4, rischio residuo 0,5--1,4, R.o.C.\ 8--59,5)\\
@@ -327,4 +309,10 @@ Controlli & C1: Per-account quotas and fair queuing (fattibilità High, costo 0,
 \end{tabularx}
 \end{center}
 
-\paragraph{Rischi tollerati.} Per i casi seguenti nessun controllo ha R.o.C.\ minimo positivo e, secondo la regola del metodo, il rischio viene tollerato: \codice{AC-EXT-LOGIN-03} (priorità High), \codice{AC-EXT-LOGIN-04} (priorità Medium), \codice{AC-INT-CERT-04} (priorità Medium). Dove la priorità è \emph{High}, il rischio supera la soglia di tolleranza: le stime di questi casi vanno riviste oppure va scelta una strategia diversa dalla mitigazione.
+\paragraph{Rischi tollerati.} Per i casi seguenti nessun controllo ha R.o.C.\ minimo positivo con costo complessivo inferiore al valore dell'asset; secondo la regola del metodo il rischio viene tollerato.
+\begin{itemize}
+  \item \codice{AC-EXT-LOGIN-03}, variante 1: priorità Medium, strategia in tabella Mitigate
+  \item \codice{AC-EXT-LOGIN-03}, variante 2: priorità Low, strategia in tabella Mitigate
+  \item \codice{AC-EXT-CERT-01}: priorità Low, strategia in tabella Mitigate
+  \item \codice{AC-INT-CERT-04}: priorità Medium, strategia in tabella Mitigate
+\end{itemize}

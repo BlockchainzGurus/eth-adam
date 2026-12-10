@@ -1,4 +1,5 @@
-"""Genera i diagrammi AD+Attackers (abuse) e AD+Clumsy (misuse) in formato lonestar, sopra l'AD."""
+"""Funzioni per costruire i diagrammi AD+Attackers (abuse) e AD+Clumsy users (misuse) in formato lonestar sopra l'AD.
+Si esegue gen_istar_v2.py."""
 import json, sys, copy
 from texts import *
 from table import load
@@ -57,7 +58,7 @@ def build(cases, actor_codes, prefix, title, y0, cases_map=None):
     if cases_map is not None: cases_d = cases_map
     out = copy.deepcopy(ad); out['name'] = title
     out['id'] = f"model-{prefix}"
-    out['metadata'] = dict(out.get('metadata', {}), description='Generated from DUAl-STRIDE_version3.xlsx + docs/threat model/generator')
+    out['metadata'] = dict(out.get('metadata', {}), description='Generated from DUAl-STRIDE_version2.xlsx + docs/threat model/generator')
     shared = []   # nodi con secondo genitore (also_under)
     x0, y = -380, y0; rowh = 0; maxw = 2300
     for code in actor_codes:
@@ -110,22 +111,4 @@ def build(cases, actor_codes, prefix, title, y0, cases_map=None):
     assert not bad, bad
     return out
 
-if __name__ == '__main__':
-    AD, XLSX, OUT_ABUSE, OUT_MISUSE = sys.argv[1:5]
-    set_ad(AD); tab = {c['id']: c for c in load(XLSX)}
-    # abuse: casi della tabella + casi solo-diagramma; Evade LLM deve esistere per also_under
-    abuse = [(k, v) for k, v in ABUSE.items()] + [(k, v) for k, v in DIAGRAM_ONLY.items()]
-    cases_d = dict(abuse)
-    for k in ABUSE: assert k in tab, k
-    # nell'albero Evade LLM il caso prompt injection compare come secondo genitore
-    a = build(abuse, ['EXT', 'DEV', 'REQ', 'ANL'], 'abuse', 'AD+Attackers (abuse cases)', 1150)
-    json.dump(a, open(OUT_ABUSE, 'w', encoding='utf-8'), indent=2, ensure_ascii=False)
-    mis = [(k, v) for k, v in MISUSE.items()] + [(k, v) for k, v in MISUSE_DIAGRAM_ONLY.items()]
-    cases_d = dict(mis)
-    for k in MISUSE: assert k in tab, k
-    m = build(mis, ['CDEV', 'CREQ'], 'misuse', 'AD+Clumsy users (misuse cases)', 1150)
-    json.dump(m, open(OUT_MISUSE, 'w', encoding='utf-8'), indent=2, ensure_ascii=False)
-    tabids = set(tab); diag = set(ABUSE) | set(MISUSE)
-    print('abuse actors', len(a['actors']) - len(ad['actors']), 'elements', len(a['elements']) - len(ad['elements']), 'deps', len(a['dependencies']) - len(ad['dependencies']))
-    print('misuse actors', len(m['actors']) - len(ad['actors']), 'elements', len(m['elements']) - len(ad['elements']))
-    print('table IDs not in diagrams:', sorted(tabids - diag))
+# Funzioni di costruzione usate da gen_istar_v2.py (tabella ufficiale v2).

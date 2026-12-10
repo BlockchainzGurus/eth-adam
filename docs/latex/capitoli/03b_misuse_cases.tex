@@ -1,6 +1,6 @@
 % ===================================================================
 %  GENERATO da docs/threat model/generator/ - non modificare a mano:
-%  i numeri vengono da DUAl-STRIDE_version3.xlsx, i testi da texts.py
+%  i numeri vengono da DUAl-STRIDE_version2.xlsx, i testi da texts.py
 % ===================================================================
 
 \section{Misuse case}
@@ -17,7 +17,7 @@ I \emph{misuse case} descrivono i danni causati senza intenzione da un \emph{ute
     \toprule
     \textbf{ID} & \textbf{Asset} & \textbf{Rischio} & \textbf{Priorità} & \textbf{Controllo scelto (R.o.C.\ min)}\\
     \midrule
-    MC-CLU-LOGIN-01 & Manage Users Authentication & 2--9 & High & \emph{rischio tollerato}\\
+    MC-CLU-LOGIN-01 & Manage Users Authentication & 2--9 & Medium & \emph{rischio tollerato}\\
     MC-CLU-SBOM-01 & SBOM & 1--4,8 & Medium & \emph{rischio tollerato}\\
     MC-CLU-SBOM-02 & SBOM & 1--4,8 & Medium & \emph{rischio tollerato}\\
     MC-CLU-CERT-01 & Certificate & 4--10,8 & High & Mandatory automatic on-chain hash verification workflow in UI rejecting unverified files (2,25)\\
@@ -41,8 +41,8 @@ Descrizione & Developer o Requester usano una password debole o la stessa già u
 Precondizioni & Nessun controllo sulla robustezza della password né sulle liste di password trapelate.\\
 Flow (CAPEC) & \emph{Explore:} l'utente sceglie una password semplice o riusata; \emph{Experiment:} la password compare in un dump pubblico o viene indovinata; \emph{Exploit:} un terzo accede all'account con credenziali valide.\\
 Albero (misuse) & Reuse weak credentials\\
-Riferimenti & CAPEC-560; ATT\&CK T1078; CWE-521, CWE-1391\\
-Rischio inerente & probabilità 0,2--0,6, impatto 10--15, rischio 2--9 (priorità High, strategia Mitigate)\\
+Riferimenti & \emph{da completare}\\
+Rischio inerente & probabilità 0,2--0,6, impatto 10--15, rischio 2--9 (priorità Medium, strategia Mitigate)\\
 Controlli & C1: Strong password policy, breached-password screening at signup and mandatory MFA (fattibilità High, costo 0,3--0,6, rischio residuo 0,5--1,5, R.o.C.\ -0,17--27,33) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
 \bottomrule
 \end{tabularx}
@@ -132,4 +132,9 @@ Controlli & C1: Enforce on-chain expiresAt and revoked status check inside smart
 \end{tabularx}
 \end{center}
 
-\paragraph{Rischi tollerati.} Per i casi seguenti nessun controllo ha R.o.C.\ minimo positivo e, secondo la regola del metodo, il rischio viene tollerato: \codice{MC-CLU-LOGIN-01} (priorità High), \codice{MC-CLU-SBOM-01} (priorità Medium), \codice{MC-CLU-SBOM-02} (priorità Medium). Dove la priorità è \emph{High}, il rischio supera la soglia di tolleranza: le stime di questi casi vanno riviste oppure va scelta una strategia diversa dalla mitigazione.
+\paragraph{Rischi tollerati.} Per i casi seguenti nessun controllo ha R.o.C.\ minimo positivo con costo complessivo inferiore al valore dell'asset; secondo la regola del metodo il rischio viene tollerato.
+\begin{itemize}
+  \item \codice{MC-CLU-LOGIN-01}: priorità Medium, strategia in tabella Mitigate
+  \item \codice{MC-CLU-SBOM-01}: priorità Medium, strategia in tabella Mitigate
+  \item \codice{MC-CLU-SBOM-02}: priorità Medium, strategia in tabella Mitigate
+\end{itemize}
