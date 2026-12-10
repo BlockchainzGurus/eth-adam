@@ -1,0 +1,1695 @@
+{
+  "actors": [
+    {
+      "id": "actor-mx8vac5j-b57yp",
+      "text": "Blockchain",
+      "type": "istar.Actor",
+      "x": 325.82798032407413,
+      "y": 491.4690806878308,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx8vxbpi-afb9s",
+          "text": "Immutability & Non-Repudiation",
+          "type": "istar.Goal",
+          "x": 428.9788773148149,
+          "y": 560.2349537037042,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8vyhuo-2sikw",
+          "text": "Certificate register",
+          "type": "istar.Task",
+          "x": 352.4019097222224,
+          "y": 643.7123842592596,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8w1opy-du0uv",
+          "text": "Return anchored hash proofs",
+          "type": "istar.Task",
+          "x": 503.98943865740745,
+          "y": 647.1731770833336,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mx8vas1w-e7hp5",
+      "text": "Certificate DB",
+      "type": "istar.Actor",
+      "x": 890.3323762464388,
+      "y": 462.24162605747426,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx8w5om8-2jwg3",
+          "text": "Save results",
+          "type": "istar.Goal",
+          "x": 1161.3902729215229,
+          "y": 601.2416118314558,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8w8tbl-82kt1",
+          "text": "Store full certificate",
+          "type": "istar.Task",
+          "x": 914.4416025236336,
+          "y": 628.2133494399119,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8w9foz-dnakn",
+          "text": "Provide certification of saved results ",
+          "type": "istar.Task",
+          "x": 1031.3281148828023,
+          "y": 724.6506632834758,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8waah5-o4sii",
+          "text": "Issue security certificate",
+          "type": "istar.Task",
+          "x": 1143.5503623980185,
+          "y": 824.8885853729605,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8wbvsz-vh0ng",
+          "text": "Anchor certificate, SBOM & commit",
+          "type": "istar.Task",
+          "x": 1302.4281992602307,
+          "y": 781.5837380212379,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8wurml-rrnfp",
+          "text": "Store SBOM",
+          "type": "istar.Task",
+          "x": 1027.148940324722,
+          "y": 508.8995190284252,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mx8vb5xm-s7vmg",
+      "text": "On-Chain Oracle",
+      "type": "istar.Actor",
+      "x": 482.8114964179842,
+      "y": -72.47066430395724,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx980ehu-ph9wn",
+          "text": "Register certificates and SBOMs",
+          "type": "istar.Goal",
+          "x": 748.8298073580004,
+          "y": 15.500196141670267,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx98153l-d688h",
+          "text": "Verify ZK proofs",
+          "type": "istar.Goal",
+          "x": 562.5968002031179,
+          "y": 16.03419326873813,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mxdh4b0o-l1aoa",
+          "text": "Return certificate and SBOM",
+          "type": "istar.Task",
+          "x": 811.5848163385529,
+          "y": 109.36644639328068,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mxdh8k0l-nqt3y",
+          "text": "Save hashed certificate and SBOM",
+          "type": "istar.Task",
+          "x": 669.384356472332,
+          "y": 107.26114748023714,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mxdhfu6o-udejt",
+          "text": "ZK interactive proof",
+          "type": "istar.Task",
+          "x": 514.7652068134515,
+          "y": 111.402071419561,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mx8vbzub-vi51p",
+      "text": "Off-Chain Oracle",
+      "type": "istar.Actor",
+      "x": 132.78110532407408,
+      "y": -622.0,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx97vway-yjl4o",
+          "text": "Comparing code",
+          "type": "istar.Goal",
+          "x": 216.616983251634,
+          "y": -583.4908003131809,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx97wwvm-opha0",
+          "text": "Proof of work",
+          "type": "istar.Goal",
+          "x": 455.89013767056525,
+          "y": -545.3572429337231,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx97xc10-683mh",
+          "text": "Manage certificates and SBOMs",
+          "type": "istar.Goal",
+          "x": 690.2168692129625,
+          "y": -546.8666087962963,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx982vez-w5xyq",
+          "text": "Generate source digest",
+          "type": "istar.Task",
+          "x": 310.05921036343835,
+          "y": -458.6891595179744,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx984nt6-18t0u",
+          "text": "Storing source digest",
+          "type": "istar.Task",
+          "x": 141.21983313527426,
+          "y": -460.5289831526048,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx985xi7-k3thv",
+          "text": "Comparing source digest",
+          "type": "istar.Task",
+          "x": 227.56944444444443,
+          "y": -386.72077546296293,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx987a9k-8cinz",
+          "text": "Generate SBOM",
+          "type": "istar.Task",
+          "x": 618.8677662037035,
+          "y": -456.0953414351853,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx987n5s-brs04",
+          "text": "Verify analizer signatures",
+          "type": "istar.Task",
+          "x": 780.7859059343431,
+          "y": -455.51546717171715,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx989fcv-u85o4",
+          "text": "Generate ZK proof",
+          "type": "istar.Task",
+          "x": 462.14025771127154,
+          "y": -455.6367783224401,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mxdi90h9-thlht",
+          "text": "Provide full certificates",
+          "type": "istar.Task",
+          "x": 883.2283653846154,
+          "y": -544.3671875,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mx8vcqed-of784",
+      "text": "SBOM Generator",
+      "type": "istar.Actor",
+      "x": 1004.2201704545456,
+      "y": -28.896002971895825,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx8wp6j5-kxfyx",
+          "text": "Generate component traceability",
+          "type": "istar.Goal",
+          "x": 1193.439117739899,
+          "y": 58.629761153198615,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8wr5qp-a3hx3",
+          "text": "Generate SBOM",
+          "type": "istar.Task",
+          "x": 1138.6078032933506,
+          "y": 213.02156986531992,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8wu2s8-nlzg2",
+          "text": "Store SBOM",
+          "type": "istar.Task",
+          "x": 1029.1005103114478,
+          "y": 134.58129471801354,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mx8vdpw3-8a3yj",
+      "text": "Verifier Interface",
+      "type": "istar.Actor",
+      "x": 1235.422979233792,
+      "y": -605.4857317565387,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx8wyuby-9zz10",
+          "text": "Coordinate analysis systems",
+          "type": "istar.Goal",
+          "x": 1385.3559942800885,
+          "y": -540.0442487397207,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8x0egq-lb6ny",
+          "text": "Dispatch pinned code to security analyzers",
+          "type": "istar.Task",
+          "x": 1382.1116304847767,
+          "y": -365.2545090332589,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8x242p-jm3ow",
+          "text": "Aggregate analysis reports",
+          "type": "istar.Task",
+          "x": 1262.5798824065275,
+          "y": -448.00946305899095,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx8x31py-d9jli",
+          "text": "Validate target & fetch pinned code",
+          "type": "istar.Task",
+          "x": 1522.3349777931892,
+          "y": -454.0485967130264,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mx8vebz2-owtx5",
+      "text": "Autentication Service",
+      "type": "istar.Actor",
+      "x": 15.467651267067112,
+      "y": -214.870188441807,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx97faan-adp3n",
+          "text": "Manage user autentication",
+          "type": "istar.Goal",
+          "x": 94.0524373276202,
+          "y": -147.3051092149331,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx97glzs-y4nmr",
+          "text": "Autenticate Developer and Requester",
+          "type": "istar.Task",
+          "x": 93.79136808018124,
+          "y": -64.59840733353033,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mx8vfj81-jjp2t",
+      "text": "Identity DB",
+      "type": "istar.Actor",
+      "x": -376.26300171674035,
+      "y": -108.77470385981049,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx97l1q3-olxq8",
+          "text": "Managing user data",
+          "type": "istar.Goal",
+          "x": -319.34746406255346,
+          "y": -41.46480224697865,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx97ljnp-glcar",
+          "text": "Storing user data",
+          "type": "istar.Task",
+          "x": -321.0534148604258,
+          "y": 37.5468180002633,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx97lpb2-o6je5",
+          "text": "User data",
+          "type": "istar.Resource",
+          "x": -320.3520505972264,
+          "y": 130.50858046086208,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-mx8z0s2f-o7bw8",
+      "text": "URL form",
+      "type": "istar.Actor",
+      "x": -35.58677169523248,
+      "y": 259.8617939143204,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-mx97nddk-6mnum",
+          "text": "Managing user commits",
+          "type": "istar.Goal",
+          "x": -10.651297158195453,
+          "y": 326.60058810623957,
+          "customProperties": {}
+        },
+        {
+          "id": "el-mx97nuy3-ys7nm",
+          "text": "Submit commit",
+          "type": "istar.Task",
+          "x": 84.70734130981803,
+          "y": 411.5706664942868,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-at-ext",
+      "text": "External Attacker",
+      "type": "istar.Actor",
+      "x": -420.0,
+      "y": 1120.0,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-at-ext-001",
+          "text": "Violation of Confidentiality [Manage Users Authentication]",
+          "type": "istar.Goal",
+          "x": -105.0,
+          "y": 1195.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-002",
+          "text": "Credential stuffing (CAPEC-600, T1110.004)",
+          "type": "istar.Task",
+          "x": -285.0,
+          "y": 1310.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-004",
+          "text": "Acquire breached credential pairs",
+          "type": "istar.Task",
+          "x": -375.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-006",
+          "text": "Automate login attempts on auth endpoint",
+          "type": "istar.Task",
+          "x": -195.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-008",
+          "text": "SQL Injection on login / Identity DB (CAPEC-66, T1190)",
+          "type": "istar.Task",
+          "x": 75.0,
+          "y": 1310.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-010",
+          "text": "Probe injectable login or lookup fields",
+          "type": "istar.Task",
+          "x": -15.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-012",
+          "text": "Inject SQL to bypass login or dump User data",
+          "type": "istar.Task",
+          "x": 165.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-014",
+          "text": "Violation of Availability [Manage Users Authentication]",
+          "type": "istar.Goal",
+          "x": 460.0,
+          "y": 1195.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-015",
+          "text": "Authentication flooding (CAPEC-125, T1499)",
+          "type": "istar.Task",
+          "x": 460.0,
+          "y": 1310.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-017",
+          "text": "Send massive login attempts",
+          "type": "istar.Task",
+          "x": 370.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-019",
+          "text": "Trigger account lockouts and exhaust Identity DB",
+          "type": "istar.Task",
+          "x": 550.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-021",
+          "text": "Violation of Integrity [SBOM]",
+          "type": "istar.Goal",
+          "x": 845.0,
+          "y": 1195.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-022",
+          "text": "Tamper off-chain SBOM in Certificate DB (CAPEC-165, T1036.003)",
+          "type": "istar.Task",
+          "x": 845.0,
+          "y": 1310.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-024",
+          "text": "Gain unauthorized write access to Certificate DB",
+          "type": "istar.Task",
+          "x": 755.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-026",
+          "text": "Modify stored SBOM or evidence bundle",
+          "type": "istar.Task",
+          "x": 935.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-028",
+          "text": "Violation of Integrity & Authenticity [Certificate]",
+          "type": "istar.Goal",
+          "x": -105.0,
+          "y": 1555.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-029",
+          "text": "Register forged certificate on-chain (CAPEC-1)",
+          "type": "istar.Task",
+          "x": -285.0,
+          "y": 1670.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-031",
+          "text": "Craft forged certificate hash",
+          "type": "istar.Task",
+          "x": -375.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-033",
+          "text": "Invoke On-Chain Oracle bypassing Off-Chain Oracle",
+          "type": "istar.Task",
+          "x": -195.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-035",
+          "text": "Impersonate security analyzer (CAPEC-151, CAPEC-194, T1565.002)",
+          "type": "istar.Task",
+          "x": 75.0,
+          "y": 1670.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-037",
+          "text": "Spoof analyzer identity or intercept channel",
+          "type": "istar.Task",
+          "x": -15.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-039",
+          "text": "Submit forged PASS report to Off-Chain Oracle",
+          "type": "istar.Task",
+          "x": 165.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-041",
+          "text": "Violation of Availability [Certificate]",
+          "type": "istar.Goal",
+          "x": 460.0,
+          "y": 1555.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-042",
+          "text": "DDoS on public endpoints (CAPEC-125, CAPEC-469, T1498, T1499.002)",
+          "type": "istar.Task",
+          "x": 460.0,
+          "y": 1670.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-044",
+          "text": "Flood public analysis and verification APIs",
+          "type": "istar.Task",
+          "x": 370.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-ext-046",
+          "text": "Exhaust compute and network bandwidth",
+          "type": "istar.Task",
+          "x": 550.0,
+          "y": 1785.0,
+          "customProperties": {}
+        }
+      ]
+    },
+    {
+      "id": "actor-at-int",
+      "text": "Internal Attacker",
+      "type": "istar.Actor",
+      "x": 1235.0,
+      "y": 1120.0,
+      "customProperties": {},
+      "nodes": [
+        {
+          "id": "el-at-int-056",
+          "text": "Violation of Authenticity & Accountability [Manage Users Authentication]",
+          "type": "istar.Goal",
+          "x": 1370.0,
+          "y": 1195.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-057",
+          "text": "Session hijacking or token forgery (CAPEC-593, T1185)",
+          "type": "istar.Task",
+          "x": 1370.0,
+          "y": 1310.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-059",
+          "text": "Steal or forge victim session token",
+          "type": "istar.Task",
+          "x": 1280.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-061",
+          "text": "Impersonate user, falsify Owner data and deny actions",
+          "type": "istar.Task",
+          "x": 1460.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-063",
+          "text": "Violation of Assurance [Code]",
+          "type": "istar.Goal",
+          "x": 1755.0,
+          "y": 1195.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-064",
+          "text": "Indirect Prompt Injection in source code (ATLAS AML.T0051.001)",
+          "type": "istar.Task",
+          "x": 1755.0,
+          "y": 1310.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-066",
+          "text": "Embed adversarial instructions in comments or strings",
+          "type": "istar.Task",
+          "x": 1665.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-068",
+          "text": "Manipulate LLM analyzer verdict on pinned snapshot",
+          "type": "istar.Task",
+          "x": 1845.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-070",
+          "text": "Violation of Integrity [SBOM]",
+          "type": "istar.Goal",
+          "x": 2140.0,
+          "y": 1195.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-071",
+          "text": "Hide dependencies in SBOM (CAPEC-443, T1195.001)",
+          "type": "istar.Task",
+          "x": 2140.0,
+          "y": 1310.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-073",
+          "text": "Vendor third-party code without manifest entry",
+          "type": "istar.Task",
+          "x": 2050.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-075",
+          "text": "Load undeclared dependencies via dynamic imports",
+          "type": "istar.Task",
+          "x": 2230.0,
+          "y": 1425.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-077",
+          "text": "Violation of Integrity & Non-Repudiation [Certificate]",
+          "type": "istar.Goal",
+          "x": 1550.0,
+          "y": 1555.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-078",
+          "text": "Report PASS without real analysis (CAPEC-554, T1565)",
+          "type": "istar.Task",
+          "x": 1370.0,
+          "y": 1670.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-080",
+          "text": "Skip real security scan on pinned code",
+          "type": "istar.Task",
+          "x": 1280.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-082",
+          "text": "Sign and return fabricated PASS report",
+          "type": "istar.Task",
+          "x": 1460.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-084",
+          "text": "Suppress SAST findings with nosec/nosem (CAPEC-554)",
+          "type": "istar.Task",
+          "x": 1730.0,
+          "y": 1670.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-086",
+          "text": "Insert nosec/nosem directives on vulnerable code",
+          "type": "istar.Task",
+          "x": 1640.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-088",
+          "text": "Bypass SAST check to obtain clean certificate",
+          "type": "istar.Task",
+          "x": 1820.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-090",
+          "text": "Violation of Availability [Certificate]",
+          "type": "istar.Goal",
+          "x": 2115.0,
+          "y": 1555.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-091",
+          "text": "Flood pipeline with oversized repos (CAPEC-125, CAPEC-130, T1499.003)",
+          "type": "istar.Task",
+          "x": 2115.0,
+          "y": 1670.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-093",
+          "text": "Submit continuous requests with oversized repos",
+          "type": "istar.Task",
+          "x": 2025.0,
+          "y": 1785.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-095",
+          "text": "Exhaust Verifier Interface and Off-Chain Oracle resources",
+          "type": "istar.Task",
+          "x": 2205.0,
+          "y": 1785.0,
+          "customProperties": {}
+        }
+      ]
+    }
+  ],
+  "orphans": [],
+  "dependencies": [
+    {
+      "id": "dep-mxdhll9x-904x0",
+      "text": "Verify user autentication",
+      "type": "istar.Task",
+      "x": -118.72070093785,
+      "y": -50.224480333146744,
+      "source": "el-mx97glzs-y4nmr",
+      "target": "el-mx97ljnp-glcar",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdhna83-vbx63",
+      "text": "Repository URL & commit",
+      "type": "istar.Resource",
+      "x": 169.05126797747548,
+      "y": 149.1287651307169,
+      "source": "el-mx982vez-w5xyq",
+      "target": "el-mx97nuy3-ys7nm",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdhu4bo-jkbrn",
+      "text": "ZK proof",
+      "type": "istar.Resource",
+      "x": 436.9468643887945,
+      "y": -215.6831494057725,
+      "source": "el-mxdhfu6o-udejt",
+      "target": "el-mx989fcv-u85o4",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdhutfo-4hta3",
+      "text": "Code",
+      "type": "istar.Resource",
+      "x": 961.0398185483872,
+      "y": -120.7217741935484,
+      "source": "el-mx8wu2s8-nlzg2",
+      "target": "el-mx987a9k-8cinz",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdhwp7q-cabdp",
+      "text": "SBOM",
+      "type": "istar.Resource",
+      "x": 1033.079044117647,
+      "y": 379.0583639705883,
+      "source": "el-mx8wurml-rrnfp",
+      "target": "el-mx987a9k-8cinz",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdhypgi-f0b9w",
+      "text": "Hashed attestation",
+      "type": "istar.Resource",
+      "x": 574.7923976608187,
+      "y": -215.8728983918129,
+      "source": "el-mxdh8k0l-nqt3y",
+      "target": "el-mx987a9k-8cinz",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdhzthu-dljus",
+      "text": "Hashed attestation",
+      "type": "istar.Resource",
+      "x": 715.7113486842105,
+      "y": -216.4662828947368,
+      "source": "el-mxdh8k0l-nqt3y",
+      "target": "el-mx987n5s-brs04",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdi1gmz-596uu",
+      "text": "Code",
+      "type": "istar.Resource",
+      "x": 1062.5983335374667,
+      "y": -353.477624239844,
+      "source": "el-mx8x0egq-lb6ny",
+      "target": "el-mx982vez-w5xyq",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdi2kyk-35ymj",
+      "text": "Repository URL & commit",
+      "type": "istar.Resource",
+      "x": 354.69162326388886,
+      "y": 44.697265625000014,
+      "source": "el-mx985xi7-k3thv",
+      "target": "el-mx97nuy3-ys7nm",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdi5d6g-fym2q",
+      "text": "Code",
+      "type": "istar.Resource",
+      "x": 622.6275304284648,
+      "y": 295.07032333160026,
+      "source": "el-mx8wr5qp-a3hx3",
+      "target": "el-mx97vway-yjl4o",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdi6fbu-71jau",
+      "text": "Certificate",
+      "type": "istar.Resource",
+      "x": 714.0658052884615,
+      "y": 459.68990384615387,
+      "source": "el-mx8w8tbl-82kt1",
+      "target": "el-mx987n5s-brs04",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdi9xcl-zx1m0",
+      "text": "Certificate",
+      "type": "istar.Resource",
+      "x": 890.9210842611336,
+      "y": 378.90261260121457,
+      "source": "el-mxdi90h9-thlht",
+      "target": "el-mx8w9foz-dnakn",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdieyz4-sxc1x",
+      "text": "Certificate",
+      "type": "istar.Resource",
+      "x": 1571.8228352529825,
+      "y": 101.16370417266556,
+      "source": "el-mx8wbvsz-vh0ng",
+      "target": "el-mx987n5s-brs04",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdigifr-gw2aj",
+      "text": "SBOM",
+      "type": "istar.Resource",
+      "x": 739.5781957013575,
+      "y": 766.7483208427602,
+      "source": "el-mxdi90h9-thlht",
+      "target": "el-mx8w9foz-dnakn",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdih5q6-sayfj",
+      "text": "SBOM",
+      "type": "istar.Resource",
+      "x": 1427.9486933103665,
+      "y": 102.34472857106128,
+      "source": "el-mx8wbvsz-vh0ng",
+      "target": "el-mx987a9k-8cinz",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdii4jb-le75b",
+      "text": "Hashed full-certificate",
+      "type": "istar.Resource",
+      "x": 353.44411057692304,
+      "y": 367.13856907894734,
+      "source": "el-mx8vyhuo-2sikw",
+      "target": "el-mxdh8k0l-nqt3y",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdiioes-aty50",
+      "text": "Hashed full certificate",
+      "type": "istar.Resource",
+      "x": 656.0,
+      "y": 380.0,
+      "source": "el-mxdh4b0o-l1aoa",
+      "target": "el-mx8w1opy-du0uv",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdik20u-86owc",
+      "text": "Certificate",
+      "type": "istar.Resource",
+      "x": 1056.041409664776,
+      "y": -457.2099534235813,
+      "source": "el-mx8x242p-jm3ow",
+      "target": "el-mx987n5s-brs04",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdilxry-rp99j",
+      "text": "Source digest",
+      "type": "istar.Resource",
+      "x": 689.8170362903226,
+      "y": 557.3155241935484,
+      "source": "el-mx8w8tbl-82kt1",
+      "target": "el-mx984nt6-18t0u",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-mxdimqxv-4hizr",
+      "text": "Owner data",
+      "type": "istar.Resource",
+      "x": 339.50213699312474,
+      "y": 248.82085842804753,
+      "source": "el-mx8w8tbl-82kt1",
+      "target": "el-mx97glzs-y4nmr",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-048",
+      "text": "Violation of Confidentiality [Manage Users Authentication]",
+      "type": "istar.Goal",
+      "x": -213.03,
+      "y": 985.0,
+      "source": "el-mx97ljnp-glcar",
+      "target": "el-at-ext-001",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-049",
+      "text": "Violation of Confidentiality [Manage Users Authentication]",
+      "type": "istar.Goal",
+      "x": -5.6,
+      "y": 985.0,
+      "source": "el-mx97glzs-y4nmr",
+      "target": "el-at-ext-001",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-050",
+      "text": "Violation of Availability [Certificate]",
+      "type": "istar.Goal",
+      "x": 272.35,
+      "y": 985.0,
+      "source": "el-mx97nuy3-ys7nm",
+      "target": "el-at-ext-041",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-051",
+      "text": "Violation of Availability [Manage Users Authentication]",
+      "type": "istar.Goal",
+      "x": 467.35,
+      "y": 985.0,
+      "source": "el-mx97glzs-y4nmr",
+      "target": "el-at-ext-014",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-052",
+      "text": "Violation of Integrity & Authenticity [Certificate]",
+      "type": "istar.Goal",
+      "x": 662.35,
+      "y": 985.0,
+      "source": "el-mxdh8k0l-nqt3y",
+      "target": "el-at-ext-028",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-053",
+      "text": "Violation of Integrity & Authenticity [Certificate]",
+      "type": "istar.Goal",
+      "x": 857.35,
+      "y": 985.0,
+      "source": "el-mx987n5s-brs04",
+      "target": "el-at-ext-028",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-054",
+      "text": "Violation of Availability [Certificate]",
+      "type": "istar.Goal",
+      "x": 1052.35,
+      "y": 985.0,
+      "source": "el-mxdh4b0o-l1aoa",
+      "target": "el-at-ext-041",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-055",
+      "text": "Violation of Integrity [SBOM]",
+      "type": "istar.Goal",
+      "x": 1247.35,
+      "y": 985.0,
+      "source": "el-mx8wurml-rrnfp",
+      "target": "el-at-ext-021",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-097",
+      "text": "Violation of Authenticity & Accountability [Manage Users Authentication]",
+      "type": "istar.Goal",
+      "x": 731.9,
+      "y": 1045.0,
+      "source": "el-mx97glzs-y4nmr",
+      "target": "el-at-int-056",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-098",
+      "text": "Violation of Integrity & Non-Repudiation [Certificate]",
+      "type": "istar.Goal",
+      "x": 1165.39,
+      "y": 1045.0,
+      "source": "el-mx987n5s-brs04",
+      "target": "el-at-int-077",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-099",
+      "text": "Violation of Integrity & Non-Repudiation [Certificate]",
+      "type": "istar.Goal",
+      "x": 1406.29,
+      "y": 1045.0,
+      "source": "el-mx8x242p-jm3ow",
+      "target": "el-at-int-077",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-100",
+      "text": "Violation of Assurance [Code]",
+      "type": "istar.Goal",
+      "x": 1601.29,
+      "y": 1045.0,
+      "source": "el-mx8x0egq-lb6ny",
+      "target": "el-at-int-063",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-101",
+      "text": "Violation of Integrity [SBOM]",
+      "type": "istar.Goal",
+      "x": 1796.29,
+      "y": 1045.0,
+      "source": "el-mx8wr5qp-a3hx3",
+      "target": "el-at-int-070",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-102",
+      "text": "Violation of Availability [Certificate]",
+      "type": "istar.Goal",
+      "x": 1991.29,
+      "y": 1045.0,
+      "source": "el-mx8x31py-d9jli",
+      "target": "el-at-int-090",
+      "customProperties": {}
+    }
+  ],
+  "links": [
+    {
+      "id": "link-mx8w48b9-ottfu",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8vyhuo-2sikw",
+      "target": "el-mx8vxbpi-afb9s"
+    },
+    {
+      "id": "link-mx8w4beb-m663b",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8w1opy-du0uv",
+      "target": "el-mx8vxbpi-afb9s"
+    },
+    {
+      "id": "link-mx8wd1vg-483ul",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8w8tbl-82kt1",
+      "target": "el-mx8w5om8-2jwg3"
+    },
+    {
+      "id": "link-mx8wd3tu-2x2e8",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8w9foz-dnakn",
+      "target": "el-mx8w5om8-2jwg3"
+    },
+    {
+      "id": "link-mx8wd75h-p4e3e",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8wbvsz-vh0ng",
+      "target": "el-mx8w5om8-2jwg3"
+    },
+    {
+      "id": "link-mx8wd8ya-7zmp1",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8waah5-o4sii",
+      "target": "el-mx8w5om8-2jwg3"
+    },
+    {
+      "id": "link-mx8wv7u5-qv7a0",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8wurml-rrnfp",
+      "target": "el-mx8w5om8-2jwg3"
+    },
+    {
+      "id": "link-mx8wvnf5-38ybf",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8wr5qp-a3hx3",
+      "target": "el-mx8wp6j5-kxfyx"
+    },
+    {
+      "id": "link-mx8wvq2t-04q8b",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8wu2s8-nlzg2",
+      "target": "el-mx8wp6j5-kxfyx"
+    },
+    {
+      "id": "link-mx8y0gu9-z7d8z",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8x31py-d9jli",
+      "target": "el-mx8wyuby-9zz10"
+    },
+    {
+      "id": "link-mx8y0iew-j86o7",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8x242p-jm3ow",
+      "target": "el-mx8wyuby-9zz10"
+    },
+    {
+      "id": "link-mx8y0k4s-b1j0b",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx8x0egq-lb6ny",
+      "target": "el-mx8wyuby-9zz10"
+    },
+    {
+      "id": "link-mx97hasi-iy1l2",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mx97glzs-y4nmr",
+      "target": "el-mx97faan-adp3n"
+    },
+    {
+      "id": "link-mx97mfkv-982qd",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mx97ljnp-glcar",
+      "target": "el-mx97l1q3-olxq8"
+    },
+    {
+      "id": "link-mx97mkp0-s2e2n",
+      "type": "istar.NeededByLink",
+      "source": "el-mx97lpb2-o6je5",
+      "target": "el-mx97ljnp-glcar"
+    },
+    {
+      "id": "link-mx986c7j-xq1ic",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx984nt6-18t0u",
+      "target": "el-mx97vway-yjl4o"
+    },
+    {
+      "id": "link-mx986gof-mcza2",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx985xi7-k3thv",
+      "target": "el-mx97vway-yjl4o"
+    },
+    {
+      "id": "link-mx986k7z-zkrip",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx982vez-w5xyq",
+      "target": "el-mx97vway-yjl4o"
+    },
+    {
+      "id": "link-mx988azo-lo8rv",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx987a9k-8cinz",
+      "target": "el-mx97xc10-683mh"
+    },
+    {
+      "id": "link-mx988cgx-5mufi",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mx987n5s-brs04",
+      "target": "el-mx97xc10-683mh"
+    },
+    {
+      "id": "link-mx98a3du-i26ra",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mx989fcv-u85o4",
+      "target": "el-mx97wwvm-opha0"
+    },
+    {
+      "id": "link-mxdgha14-z56s5",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mx97nuy3-ys7nm",
+      "target": "el-mx97nddk-6mnum"
+    },
+    {
+      "id": "link-mxdh8oxz-na6bm",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mxdh8k0l-nqt3y",
+      "target": "el-mx980ehu-ph9wn"
+    },
+    {
+      "id": "link-mxdh8q6i-9uxto",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mxdh4b0o-l1aoa",
+      "target": "el-mx980ehu-ph9wn"
+    },
+    {
+      "id": "link-mxdhgbev-0dzw4",
+      "type": "istar.OrRefinementLink",
+      "source": "el-mxdhfu6o-udejt",
+      "target": "el-mx98153l-d688h"
+    },
+    {
+      "id": "link-mxdi9nd4-1gd56",
+      "type": "istar.AndRefinementLink",
+      "source": "el-mxdi90h9-thlht",
+      "target": "el-mx97xc10-683mh"
+    },
+    {
+      "id": "link-at-003",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-ext-002",
+      "target": "el-at-ext-001"
+    },
+    {
+      "id": "link-at-005",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-004",
+      "target": "el-at-ext-002"
+    },
+    {
+      "id": "link-at-007",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-006",
+      "target": "el-at-ext-002"
+    },
+    {
+      "id": "link-at-009",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-ext-008",
+      "target": "el-at-ext-001"
+    },
+    {
+      "id": "link-at-011",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-010",
+      "target": "el-at-ext-008"
+    },
+    {
+      "id": "link-at-013",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-012",
+      "target": "el-at-ext-008"
+    },
+    {
+      "id": "link-at-016",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-ext-015",
+      "target": "el-at-ext-014"
+    },
+    {
+      "id": "link-at-018",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-017",
+      "target": "el-at-ext-015"
+    },
+    {
+      "id": "link-at-020",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-019",
+      "target": "el-at-ext-015"
+    },
+    {
+      "id": "link-at-023",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-ext-022",
+      "target": "el-at-ext-021"
+    },
+    {
+      "id": "link-at-025",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-024",
+      "target": "el-at-ext-022"
+    },
+    {
+      "id": "link-at-027",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-026",
+      "target": "el-at-ext-022"
+    },
+    {
+      "id": "link-at-030",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-ext-029",
+      "target": "el-at-ext-028"
+    },
+    {
+      "id": "link-at-032",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-031",
+      "target": "el-at-ext-029"
+    },
+    {
+      "id": "link-at-034",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-033",
+      "target": "el-at-ext-029"
+    },
+    {
+      "id": "link-at-036",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-ext-035",
+      "target": "el-at-ext-028"
+    },
+    {
+      "id": "link-at-038",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-037",
+      "target": "el-at-ext-035"
+    },
+    {
+      "id": "link-at-040",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-039",
+      "target": "el-at-ext-035"
+    },
+    {
+      "id": "link-at-043",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-ext-042",
+      "target": "el-at-ext-041"
+    },
+    {
+      "id": "link-at-045",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-044",
+      "target": "el-at-ext-042"
+    },
+    {
+      "id": "link-at-047",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-ext-046",
+      "target": "el-at-ext-042"
+    },
+    {
+      "id": "link-at-058",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-057",
+      "target": "el-at-int-056"
+    },
+    {
+      "id": "link-at-060",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-059",
+      "target": "el-at-int-057"
+    },
+    {
+      "id": "link-at-062",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-061",
+      "target": "el-at-int-057"
+    },
+    {
+      "id": "link-at-065",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-064",
+      "target": "el-at-int-063"
+    },
+    {
+      "id": "link-at-067",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-066",
+      "target": "el-at-int-064"
+    },
+    {
+      "id": "link-at-069",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-068",
+      "target": "el-at-int-064"
+    },
+    {
+      "id": "link-at-072",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-071",
+      "target": "el-at-int-070"
+    },
+    {
+      "id": "link-at-074",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-073",
+      "target": "el-at-int-071"
+    },
+    {
+      "id": "link-at-076",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-075",
+      "target": "el-at-int-071"
+    },
+    {
+      "id": "link-at-079",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-078",
+      "target": "el-at-int-077"
+    },
+    {
+      "id": "link-at-081",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-080",
+      "target": "el-at-int-078"
+    },
+    {
+      "id": "link-at-083",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-082",
+      "target": "el-at-int-078"
+    },
+    {
+      "id": "link-at-085",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-084",
+      "target": "el-at-int-077"
+    },
+    {
+      "id": "link-at-087",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-086",
+      "target": "el-at-int-084"
+    },
+    {
+      "id": "link-at-089",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-088",
+      "target": "el-at-int-084"
+    },
+    {
+      "id": "link-at-092",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-091",
+      "target": "el-at-int-090"
+    },
+    {
+      "id": "link-at-094",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-093",
+      "target": "el-at-int-091"
+    },
+    {
+      "id": "link-at-096",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-095",
+      "target": "el-at-int-091"
+    }
+  ],
+  "display": {
+    "actor-mx8vac5j-b57yp": {
+      "collapsed": false,
+      "width": 337.6320773100907,
+      "height": 270.9859664351852
+    },
+    "actor-mx8vebz2-owtx5": {
+      "collapsed": false,
+      "width": 252.3744397655634,
+      "height": 321.24076536643025
+    },
+    "dep-mxdhypgi-f0b9w": {
+      "color": "#c26d1f"
+    },
+    "dep-mxdhzthu-dljus": {
+      "color": "#c26d1f"
+    },
+    "dep-mxdik20u-86owc": {
+      "color": "#c26d1f"
+    },
+    "actor-mx8vas1w-e7hp5": {
+      "collapsed": false,
+      "width": 578.596064814815,
+      "height": 451.1426767676767
+    },
+    "dep-mxdi1gmz-596uu": {
+      "color": "#c93b2b"
+    },
+    "dep-mxdhutfo-4hta3": {
+      "color": "#c26d1f"
+    },
+    "dep-mxdieyz4-sxc1x": {
+      "color": "#2b6cb0"
+    },
+    "dep-mxdi2kyk-35ymj": {
+      "color": "#c26d1f"
+    },
+    "dep-mxdimqxv-4hizr": {
+      "color": "#7e49b8"
+    },
+    "actor-mx8vfj81-jjp2t": {
+      "collapsed": false,
+      "width": 241.0913907000686,
+      "height": 311.74576678479855
+    },
+    "dep-mxdilxry-rp99j": {
+      "color": "#7e49b8"
+    },
+    "dep-mxdhna83-vbx63": {
+      "color": "#c93b2b"
+    },
+    "dep-mxdi6fbu-71jau": {
+      "color": "#7e49b8"
+    },
+    "dep-mxdigifr-gw2aj": {
+      "color": "#7e49b8"
+    },
+    "actor-mx8z0s2f-o7bw8": {
+      "collapsed": false,
+      "width": 279.9208714179842,
+      "height": 226.8429625741107
+    },
+    "dep-mxdhwp7q-cabdp": {
+      "color": "#c26d1f"
+    },
+    "actor-mx8vb5xm-s7vmg": {
+      "collapsed": false,
+      "width": 469.56544820524834,
+      "height": 335.2318274456522
+    },
+    "actor-mx8vcqed-of784": {
+      "collapsed": false,
+      "width": 351.6588804713806,
+      "height": 346.14195338804717
+    },
+    "actor-mx8vbzub-vi51p": {
+      "collapsed": false,
+      "width": 898.2188946759259,
+      "height": 336.0
+    },
+    "dep-mxdhu4bo-jkbrn": {
+      "color": "#c26d1f"
+    },
+    "actor-mx8vdpw3-8a3yj": {
+      "collapsed": false,
+      "width": 453.1233111300075,
+      "height": 328.3202445908919
+    },
+    "dep-mxdi5d6g-fym2q": {
+      "color": "#2d8649"
+    },
+    "dep-mxdih5q6-sayfj": {
+      "color": "#2b6cb0"
+    },
+    "dep-at-048": {
+      "color": "#c93b2b"
+    },
+    "dep-at-049": {
+      "color": "#c93b2b"
+    },
+    "dep-at-050": {
+      "color": "#c93b2b"
+    },
+    "dep-at-051": {
+      "color": "#c93b2b"
+    },
+    "dep-at-052": {
+      "color": "#c93b2b"
+    },
+    "dep-at-053": {
+      "color": "#c93b2b"
+    },
+    "dep-at-054": {
+      "color": "#c93b2b"
+    },
+    "dep-at-055": {
+      "color": "#c93b2b"
+    },
+    "actor-at-ext": {
+      "collapsed": false,
+      "width": 1535,
+      "height": 765
+    },
+    "dep-at-097": {
+      "color": "#c93b2b"
+    },
+    "dep-at-098": {
+      "color": "#c93b2b"
+    },
+    "dep-at-099": {
+      "color": "#c93b2b"
+    },
+    "dep-at-100": {
+      "color": "#c93b2b"
+    },
+    "dep-at-101": {
+      "color": "#c93b2b"
+    },
+    "dep-at-102": {
+      "color": "#c93b2b"
+    },
+    "actor-at-int": {
+      "collapsed": false,
+      "width": 1175,
+      "height": 765
+    }
+  },
+  "tool": "pistar.2.1.0",
+  "istar": "2.0",
+  "name": "eth_adam_attack_trees"
+}
