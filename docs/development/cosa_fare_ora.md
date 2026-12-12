@@ -1,8 +1,9 @@
 # eth-adam — Cosa fare da qui in avanti
 
-**Ultimo aggiornamento: 10/12/2026** (repo al commit `c6598e7` + rollback alla tabella v2) · Gruppo BlockchainzGurus · Prof. Spalazzi
+**Ultimo aggiornamento: 12/12/2026** (repo al commit `835dce2`) · Gruppo BlockchainzGurus · Prof. Spalazzi
 
 > File vivo: va aggiornato a ogni avanzamento. Dice **a che punto siamo** (guardando i file del repo) e **cosa resta**.
+> **Guida completa (dove siamo, cosa manca, come farlo, calendario, divisione del lavoro): `Progetto/guida_completamento.md` (fuori dal repo).**
 > Per capire il progetto nel suo insieme: `Progetto/01_Panoramica_progetto.md`. Guida ufficiale: `docs/development/steps.md`. Criteri: `docs/development/eval_criteria.md`.
 
 ---
@@ -18,6 +19,10 @@
 | 10/12 | Alessandro | Template Jacobson (`docs/risk_assessment/Jacobson_scheme-template.xlsx`); diagrammi abuse/misuse del 08/12 spostati in `cases/old/` |
 | 10/12 | Nicola (+Claude) | **Diagramma abuse rifatto sull'AD a partire dalla tabella v2** (`cases/abuse_cases_AD_attackers.lonestar.json`): 13 casi, 5 attaccanti, dipendenze da e verso gli attaccanti in rosso. Script `generator/gen_istar_v2.py` |
 | 10/12 | Nicola (+Claude) | **Rollback alla tabella v2, ufficiale.** Tolta la v3 (in `threat model/old/DUAl-STRIDE_version3_rollback.xlsx`). Rigenerati dalla v2: relazione abuse (13 casi) e misuse (5 casi), diagramma misuse sull'AD (`cases/misuse_cases_AD.json`). Il diagramma abuse sistemato in lonestar è `cases/abuse_cases_AD.json` |
+| 10/12 | Gabriele | Diagramma misuse sull'AD `cases/misuse_case-ad.json` (+ PNG) |
+| 10/12 | Serena | Attack tree `iStar model/attack_tree.json` (piStar: External/Internal Attacker, ID CAPEC nei nodi) |
+| 10/12 | Alessandro | Schede Jacobson `risk_assessment/Jacobson_scheme.xlsx`: LOGIN-01 e LOGIN-02 compilate |
+| 12/12 | Nicola (+Claude) | Analisi del progetto d'esempio (`Progetto/ESEMPIO`) e **guida completa** `Progetto/guida_completamento.md` (fuori dal repo) |
 
 ---
 
@@ -50,9 +55,9 @@ Legenda: ✅ fatto · 🟡 in parte / da sistemare · 🔴 non iniziato
 | 1 | AD | ✅ | `system-decomposition.lonestar.json`: 9 sotto-attori, 20 dipendenze. Refusi rimasti: "Autentication", "Autenticate", "analizer" |
 | 2 | AD+Asset | 🟡 | `assets_identification.png` evidenzia i 4 asset; mancano i **softgoal di dependability** collegati agli asset (passo 2.1 della guida) |
 | 2–6 | Tabella DUAL-STRIDE | ✅ | **`threat model/DUAl-STRIDE_version2.xlsx`** (ufficiale, fonte unica). La v3 è stata scartata (rollback del 10/12) |
-| 4 | Abuse case | ✅ | 13 casi in tabella v2 = 13 schede in `latex/capitoli/03a_abuse_cases.tex` = 13 alberi in `cases/abuse_cases_AD.json` |
-| 4 | Misuse case | ✅ | 5 casi in tabella v2 = 5 schede in `03b_misuse_cases.tex` = alberi in `cases/misuse_cases_AD.json` |
-| 4 | Attack tree (AD+Attackers) | 🟡 | Abuse `cases/abuse_cases_AD.json` e misuse `cases/misuse_cases_AD.json`, sull'AD dalla v2, dipendenze rosse. Da fare in lonestar: layout del misuse, is-a tra attaccanti e tra utenti maldestri, export SVG |
+| 4 | Abuse case | 🟡 | 13 casi in tabella v2 = 13 schede in `latex/capitoli/03a_abuse_cases.tex`. **Schede Jacobson** (formato del prof): 2 su 18 in `risk_assessment/Jacobson_scheme.xlsx` |
+| 4 | Misuse case | ✅ | 5 casi in tabella v2 = 5 schede in `03b_misuse_cases.tex`; diagramma `cases/misuse_case-ad.json` (Gabriele) |
+| 4 | Attack tree (AD+Attackers) | 🟡 | **Due versioni da unificare**: `cases/abuse_cases_AD.json` (5 attaccanti, goal come la tabella) e `attack_tree.json` di Serena (2 attaccanti, ID CAPEC nei nodi, nomi dei goal diversi). Poi is-a ed export SVG |
 | 5–6 | Probabilità, rischio, strategie, controlli, R.o.C. | 🟡 | Nella tabella v2. La scelta del controllo (R.o.C. min) è calcolata dal generatore e riportata nella relazione: 7 voci risultano tollerate (§3) |
 | — | Riferimenti ai cataloghi | 🟡 | Presenti; **da controllare sui siti ufficiali** annotando la versione |
 | 7 | Specifica dei requisiti | 🔴 | §4 |
@@ -71,6 +76,8 @@ Legenda: ✅ fatto · 🟡 in parte / da sistemare · 🔴 non iniziato
 ---
 
 ## 3. Decisioni in sospeso (da prendere insieme)
+
+> Elenco completo e aggiornato al §12 della guida (`Progetto/guida_completamento.md`). Nuove dal 10/12: quale attack tree tenere; Jacobson come formato unico delle schede.
 
 Con la tabella v2 ufficiale restano aperti questi punti (erano stati corretti nella v3, poi scartata):
 
