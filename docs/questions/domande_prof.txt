@@ -1,0 +1,33 @@
+Oggetto: SSBC 2026/27 - Progetto "Oracles for Software Bill of Materials on DLT" - domande del gruppo BlockchainzGurus
+
+Gentile Professore,
+
+siamo il gruppo BlockchainzGurus (Nicola De Cinque, Serena Stefano, Alessandro Stella, Gabriele Vianello). Stiamo completando l'analisi del rischio (modelli i* ER, LR e AD, tabella DUAL-STRIDE, abuse e misuse case con schede di Jacobson) e stiamo per iniziare la progettazione e l'implementazione. Prima di procedere vorremmo chiarire alcuni punti.
+
+1. Prova ZK e rete bayesiana
+Nelle slide del progetto il flusso (slide 12) prevede una prova ZK generata dall'oracolo off-chain e verificata on-chain, mentre la slide 15 (Experiments) descrive una rete bayesiana on-chain e la misura di dimensione del contratto, gas e tempo. Sono richieste entrambe, solo una delle due, oppure è sufficiente una policy on-chain più semplice (ad esempio: il certificato viene registrato solo se tutti gli analizzatori richiesti hanno dato esito positivo)?
+
+2. Analisi dinamica (DAST)
+Per il DAST, cosa dovrebbe essere analizzato: un'applicazione costruita e avviata a partire dal repository richiesto, in un ambiente isolato? Quale perimetro minimo ritiene accettabile? Ad esempio, va bene limitarsi ad applicazioni web scritte in un solo linguaggio (Python)?
+
+3. Analizzatore LLM
+È accettabile usare un modello linguistico già disponibile (senza addestramento specifico) come terzo analizzatore, insieme a SAST e DAST, oppure è richiesto un modello addestrato o adattato da noi?
+
+4. Diagramma degli attaccanti (AD+Attackers)
+a) Come dependum tra il sotto-attore del System e il goal dell'attaccante, è preferibile usare l'asset colpito (ad esempio "SBOM") oppure il goal di violazione (ad esempio "Violation of Integrity [SBOM]")?
+b) È sufficiente un unico diagramma con tutti gli attaccanti, oppure è preferibile un diagramma per ogni attaccante o per ogni asset?
+
+5. Schede di Jacobson
+Va compilata una scheda per ogni abuse e misuse case della tabella DUAL-STRIDE (nel nostro caso 18), oppure è sufficiente un caso rappresentativo per ogni asset e per ogni tipo di attore (attaccante esterno, interno, utente maldestro)?
+
+6. Use case
+Nella specifica degli use case vanno riportati anche i percorsi alternativi e le eccezioni, oppure basta il percorso principale?
+
+7. Valutazione e consegna
+a) Potrebbe condividere il file Excel della scheda di valutazione 2026/27? Abbiamo solo quello del 2024/25.
+b) Per il 2026/27 è confermato il bonus per la consegna entro gennaio?
+
+La ringraziamo per la disponibilità.
+
+Cordiali saluti,
+Nicola De Cinque, Serena Stefano, Alessandro Stella, Gabriele Vianello

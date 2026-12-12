@@ -1,15 +1,9 @@
-% ============================================================
-%  FRONTESPIZIO
-%  Grafica: fascia navy con catena di blocchi (blockchain) e
-%  scudo con spunta (sicurezza / certificato), codice a
-%  barre di hash decorativo in fondo alla pagina.
-%  I dati arrivano da metadati.tex: non serve modificarlo.
-% ============================================================
+% Frontespizio con grafica blu navy
 \begin{titlepage}
 \thispagestyle{empty}
 \pagecolor{white}
 
-% ---------- Grafica di sfondo ----------
+% Sfondo
 \begin{tikzpicture}[remember picture, overlay]
 
   % Fascia superiore
@@ -30,19 +24,18 @@
     }
   \end{scope}
 
-  % Intestazione di ateneo (testo nella fascia)
+  % Intestazione di ateneo 
   \node[anchor=north west, text=white, align=left, inner sep=0pt]
     at ([xshift=2.2cm, yshift=-1.3cm]current page.north west)
     {\sffamily\bfseries\large \ateneo\\[2pt]
      \sffamily\small\color{white!80!navy} \dipartimento};
 
-  % Logo opzionale (immagini/logo-univpm.png, sfondo bianco arrotondato)
+  % Logo
   \IfFileExists{immagini/logo-univpm.png}{%
     \node[anchor=north east, fill=white, rounded corners=3pt, inner sep=4pt]
       at ([xshift=-2.2cm, yshift=-1.0cm]current page.north east)
       {\includegraphics[height=1.4cm]{immagini/logo-univpm.png}};
-  }{%
-    % Scudo con spunta se il logo non c'è
+  }{
     \begin{scope}[shift={([xshift=-3.2cm, yshift=-1.9cm]current page.north east)}, scale=0.8]
       \path[fill=teal!85, draw=white, line width=1.2pt]
         (0,1) -- (0.95,0.7) -- (0.95,-0.1)
@@ -54,7 +47,7 @@
     \end{scope}
   }
 
-  % Catena di blocchi (blockchain)
+  % Blockchain
   \coordinate (o) at ([xshift=2.2cm, yshift=-4.1cm]current page.north west);
   \foreach \i/\h in {0/a3f9, 1/7c2e, 2/e41b, 3/09d8, 4/5bb6, 5/c7a1} {
     \draw[teal!80!white, line width=1pt, rounded corners=2pt, fill=white, fill opacity=0.07]
@@ -69,7 +62,6 @@
       ([xshift=2.75cm*\i+1.5cm, yshift=-0.5cm]o) -- ++(1.25,0);
   }
 
-  % Striscia "codice a barre" di hash in fondo alla pagina
   \begin{scope}
     \pgfmathsetseed{42}
     \foreach \i in {0,...,59} {
@@ -85,7 +77,7 @@
     {sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08};
 \end{tikzpicture}
 
-% ---------- Contenuto testuale ----------
+% Contenuti
 \vspace*{4.6cm}
 
 \begin{flushleft}
@@ -108,7 +100,7 @@
     \studenteC & {\ttfamily\small\color{gray}\matricolaC}\\[2pt]
     \studenteD & {\ttfamily\small\color{gray}\matricolaD}
   \end{tabular}
-\end{minipage}%
+\end{minipage}
 \begin{minipage}[t]{0.40\textwidth}
   {\sffamily\bfseries\small\color{teal}\MakeUppercase{Docente}}\\[4pt]
   \docente\\[0.5cm]

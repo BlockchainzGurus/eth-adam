@@ -1,20 +1,13 @@
-% ============================================================
-%  TEMPLATE PROGETTO - Software Security e Blockchain
-%  UNIVPM - Laurea Magistrale in Ing. Informatica e dell'Automazione
-%
-%  Compilazione consigliata:  latexmk -pdf main.tex
-%  (oppure carica la cartella su Overleaf: main.tex è il file principale)
-% ============================================================
+% RELAZIONE PROGETTO - Software Security e Blockchain
+
 \documentclass[11pt,a4paper,oneside]{report}
 
-% ---------- Lingua e codifica ----------
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage[italian]{babel}
 \usepackage{lmodern}
 \usepackage{microtype}
 
-% ---------- Layout ----------
 \usepackage[a4paper, top=3cm, bottom=3cm, left=3cm, right=2.5cm]{geometry}
 \usepackage{setspace}
 \onehalfspacing
@@ -24,7 +17,6 @@
 \usepackage{titlesec}
 \usepackage{enumitem}
 
-% ---------- Colori e grafica ----------
 \usepackage[dvipsnames,svgnames]{xcolor}
 \definecolor{navy}{HTML}{0B1F3A}
 \definecolor{teal}{HTML}{14A3A3}
@@ -36,7 +28,6 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta, positioning, shapes.geometric, calc, fit, backgrounds}
 
-% ---------- Tabelle, figure, matematica ----------
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
@@ -45,7 +36,6 @@
 \usepackage{amsmath, amssymb}
 \captionsetup{font=small, labelfont={bf,color=navy}}
 
-% ---------- Codice (Solidity, JSON, Python, shell) ----------
 \usepackage{listings}
 \lstdefinelanguage{Solidity}{
   keywords={pragma, solidity, contract, function, public, private, internal, external,
@@ -72,15 +62,12 @@
 \renewcommand{\lstlistingname}{Listato}
 \renewcommand{\lstlistlistingname}{Elenco dei listati}
 
-% ---------- Bibliografia ----------
 \usepackage[backend=bibtex, style=numeric, sorting=none]{biblatex}
 \addbibresource{bibliografia.bib}
 
-% ---------- Collegamenti e URL ----------
 \usepackage{url}
 \usepackage[hidelinks]{hyperref}
 
-% ---------- Metadati ----------
 \input{metadati.tex}
 \hypersetup{
   pdftitle={\titolobreve},
@@ -89,13 +76,11 @@
   pdfkeywords={software security, blockchain, SBOM, certificati di sicurezza}
 }
 
-% ---------- Stile titoli ----------
 \titleformat{\chapter}[hang]{\sffamily\bfseries\Huge\color{navy}}{\thechapter}{0.6em}{}[{\color{teal}\titlerule[1.5pt]}]
 \titlespacing*{\chapter}{0pt}{-10pt}{20pt}
 \titleformat{\section}{\sffamily\bfseries\Large\color{navy}}{\thesection}{0.6em}{}
 \titleformat{\subsection}{\sffamily\bfseries\large\color{navy!85}}{\thesubsection}{0.6em}{}
 
-% ---------- Intestazioni e piè di pagina ----------
 \setlength{\headheight}{16pt}
 \pagestyle{fancy}
 \fancyhf{}
@@ -106,7 +91,6 @@
 \renewcommand{\headrule}{\hbox to\headwidth{\color{teal}\leaders\hrule height \headrulewidth\hfill}}
 \fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\sffamily\small\thepage}\renewcommand{\headrulewidth}{0pt}}
 
-% ---------- Comandi utili per il progetto ----------
 \newcommand{\sbom}{\textsc{sbom}}
 \newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
 \newcommand{\codice}[1]{\texttt{#1}}
@@ -117,7 +101,8 @@
   \sffamily\bfseries\color{navy}#1\par\smallskip\rmfamily\normalfont\color{black}%
 }{\egroup;\end{tikzpicture}\par\medskip}
 
-% ============================================================
+% Inizio documento
+
 \begin{document}
 
 \pagenumbering{gobble}
@@ -125,7 +110,7 @@
 
 \pagenumbering{roman}
 
-% ---------- Abstract ----------
+% Abstract
 \chapter*{Abstract}
 \addcontentsline{toc}{chapter}{Abstract}
 \input{capitoli/00_abstract.tex}
@@ -135,7 +120,7 @@
 \listoftables
 \lstlistoflistings
 
-% ---------- Corpo del documento ----------
+% Corpo
 \clearpage
 \pagenumbering{arabic}
 
@@ -147,11 +132,11 @@
 \input{capitoli/06_valutazione.tex}
 \input{capitoli/07_conclusioni.tex}
 
-% ---------- Appendici ----------
+% Appendici
 \appendix
 \input{capitoli/A_ripartizione_lavoro.tex}
 
-% ---------- Bibliografia ----------
+% Bibliografia
 \clearpage
 \addcontentsline{toc}{chapter}{Bibliografia}
 \printbibliography[heading=none]
