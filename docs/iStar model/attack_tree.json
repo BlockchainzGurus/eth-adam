@@ -398,7 +398,7 @@
       "id": "actor-at-ext",
       "text": "External Attacker",
       "type": "istar.Actor",
-      "x": -4160.0,
+      "x": -3746.0,
       "y": 1280.0,
       "customProperties": {},
       "nodes": [
@@ -406,7 +406,7 @@
           "id": "el-at-ext-001",
           "text": "Violation of Confidentiality [Manage Users Authentication]",
           "type": "istar.Goal",
-          "x": -3367.5,
+          "x": -3022.0,
           "y": 1355.0,
           "customProperties": {}
         },
@@ -414,103 +414,103 @@
           "id": "el-at-ext-002",
           "text": "Credential stuffing (CAPEC-600, T1110.004)",
           "type": "istar.Task",
-          "x": -3697.5,
-          "y": 1475.0,
+          "x": -3326.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-004",
           "text": "Acquire known credentials",
           "type": "istar.Task",
-          "x": -3945.0,
-          "y": 1595.0,
+          "x": -3554.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-006",
           "text": "Buy credentials on dark web",
           "type": "istar.Task",
-          "x": -4110.0,
-          "y": 1715.0,
+          "x": -3706.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-008",
           "text": "Phishing",
           "type": "istar.Task",
-          "x": -3945.0,
-          "y": 1715.0,
+          "x": -3554.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-010",
           "text": "Sniffing during transmission",
           "type": "istar.Task",
-          "x": -3780.0,
-          "y": 1715.0,
+          "x": -3402.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-012",
           "text": "Determine password policy (length, format, lockout)",
           "type": "istar.Task",
-          "x": -3615.0,
-          "y": 1595.0,
+          "x": -3250.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-014",
           "text": "Try username/password pairs until access is granted",
           "type": "istar.Task",
-          "x": -3450.0,
-          "y": 1595.0,
+          "x": -3098.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-016",
           "text": "SQL Injection on login / Identity DB (CAPEC-66, T1190)",
           "type": "istar.Task",
-          "x": -3037.5,
-          "y": 1475.0,
+          "x": -2718.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-018",
           "text": "Enumerate exposed features (network traffic analysis)",
           "type": "istar.Task",
-          "x": -3285.0,
-          "y": 1595.0,
+          "x": -2946.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-020",
           "text": "Identify injectable user inputs with SQL special chars",
           "type": "istar.Task",
-          "x": -3120.0,
-          "y": 1595.0,
+          "x": -2794.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-022",
           "text": "Infer query structure and iteratively craft SQL logic",
           "type": "istar.Task",
-          "x": -2955.0,
-          "y": 1595.0,
+          "x": -2642.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-024",
           "text": "Execute crafted SQL query on DB (read/modify/delete)",
           "type": "istar.Task",
-          "x": -2790.0,
-          "y": 1595.0,
+          "x": -2490.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-026",
           "text": "Violation of Availability [Manage Users Authentication]",
           "type": "istar.Goal",
-          "x": -2075.0,
+          "x": -1837.0,
           "y": 1355.0,
           "customProperties": {}
         },
@@ -518,79 +518,79 @@
           "id": "el-at-ext-027",
           "text": "Authentication flooding (CAPEC-125, T1499)",
           "type": "istar.Task",
-          "x": -2322.5,
-          "y": 1475.0,
+          "x": -2065.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-029",
           "text": "Exploit missing flow/rate-limiting controls",
           "type": "istar.Task",
-          "x": -2570.0,
-          "y": 1595.0,
+          "x": -2293.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-031",
           "text": "Send massive rapid login requests",
           "type": "istar.Task",
-          "x": -2322.5,
-          "y": 1595.0,
+          "x": -2065.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-033",
           "text": "Run automated flooding script",
           "type": "istar.Task",
-          "x": -2405.0,
-          "y": 1715.0,
+          "x": -2141.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-035",
           "text": "Use distributed cluster or botnet",
           "type": "istar.Task",
-          "x": -2240.0,
-          "y": 1715.0,
+          "x": -1989.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-037",
           "text": "Exhaust resources and lock out legitimate users",
           "type": "istar.Task",
-          "x": -2075.0,
-          "y": 1595.0,
+          "x": -1837.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-039",
           "text": "HTTP DoS against Authentication Service (CAPEC-469)",
           "type": "istar.Task",
-          "x": -1827.5,
-          "y": 1475.0,
+          "x": -1609.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-041",
           "text": "Send targeted HTTP-level flood requests",
           "type": "istar.Task",
-          "x": -1910.0,
-          "y": 1595.0,
+          "x": -1685.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-043",
           "text": "Crash web authentication app with low packet volume",
           "type": "istar.Task",
-          "x": -1745.0,
-          "y": 1595.0,
+          "x": -1533.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-045",
           "text": "Violation of Availability [Certificate]",
           "type": "istar.Goal",
-          "x": -1360.0,
+          "x": -1184.0,
           "y": 1355.0,
           "customProperties": {}
         },
@@ -598,39 +598,39 @@
           "id": "el-at-ext-046",
           "text": "DDoS on public endpoints (CAPEC-125, CAPEC-469, T1498, T1499.002)",
           "type": "istar.Task",
-          "x": -1360.0,
-          "y": 1475.0,
+          "x": -1184.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-048",
           "text": "Probe endpoint capacity with low traffic",
           "type": "istar.Task",
-          "x": -1525.0,
-          "y": 1595.0,
+          "x": -1336.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-050",
           "text": "Launch botnet flood against login & request APIs",
           "type": "istar.Task",
-          "x": -1360.0,
-          "y": 1595.0,
+          "x": -1184.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-052",
           "text": "Render service unreachable for Developer & Requester",
           "type": "istar.Task",
-          "x": -1195.0,
-          "y": 1595.0,
+          "x": -1032.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-054",
           "text": "Violation of Integrity & Authenticity [Certificate]",
           "type": "istar.Goal",
-          "x": -603.75,
+          "x": -493.0,
           "y": 1355.0,
           "customProperties": {}
         },
@@ -638,63 +638,63 @@
           "id": "el-at-ext-055",
           "text": "Register forged certificate on-chain (CAPEC-1)",
           "type": "istar.Task",
-          "x": -810.0,
-          "y": 1475.0,
+          "x": -683.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-057",
           "text": "Read smart contract ABI and source code",
           "type": "istar.Task",
-          "x": -975.0,
-          "y": 1595.0,
+          "x": -835.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-059",
           "text": "Identify unprotected write function",
           "type": "istar.Task",
-          "x": -810.0,
-          "y": 1595.0,
+          "x": -683.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-061",
           "text": "Send transaction to register forged certificate",
           "type": "istar.Task",
-          "x": -645.0,
-          "y": 1595.0,
+          "x": -531.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-063",
           "text": "Impersonate security analyzer (CAPEC-151, CAPEC-194, T1565.002)",
           "type": "istar.Task",
-          "x": -397.5,
-          "y": 1475.0,
+          "x": -303.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-065",
           "text": "Spoof analyzer identity or intercept channel",
           "type": "istar.Task",
-          "x": -480.0,
-          "y": 1595.0,
+          "x": -379.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-067",
           "text": "Submit forged PASS report to Off-Chain Oracle",
           "type": "istar.Task",
-          "x": -315.0,
-          "y": 1595.0,
+          "x": -227.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-069",
           "text": "Violation of Integrity & Non-Repudiation [SBOM]",
           "type": "istar.Goal",
-          "x": 235.0,
+          "x": 274.0,
           "y": 1355.0,
           "customProperties": {}
         },
@@ -702,56 +702,56 @@
           "id": "el-at-ext-070",
           "text": "Tamper off-chain SBOM in Certificate DB (CAPEC-165, T1565.001)",
           "type": "istar.Task",
-          "x": 235.0,
-          "y": 1475.0,
+          "x": 274.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-072",
           "text": "Explore: locate SBOM/bundle storage URI and write access",
           "type": "istar.Task",
-          "x": -95.0,
-          "y": 1595.0,
+          "x": -30.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-074",
           "text": "Experiment: gain write access & verify missing hash check",
           "type": "istar.Task",
-          "x": 235.0,
-          "y": 1595.0,
+          "x": 274.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-076",
           "text": "Use stolen credentials",
           "type": "istar.Task",
-          "x": 70.0,
-          "y": 1715.0,
+          "x": 122.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-078",
           "text": "Exploit misconfigured gateway",
           "type": "istar.Task",
-          "x": 235.0,
-          "y": 1715.0,
+          "x": 274.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-080",
           "text": "Call unauthenticated write API",
           "type": "istar.Task",
-          "x": 400.0,
-          "y": 1715.0,
+          "x": 426.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-ext-082",
           "text": "Exploit: replace stored SBOM/report with modified version",
           "type": "istar.Task",
-          "x": 565.0,
-          "y": 1595.0,
+          "x": 578.0,
+          "y": 1591.0,
           "customProperties": {}
         }
       ]
@@ -760,7 +760,7 @@
       "id": "actor-at-int",
       "text": "Internal Attacker",
       "type": "istar.Actor",
-      "x": 950.0,
+      "x": 920.0,
       "y": 1280.0,
       "customProperties": {},
       "nodes": [
@@ -768,7 +768,7 @@
           "id": "el-at-int-084",
           "text": "Violation of Authenticity & Accountability [Manage Users Authentication]",
           "type": "istar.Goal",
-          "x": 1165.0,
+          "x": 1112.0,
           "y": 1355.0,
           "customProperties": {}
         },
@@ -776,39 +776,39 @@
           "id": "el-at-int-085",
           "text": "Session hijacking or token forgery (CAPEC-593, T1185)",
           "type": "istar.Task",
-          "x": 1165.0,
-          "y": 1475.0,
+          "x": 1112.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-087",
           "text": "Identify active authenticated session token",
           "type": "istar.Task",
-          "x": 1000.0,
-          "y": 1595.0,
+          "x": 960.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-089",
           "text": "Test injecting session token to verify exploitability",
           "type": "istar.Task",
-          "x": 1165.0,
-          "y": 1595.0,
+          "x": 1112.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-091",
           "text": "Exploit session token to impersonate victim",
           "type": "istar.Task",
-          "x": 1330.0,
-          "y": 1595.0,
+          "x": 1264.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-093",
           "text": "Violation of Integrity & Non-Repudiation [Certificate]",
           "type": "istar.Goal",
-          "x": 2230.62,
+          "x": 2088.0,
           "y": 1355.0,
           "customProperties": {}
         },
@@ -816,103 +816,103 @@
           "id": "el-at-int-094",
           "text": "Report PASS without real analysis (CAPEC-554, T1565)",
           "type": "istar.Task",
-          "x": 1921.25,
-          "y": 1475.0,
+          "x": 1803.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-096",
           "text": "Compromise analyzer tool",
           "type": "istar.Task",
-          "x": 1632.5,
-          "y": 1595.0,
+          "x": 1537.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-098",
           "text": "Modify container image",
           "type": "istar.Task",
-          "x": 1550.0,
-          "y": 1715.0,
+          "x": 1461.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-100",
           "text": "Modify tool dependency",
           "type": "istar.Task",
-          "x": 1715.0,
-          "y": 1715.0,
+          "x": 1613.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-102",
           "text": "Bypass or alter analysis output",
           "type": "istar.Task",
-          "x": 1962.5,
-          "y": 1595.0,
+          "x": 1841.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-104",
           "text": "Skip real security scan",
           "type": "istar.Task",
-          "x": 1880.0,
-          "y": 1715.0,
+          "x": 1765.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-106",
           "text": "Strip critical vulnerabilities from report",
           "type": "istar.Task",
-          "x": 2045.0,
-          "y": 1715.0,
+          "x": 1917.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-108",
           "text": "Sign & return PASS report to issue certificate",
           "type": "istar.Task",
-          "x": 2210.0,
-          "y": 1595.0,
+          "x": 2069.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-110",
           "text": "Suppress SAST findings with nosec/nosem (CAPEC-554)",
           "type": "istar.Task",
-          "x": 2540.0,
-          "y": 1475.0,
+          "x": 2373.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-112",
           "text": "Read SAST tool docs (Bandit / Semgrep)",
           "type": "istar.Task",
-          "x": 2375.0,
-          "y": 1595.0,
+          "x": 2221.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-114",
           "text": "Add # nosec / nosem comments on vulnerable lines",
           "type": "istar.Task",
-          "x": 2540.0,
-          "y": 1595.0,
+          "x": 2373.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-116",
           "text": "Obtain clean SAST report on vulnerable code",
           "type": "istar.Task",
-          "x": 2705.0,
-          "y": 1595.0,
+          "x": 2525.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-118",
           "text": "Violation of Integrity [SBOM]",
           "type": "istar.Goal",
-          "x": 3255.0,
+          "x": 3026.0,
           "y": 1355.0,
           "customProperties": {}
         },
@@ -920,128 +920,152 @@
           "id": "el-at-int-119",
           "text": "Hide dependencies in SBOM (CAPEC-443, T1195.001)",
           "type": "istar.Task",
-          "x": 3255.0,
-          "y": 1475.0,
+          "x": 3026.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-121",
           "text": "Explore: choose dependency & inspect SBOM generator logic",
           "type": "istar.Task",
-          "x": 2925.0,
-          "y": 1595.0,
+          "x": 2722.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-123",
           "text": "Experiment: test hiding techniques on trial request",
           "type": "istar.Task",
-          "x": 3255.0,
-          "y": 1595.0,
+          "x": 3026.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-125",
           "text": "Vendor code under another name",
           "type": "istar.Task",
-          "x": 3090.0,
-          "y": 1715.0,
+          "x": 2874.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-127",
           "text": "Dynamic import from runtime string",
           "type": "istar.Task",
-          "x": 3255.0,
-          "y": 1715.0,
+          "x": 3026.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-129",
           "text": "Runtime download of dependency",
           "type": "istar.Task",
-          "x": 3420.0,
-          "y": 1715.0,
+          "x": 3178.0,
+          "y": 1709.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-131",
           "text": "Exploit: submit final commit for incomplete on-chain SBOM",
           "type": "istar.Task",
-          "x": 3585.0,
-          "y": 1595.0,
+          "x": 3330.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-133",
           "text": "Violation of Assurance [Code]",
           "type": "istar.Goal",
-          "x": 3887.5,
+          "x": 3755.0,
           "y": 1355.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-134",
-          "text": "Indirect Prompt Injection in source code (ATLAS AML.T0051.001)",
+          "text": "Indirect Prompt Injection in source code (ATLAS AML.T0051.001, OWASP LLM01)",
           "type": "istar.Task",
-          "x": 3887.5,
-          "y": 1475.0,
+          "x": 3755.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-136",
-          "text": "Embed adversarial instructions in comments or strings",
+          "text": "Study system prompt & slice extraction around sink",
           "type": "istar.Task",
-          "x": 3805.0,
-          "y": 1595.0,
+          "x": 3527.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-138",
-          "text": "Manipulate LLM analyzer verdict on pinned snapshot",
+          "text": "Inject manipulative instructions near vulnerable sink",
           "type": "istar.Task",
-          "x": 3970.0,
-          "y": 1595.0,
+          "x": 3755.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
           "id": "el-at-int-140",
+          "text": "Embed payload in source comments",
+          "type": "istar.Task",
+          "x": 3679.0,
+          "y": 1709.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-142",
+          "text": "Embed payload in string literals",
+          "type": "istar.Task",
+          "x": 3831.0,
+          "y": 1709.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-144",
+          "text": "Submit final commit to force LLM not_affected verdict",
+          "type": "istar.Task",
+          "x": 3983.0,
+          "y": 1591.0,
+          "customProperties": {}
+        },
+        {
+          "id": "el-at-int-146",
           "text": "Violation of Availability [Certificate]",
           "type": "istar.Goal",
-          "x": 4355.0,
+          "x": 4332.0,
           "y": 1355.0,
           "customProperties": {}
         },
         {
-          "id": "el-at-int-141",
+          "id": "el-at-int-147",
           "text": "Flood pipeline with oversized repos (CAPEC-125, CAPEC-130, T1499.003)",
           "type": "istar.Task",
-          "x": 4355.0,
-          "y": 1475.0,
+          "x": 4332.0,
+          "y": 1473.0,
           "customProperties": {}
         },
         {
-          "id": "el-at-int-143",
+          "id": "el-at-int-149",
           "text": "Observe queue wait times and service limits",
           "type": "istar.Task",
-          "x": 4190.0,
-          "y": 1595.0,
+          "x": 4180.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
-          "id": "el-at-int-145",
+          "id": "el-at-int-151",
           "text": "Script continuous requests with oversized repos",
           "type": "istar.Task",
-          "x": 4355.0,
-          "y": 1595.0,
+          "x": 4332.0,
+          "y": 1591.0,
           "customProperties": {}
         },
         {
-          "id": "el-at-int-147",
+          "id": "el-at-int-153",
           "text": "Block other users' analyses and halt certification",
           "type": "istar.Task",
-          "x": 4520.0,
-          "y": 1595.0,
+          "x": 4484.0,
+          "y": 1591.0,
           "customProperties": {}
         }
       ]
@@ -1250,153 +1274,153 @@
       "customProperties": {}
     },
     {
-      "id": "dep-at-149",
+      "id": "dep-at-155",
       "text": "Violation of Confidentiality [Manage Users Authentication]",
       "type": "istar.Goal",
-      "x": -1844.28,
-      "y": 1020.0,
+      "x": -2152.2,
+      "y": 985.0,
       "source": "el-mx97ljnp-glcar",
       "target": "el-at-ext-001",
       "customProperties": {}
     },
     {
-      "id": "dep-at-150",
+      "id": "dep-at-156",
       "text": "Violation of Confidentiality [Manage Users Authentication]",
       "type": "istar.Goal",
-      "x": -1636.85,
-      "y": 1150.0,
+      "x": -2314.52,
+      "y": 1085.0,
       "source": "el-mx97glzs-y4nmr",
       "target": "el-at-ext-001",
       "customProperties": {}
     },
     {
-      "id": "dep-at-151",
+      "id": "dep-at-157",
       "text": "Violation of Availability [Manage Users Authentication]",
       "type": "istar.Goal",
-      "x": -1198.03,
-      "y": 1020.0,
-      "source": "el-mx97ljnp-glcar",
-      "target": "el-at-ext-026",
-      "customProperties": {}
-    },
-    {
-      "id": "dep-at-152",
-      "text": "Violation of Availability [Manage Users Authentication]",
-      "type": "istar.Goal",
-      "x": -990.6,
-      "y": 1150.0,
+      "x": -1511.78,
+      "y": 1185.0,
       "source": "el-mx97glzs-y4nmr",
       "target": "el-at-ext-026",
       "customProperties": {}
     },
     {
-      "id": "dep-at-153",
+      "id": "dep-at-158",
+      "text": "Violation of Availability [Manage Users Authentication]",
+      "type": "istar.Goal",
+      "x": -1322.49,
+      "y": 985.0,
+      "source": "el-mx97ljnp-glcar",
+      "target": "el-at-ext-026",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-159",
       "text": "Violation of Availability [Certificate]",
       "type": "istar.Goal",
-      "x": -637.65,
-      "y": 1020.0,
+      "x": -727.29,
+      "y": 1085.0,
       "source": "el-mx97nuy3-ys7nm",
       "target": "el-at-ext-045",
       "customProperties": {}
     },
     {
-      "id": "dep-at-154",
+      "id": "dep-at-160",
       "text": "Violation of Integrity & Authenticity [Certificate]",
       "type": "istar.Goal",
-      "x": -125.67,
-      "y": 1150.0,
+      "x": -201.23,
+      "y": 1185.0,
       "source": "el-mx8vyhuo-2sikw",
       "target": "el-at-ext-054",
       "customProperties": {}
     },
     {
-      "id": "dep-at-155",
+      "id": "dep-at-161",
       "text": "Violation of Integrity & Authenticity [Certificate]",
       "type": "istar.Goal",
-      "x": 32.82,
-      "y": 1020.0,
+      "x": -65.02,
+      "y": 985.0,
       "source": "el-mxdh8k0l-nqt3y",
       "target": "el-at-ext-054",
       "customProperties": {}
     },
     {
-      "id": "dep-at-156",
+      "id": "dep-at-162",
       "text": "Violation of Integrity & Authenticity [Certificate]",
       "type": "istar.Goal",
-      "x": 187.82,
-      "y": 1150.0,
+      "x": -345.45,
+      "y": 1085.0,
       "source": "el-mx987n5s-brs04",
       "target": "el-at-ext-054",
       "customProperties": {}
     },
     {
-      "id": "dep-at-157",
-      "text": "Violation of Authenticity & Accountability [Manage Users Authentication]",
-      "type": "istar.Goal",
-      "x": 629.4,
-      "y": 1020.0,
-      "source": "el-mx97glzs-y4nmr",
-      "target": "el-at-int-084",
-      "customProperties": {}
-    },
-    {
-      "id": "dep-at-158",
+      "id": "dep-at-163",
       "text": "Violation of Integrity & Non-Repudiation [SBOM]",
       "type": "istar.Goal",
-      "x": 784.4,
-      "y": 1150.0,
+      "x": 507.58,
+      "y": 1185.0,
       "source": "el-mx8wurml-rrnfp",
       "target": "el-at-ext-069",
       "customProperties": {}
     },
     {
-      "id": "dep-at-159",
+      "id": "dep-at-164",
+      "text": "Violation of Authenticity & Accountability [Manage Users Authentication]",
+      "type": "istar.Goal",
+      "x": 888.69,
+      "y": 985.0,
+      "source": "el-mx97glzs-y4nmr",
+      "target": "el-at-int-084",
+      "customProperties": {}
+    },
+    {
+      "id": "dep-at-165",
       "text": "Violation of Integrity & Non-Repudiation [Certificate]",
       "type": "istar.Goal",
-      "x": 1505.7,
-      "y": 1020.0,
+      "x": 1935.01,
+      "y": 1085.0,
       "source": "el-mx987n5s-brs04",
       "target": "el-at-int-093",
       "customProperties": {}
     },
     {
-      "id": "dep-at-160",
+      "id": "dep-at-166",
       "text": "Violation of Integrity & Non-Repudiation [Certificate]",
       "type": "istar.Goal",
-      "x": 1746.6,
-      "y": 1150.0,
+      "x": 2088.73,
+      "y": 1185.0,
       "source": "el-mx8x242p-jm3ow",
       "target": "el-at-int-093",
       "customProperties": {}
     },
     {
-      "id": "dep-at-161",
+      "id": "dep-at-167",
       "text": "Violation of Integrity [SBOM]",
       "type": "istar.Goal",
-      "x": 2196.8,
-      "y": 1020.0,
+      "x": 2433.17,
+      "y": 985.0,
       "source": "el-mx8wr5qp-a3hx3",
       "target": "el-at-int-118",
       "customProperties": {}
     },
     {
-      "id": "dep-at-162",
+      "id": "dep-at-168",
       "text": "Violation of Assurance [Code]",
       "type": "istar.Goal",
-      "x": 2634.31,
-      "y": 1150.0,
+      "x": 3407.91,
+      "y": 1085.0,
       "source": "el-mx8x0egq-lb6ny",
       "target": "el-at-int-133",
       "customProperties": {}
     },
     {
-      "id": "dep-at-163",
+      "id": "dep-at-169",
       "text": "Violation of Availability [Certificate]",
       "type": "istar.Goal",
-      "x": 2938.67,
-      "y": 1020.0,
+      "x": 4089.14,
+      "y": 1185.0,
       "source": "el-mx8x31py-d9jli",
-      "target": "el-at-int-140",
+      "target": "el-at-int-146",
       "customProperties": {}
     }
   ],
@@ -1948,28 +1972,46 @@
       "target": "el-at-int-134"
     },
     {
-      "id": "link-at-142",
+      "id": "link-at-141",
       "type": "istar.OrRefinementLink",
-      "source": "el-at-int-141",
-      "target": "el-at-int-140"
+      "source": "el-at-int-140",
+      "target": "el-at-int-138"
     },
     {
-      "id": "link-at-144",
-      "type": "istar.AndRefinementLink",
-      "source": "el-at-int-143",
-      "target": "el-at-int-141"
+      "id": "link-at-143",
+      "type": "istar.OrRefinementLink",
+      "source": "el-at-int-142",
+      "target": "el-at-int-138"
     },
     {
-      "id": "link-at-146",
+      "id": "link-at-145",
       "type": "istar.AndRefinementLink",
-      "source": "el-at-int-145",
-      "target": "el-at-int-141"
+      "source": "el-at-int-144",
+      "target": "el-at-int-134"
     },
     {
       "id": "link-at-148",
-      "type": "istar.AndRefinementLink",
+      "type": "istar.OrRefinementLink",
       "source": "el-at-int-147",
-      "target": "el-at-int-141"
+      "target": "el-at-int-146"
+    },
+    {
+      "id": "link-at-150",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-149",
+      "target": "el-at-int-147"
+    },
+    {
+      "id": "link-at-152",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-151",
+      "target": "el-at-int-147"
+    },
+    {
+      "id": "link-at-154",
+      "type": "istar.AndRefinementLink",
+      "source": "el-at-int-153",
+      "target": "el-at-int-147"
     }
   ],
   "display": {
@@ -2068,43 +2110,25 @@
     },
     "actor-at-ext": {
       "collapsed": false,
-      "width": 4910,
-      "height": 535
+      "width": 4496,
+      "height": 523
     },
     "actor-at-int": {
       "collapsed": false,
-      "width": 3755,
-      "height": 535
-    },
-    "dep-at-149": {
-      "color": "#7e49b8"
-    },
-    "dep-at-150": {
-      "color": "#7e49b8"
-    },
-    "dep-at-151": {
-      "color": "#7e49b8"
-    },
-    "dep-at-152": {
-      "color": "#7e49b8"
-    },
-    "dep-at-153": {
-      "color": "#c93b2b"
-    },
-    "dep-at-154": {
-      "color": "#c93b2b"
+      "width": 3736,
+      "height": 523
     },
     "dep-at-155": {
-      "color": "#c93b2b"
+      "color": "#7e49b8"
     },
     "dep-at-156": {
-      "color": "#c93b2b"
+      "color": "#7e49b8"
     },
     "dep-at-157": {
       "color": "#7e49b8"
     },
     "dep-at-158": {
-      "color": "#2d8649"
+      "color": "#7e49b8"
     },
     "dep-at-159": {
       "color": "#c93b2b"
@@ -2113,12 +2137,30 @@
       "color": "#c93b2b"
     },
     "dep-at-161": {
-      "color": "#2d8649"
+      "color": "#c93b2b"
     },
     "dep-at-162": {
-      "color": "#2b6cb0"
+      "color": "#c93b2b"
     },
     "dep-at-163": {
+      "color": "#2d8649"
+    },
+    "dep-at-164": {
+      "color": "#7e49b8"
+    },
+    "dep-at-165": {
+      "color": "#c93b2b"
+    },
+    "dep-at-166": {
+      "color": "#c93b2b"
+    },
+    "dep-at-167": {
+      "color": "#2d8649"
+    },
+    "dep-at-168": {
+      "color": "#2b6cb0"
+    },
+    "dep-at-169": {
       "color": "#c93b2b"
     }
   },
