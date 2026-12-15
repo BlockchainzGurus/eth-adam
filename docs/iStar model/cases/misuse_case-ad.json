@@ -119,7 +119,7 @@
       "kind": "role",
       "x": 934.8011363636363,
       "y": 816.2357954545456,
-      "width": 560,
+      "width": 740,
       "height": 260,
       "collapsed": false,
       "customProperties": {}
@@ -675,6 +675,28 @@
       "width": 130,
       "height": 52,
       "customProperties": {}
+    },
+    {
+      "id": "el-misuse-creq-goal-code",
+      "name": "Wrong repository or commit is analyzed",
+      "kind": "goal",
+      "actorId": "actor-misuse-creq",
+      "x": 1504.8011363636354,
+      "y": 881.2357954545456,
+      "width": 124,
+      "height": 50,
+      "customProperties": {}
+    },
+    {
+      "id": "el-misuse-creq-task-wrong-url",
+      "name": "Submit wrong repository URL",
+      "kind": "task",
+      "actorId": "actor-misuse-creq",
+      "x": 1504.8011363636354,
+      "y": 991.2357954545469,
+      "width": 130,
+      "height": 52,
+      "customProperties": {}
     }
   ],
   "links": [
@@ -886,6 +908,12 @@
       "id": "link-misuse-cdev-vendor",
       "sourceId": "el-misuse-cdev-task-vendor",
       "targetId": "el-misuse-cdev-goal-sbom",
+      "kind": "orRefinement"
+    },
+    {
+      "id": "link-misuse-creq-wrong-url",
+      "sourceId": "el-misuse-creq-task-wrong-url",
+      "targetId": "el-misuse-creq-goal-code",
       "kind": "orRefinement"
     }
   ],
@@ -1192,6 +1220,19 @@
       "dependumKind": "goal",
       "x": 906.1356534090914,
       "y": 576.9957386363636,
+      "customProperties": {},
+      "color": "#c26d1f"
+    },
+    {
+      "id": "dep-misuse-code-submit",
+      "dependerActorId": "actor-mx8z0s2f-o7bw8",
+      "dependerElementId": "el-mx97nuy3-ys7nm",
+      "dependeeActorId": "actor-misuse-creq",
+      "dependeeElementId": "el-misuse-creq-goal-code",
+      "dependumName": "Wrong repository or commit is analyzed",
+      "dependumKind": "goal",
+      "x": 620,
+      "y": 510,
       "customProperties": {},
       "color": "#c26d1f"
     }

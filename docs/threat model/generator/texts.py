@@ -130,6 +130,14 @@ MISUSE = {
     flow=["l'utente sceglie una password semplice o riusata",
           "la password compare in un dump pubblico o viene indovinata",
           "un terzo accede all'account con credenziali valide"]),
+"MC-CLU-CODE-01": dict(actor=["CREQ"], goal="Wrong repository or commit is analyzed", targets=["submit"],
+    title="Submit wrong repository URL", an="A, D",
+    it_title="Invio dell'URL di un repository o commit errato",
+    desc="Il Requester, per errore di digitazione, copia-incolla o confusione tra fork e repository omonimi, inserisce nell'URL form l'indirizzo di un repository o commit sbagliato. Il sistema analizza il target indicato e il Requester si fida dell'esito per un software diverso da quello che intende adottare.",
+    pre="L'URL viene inserito manualmente senza una schermata di riepilogo e conferma che mostri proprietario, nome canonico del repository, commit SHA e metadati prima dell'avvio dell'analisi.",
+    flow=["il Requester inserisce nell'URL form un URL errato (typo, fork non ufficiale o repository diverso)",
+          "la Verifier Interface clona e fa analizzare il repository o commit sbagliato",
+          "il Requester legge l'esito positivo e adotta un software che non è stato realmente verificato"]),
 "MC-CLU-SBOM-01": dict(actor=["CDEV"], goal="SBOM is incomplete or inaccurate", targets=["gensbom"],
     title="Commit manifest without lockfile", or_leaves=["Commit manifest without lockfile", "Declare unpinned version ranges", "Vendor third-party code without declaring it"],
     an="A, D", it_title="SBOM incompleto per manifest senza lockfile",
@@ -165,7 +173,7 @@ MISUSE = {
 }
 MISUSE_DIAGRAM_ONLY = {
 "MC-CLU-CODE-01": dict(actor=["CDEV"], goal="Analysis target is not pinned", targets=["submit"], title="Submit a mutable branch instead of a commit SHA"),
-"MC-CLU-CODE-02": dict(actor=["CREQ"], goal="Wrong repository or commit is analyzed", targets=["submit"], title="Submit wrong repository URL"),
+# Ex MC-CLU-CODE-02 ("Submit wrong repository URL") promosso in MISUSE come MC-CLU-CODE-01
 "MC-CLU-CODE-03": dict(actor=["CDEV"], goal="Vulnerability report is ignored or misread", targets=["provide"], title="Ignore or misread vulnerability report"),
 }
 

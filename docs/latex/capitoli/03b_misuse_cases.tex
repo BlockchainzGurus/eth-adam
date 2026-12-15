@@ -16,6 +16,7 @@ I \emph{misuse case} descrivono i danni causati senza intenzione da un \emph{ute
     \textbf{ID} & \textbf{Asset} & \textbf{Rischio} & \textbf{Priorità} & \textbf{Controllo scelto (R.o.C.\ min)}\\
     \midrule
     MC-CLU-LOGIN-01 & Manage Users Authentication & 2--9 & Medium & \emph{rischio tollerato}\\
+    MC-CLU-CODE-01 & Code & 2,5--8,1 & High & Pre-analysis confirmation showing canonical repository URL, owner, commit SHA and metadata before triggering analysis (1,43)\\
     MC-CLU-SBOM-01 & SBOM & 1--4,8 & Medium & \emph{rischio tollerato}\\
     MC-CLU-SBOM-02 & SBOM & 1--4,8 & Medium & \emph{rischio tollerato}\\
     MC-CLU-CERT-01 & Certificate & 4--10,8 & High & Mandatory automatic on-chain hash verification workflow in UI rejecting unverified files (2,25)\\
@@ -42,6 +43,28 @@ Albero (misuse) & Reuse weak credentials\\
 Riferimenti & \emph{da completare}\\
 Rischio inerente & probabilità 0,2--0,6, impatto 10--15, rischio 2--9 (priorità Medium, strategia Mitigate)\\
 Controlli & C1: Strong password policy, breached-password screening at signup and mandatory MFA (fattibilità High, costo 0,3--0,6, rischio residuo 0,5--1,5, R.o.C.\ -0,17--27,33) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Asset Code}
+
+\subsubsection*{\codice{MC-CLU-CODE-01} --- Invio dell'URL di un repository o commit errato}
+\label{misuse:MC-CLU-CODE-01}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Utente maldestro: Clumsy Requester\\
+Bersaglio (AD) & URL form: Submit commit\\
+Minaccia & Repudiation, Unreliability su \emph{Code} (\emph{Wrong repository or commit is analyzed})\\
+Analisi & ambiguità, debolezze\\
+Descrizione & Il Requester, per errore di digitazione, copia-incolla o confusione tra fork e repository omonimi, inserisce nell'URL form l'indirizzo di un repository o commit sbagliato. Il sistema analizza il target indicato e il Requester si fida dell'esito per un software diverso da quello che intende adottare.\\
+Precondizioni & L'URL viene inserito manualmente senza una schermata di riepilogo e conferma che mostri proprietario, nome canonico del repository, commit SHA e metadati prima dell'avvio dell'analisi.\\
+Flow (CAPEC) & \emph{Explore:} il Requester inserisce nell'URL form un URL errato (typo, fork non ufficiale o repository diverso); \emph{Experiment:} la Verifier Interface clona e fa analizzare il repository o commit sbagliato; \emph{Exploit:} il Requester legge l'esito positivo e adotta un software che non è stato realmente verificato.\\
+Albero (misuse) & Submit wrong repository URL\\
+Riferimenti & CWE-345, CWE-20\\
+Rischio inerente & probabilità 0,5--0,9, impatto 5--9, rischio 2,5--8,1 (priorità High, strategia Mitigate)\\
+Controlli & C1: Pre-analysis confirmation showing canonical repository URL, owner, commit SHA and metadata before triggering analysis (fattibilità High, costo 0,3--0,7, rischio residuo 0,2--0,8, R.o.C.\ 1,43--25,33) $\Rightarrow$ \textbf{scelto}\\
 \bottomrule
 \end{tabularx}
 \end{center}
