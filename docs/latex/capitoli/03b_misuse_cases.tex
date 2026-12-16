@@ -1,5 +1,7 @@
-%  GENERATO da docs/threat model/generator/ 
-%  i numeri vengono da DUAl-STRIDE_version2.xlsx, i testi da texts.py
+% ===================================================================
+%  GENERATO da docs/threat model/generator/ - non modificare a mano:
+%  i numeri vengono da DUAl-STRIDE_version3.xlsx, i testi da texts.py
+% ===================================================================
 
 \section{Misuse case}
 \label{sec:misuse-case}
@@ -34,7 +36,7 @@ I \emph{misuse case} descrivono i danni causati senza intenzione da un \emph{ute
 \toprule
 Attore & Utente maldestro: Clumsy Developer e Utente maldestro: Clumsy Requester\\
 Bersaglio (AD) & Autentication Service: Autenticate Developer and Requester\\
-Minaccia & Spoofing, Information disclosure, Elevation of privilege, Unreliability su \emph{Manage Users Authentication} (\emph{Authentication is weakened})\\
+Minaccia & Spoofing, Information disclosure, Elevation of privilege su \emph{Manage Users Authentication} (\emph{Authentication is weakened})\\
 Analisi & resistenza\\
 Descrizione & Developer o Requester usano una password debole o la stessa già usata su altri servizi violati. Chi la conosce entra nell'account e agisce a suo nome, senza bisogno di attaccare il sistema.\\
 Precondizioni & Nessun controllo sulla robustezza della password né sulle liste di password trapelate.\\
@@ -56,7 +58,7 @@ Controlli & C1: Strong password policy, breached-password screening at signup an
 \toprule
 Attore & Utente maldestro: Clumsy Requester\\
 Bersaglio (AD) & URL form: Submit commit\\
-Minaccia & Repudiation, Unreliability su \emph{Code} (\emph{Wrong repository or commit is analyzed})\\
+Minaccia & Repudiation, Information disclosure su \emph{Code} (\emph{Wrong repository or commit is analyzed})\\
 Analisi & ambiguità, debolezze\\
 Descrizione & Il Requester, per errore di digitazione, copia-incolla o confusione tra fork e repository omonimi, inserisce nell'URL form l'indirizzo di un repository o commit sbagliato. Il sistema analizza il target indicato e il Requester si fida dell'esito per un software diverso da quello che intende adottare.\\
 Precondizioni & L'URL viene inserito manualmente senza una schermata di riepilogo e conferma che mostri proprietario, nome canonico del repository, commit SHA e metadati prima dell'avvio dell'analisi.\\

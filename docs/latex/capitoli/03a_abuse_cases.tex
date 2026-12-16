@@ -1,5 +1,7 @@
-%  GENERATO da docs/threat model/generator/
-%  i numeri vengono da DUAl-STRIDE_version2.xlsx, i testi da texts.py
+% ===================================================================
+%  GENERATO da docs/threat model/generator/ - non modificare a mano:
+%  i numeri vengono da DUAl-STRIDE_version3.xlsx, i testi da texts.py
+% ===================================================================
 
 \section{Abuse case}
 \label{sec:abuse-case}
@@ -25,9 +27,10 @@ Questa sezione documenta la \emph{decomposizione del rischio} per le minacce int
     AC-EXT-LOGIN-03 & Manage Users Authentication & 2--9 & Medium & \emph{rischio tollerato}\\
      &  & 0,5--4,5 & Low & \emph{rischio tollerato}\\
     AC-INT-CODE-01 & Code & 5--12,6 & High & Strip comments/strings and pass code slice strictly as untrusted data (7,3)\\
+    AC-INT-CODE-02 & Code & 2,4--8 & High & Analysis bound to an immutable commit SHA (no branch refs) + canonical sourceDigest recomputed by Off-Chain Oracle and anchored on-chain; Requester verifies the digest of the downloaded code (2,17)\\
     AC-EXT-SBOM-01 & SBOM & 1,6--6,6 & Medium & Client-side hash verification against on-chain SBOM \& Attestions  (1,12)\\
     AC-INT-SBOM-01 & SBOM & 3,5--9,9 & High & Hash-based vendored-code detection during SBOM generation (1,62)\\
-    AC-EXT-CERT-01 & Certificate & 0,6--4,8 & Low & \emph{rischio tollerato}\\
+    AC-EXT-CERT-01 & Certificate & 6--14,4 & High & (SMART CONTRACT) onlyAttestor role enforcement via OpenZeppelin AccessControl (13,2)\\
     AC-EXT-CERT-02 & Certificate & 5,5--13,5 & High & Mutual TLS + cryptographic analyzer signatures verified by Off-Chain Oracle and onlyOracle check (9,1)\\
     AC-EXT-CERT-04 & Certificate & 1,8--6 & High & Managed anti-DDoS / CDN service (risk transfer) (0,4)\\
     AC-INT-CERT-01 & Certificate & 2,4--9,6 & Medium & Multi-analyzer diversity policy requiring SAST+DAST+LLM signed attestations (2,2)\\
@@ -66,7 +69,7 @@ Controlli & C1: Mandatory MFA, Per-account rate limiting and lockout (fattibilit
 \toprule
 Attore & Attaccante esterno (External Attacker)\\
 Bersaglio (AD) & Autentication Service: Autenticate Developer and Requester, Identity DB: Storing user data\\
-Minaccia & Tampering, Information disclosure, Elevation of privilege, Unreliability su \emph{Manage Users Authentication} (\emph{Violation of Confidentiality [Manage Users Authentication]})\\
+Minaccia & Tampering, Information disclosure, Elevation of privilege su \emph{Manage Users Authentication} (\emph{Violation of Confidentiality [Manage Users Authentication]})\\
 Analisi & resistenza, debolezze\\
 Descrizione & I campi del form di login o le API che leggono i dati utente concatenano l'input in una query SQL. L'attaccante supera il login senza password oppure legge dall'Identity DB gli hash delle credenziali e i dati del proprietario (Owner data).\\
 Precondizioni & Query costruite concatenando l'input dell'utente; messaggi di errore del database visibili.\\
@@ -86,7 +89,7 @@ Controlli & C1: Use of parameterized queries or stored procedures, Strong input 
 \toprule
 Attore & Attaccante interno (Internal Attacker)\\
 Bersaglio (AD) & Autentication Service: Autenticate Developer and Requester\\
-Minaccia & Spoofing, Repudiation, Elevation of privilege, Danger su \emph{Manage Users Authentication} (\emph{Violation of Authenticity [Manage Users Authentication]})\\
+Minaccia & Spoofing, Repudiation, Elevation of privilege su \emph{Manage Users Authentication} (\emph{Violation of Authenticity [Manage Users Authentication]})\\
 Analisi & resistenza, ambiguità\\
 Descrizione & Un utente autenticato ruba il token di sessione di un altro (link condivisi, log, XSS) o ne falsifica uno se il token non è firmato. Agisce a nome della vittima: invia richieste, modifica i dati del proprietario e può negare di averlo fatto.\\
 Precondizioni & Token lunghi o non firmati, cookie senza HttpOnly/Secure, sessioni non legate al dispositivo.\\
@@ -106,7 +109,7 @@ Controlli & C1: Short-lived signed tokens (HttpOnly/Secure) and immutable auth a
 \toprule
 Attore & Attaccante esterno (External Attacker)\\
 Bersaglio (AD) & Autentication Service: Autenticate Developer and Requester, Identity DB: Storing user data\\
-Minaccia & Denial of service, Unreliability, Absence of resilience su \emph{Manage Users Authentication} (\emph{Violation of Availability [Manage Users Authentication]})\\
+Minaccia & Denial of service, Absence of resilience su \emph{Manage Users Authentication} (\emph{Violation of Availability [Manage Users Authentication]})\\
 Analisi & sopravvivenza\\
 Descrizione & L'attaccante rende il login indisponibile in due modi alternativi: inviando in continuazione tentativi di login, anche con nomi utente reali, così che i blocchi automatici chiudano fuori gli utenti legittimi (variante 1); oppure inviando da molte sorgenti richieste costose (hash della password, query) che esauriscono CPU e connessioni dell'Identity DB (variante 2).\\
 Precondizioni & Blocco degli account dopo N tentativi senza distinguere l'origine; nessun limite per IP. Nessun limite di connessioni verso il database; hash della password eseguito prima di ogni controllo di traffico.\\
@@ -143,6 +146,26 @@ Controlli & C1: Strip comments/strings and pass code slice strictly as untrusted
 \end{tabularx}
 \end{center}
 
+\subsubsection*{\codice{AC-INT-CODE-02} --- Scambio del commit dopo la certificazione (TOCTOU)}
+\label{abuse:AC-INT-CODE-02}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.2\linewidth} X@{}}
+\toprule
+Attore & Attaccante interno: Malicious Developer\\
+Bersaglio (AD) & Off-Chain Oracle: Comparing source digest\\
+Minaccia & Tampering, Repudiation su \emph{Code} (\emph{Violation of Integrity [Code]})\\
+Analisi & resistenza, debolezze\\
+Descrizione & Il Developer fa analizzare una revisione pulita del suo codice e ottiene il certificato. Poi distribuisce, con lo stesso nome e la stessa versione, una revisione diversa che contiene codice vulnerabile o malevolo (sposta un tag o un branch, ripubblica una release). Chi installa crede di usare il software certificato: l'attacco sfrutta l'intervallo tra il controllo (l'analisi) e l'uso (l'installazione).\\
+Precondizioni & Il Developer controlla il repository e può modificarlo dopo la richiesta. L'analisi è legata a un riferimento mobile (branch o tag) invece che a un commit immutabile, oppure il Requester non confronta il digest del codice installato con quello registrato on-chain.\\
+Flow (CAPEC) & \emph{Explore:} verifica del controllo sul repository e sul canale di distribuzione e di come il sistema identifica il codice da analizzare; \emph{Experiment:} su una richiesta di prova, analisi di un tag poi spostato su un altro commit per vedere se il certificato resta legato al nome invece che al contenuto; \emph{Exploit:} analisi della revisione pulita, emissione del certificato e distribuzione della revisione modificata con lo stesso nome.\\
+Attack tree & Get the clean revision analyzed and certified AND Distribute a modified revision under the same name\\
+Riferimenti & CAPEC-29; ATT\&CK T1195.002; CWE-367, CWE-494\\
+Rischio inerente & probabilità 0,4--0,8, impatto 6--10, rischio 2,4--8 (priorità High, strategia Mitigate)\\
+Controlli & C1: Analysis bound to an immutable commit SHA (no branch refs) + canonical sourceDigest recomputed by Off-Chain Oracle and anchored on-chain; Requester verifies the digest of the downloaded code (fattibilità High, costo 0,3--0,6, rischio residuo 0,12--0,5, R.o.C.\ 2,17--25,27) $\Rightarrow$ \textbf{scelto} \newline C2: Mandatory signed commits/tags (GPG/Sigstore) verified before analysis and at verification time (fattibilità Medium, costo 0,5--1, rischio residuo 0,6--2, R.o.C.\ -0,6--13,8)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
 \subsection{Asset SBOM}
 
 \subsubsection*{\codice{AC-EXT-SBOM-01} --- Manomissione dell'evidence bundle off-chain}
@@ -152,7 +175,7 @@ Controlli & C1: Strip comments/strings and pass code slice strictly as untrusted
 \toprule
 Attore & Attaccante esterno (External Attacker)\\
 Bersaglio (AD) & Certificate DB: Store SBOM\\
-Minaccia & Tampering, Repudiation su \emph{SBOM} (\emph{Violation of Integrity [SBOM]})\\
+Minaccia & Tampering, Repudiation, Danger su \emph{SBOM} (\emph{Violation of Integrity [SBOM]})\\
 Analisi & resistenza\\
 Descrizione & L'attaccante modifica SBOM o report nello storage off-chain, o fa servire un contenuto diverso da un gateway IPFS compromesso, per nascondere dipendenze vulnerabili.\\
 Precondizioni & Il client si fida del contenuto ricevuto senza confrontarlo con gli hash on-chain.\\
@@ -172,7 +195,7 @@ Controlli & C1: Client-side hash verification against on-chain SBOM \& Attestion
 \toprule
 Attore & Attaccante interno: Malicious Developer\\
 Bersaglio (AD) & SBOM Generator: Generate SBOM\\
-Minaccia & Tampering, Elevation of privilege su \emph{SBOM} (\emph{Violation of Reliability [SBOM]})\\
+Minaccia & Tampering, Elevation of privilege, Danger su \emph{SBOM} (\emph{Violation of Reliability [SBOM]})\\
 Analisi & resistenza\\
 Descrizione & Codice di terzi copiato e rinominato, import dinamici o installazioni a runtime: la libreria vulnerabile non compare nello SBOM.\\
 Precondizioni & SBOM generato solo dai manifest dichiarati.\\
@@ -194,15 +217,15 @@ Controlli & C1: Hash-based vendored-code detection during SBOM generation (fatti
 \toprule
 Attore & Attaccante esterno (External Attacker)\\
 Bersaglio (AD) & On-Chain Oracle: Save hashed certificate and SBOM\\
-Minaccia & Spoofing, Tampering, Elevation of privilege su \emph{Certificate} (\emph{Violation of Authenticity [Certificate]})\\
+Minaccia & Spoofing, Tampering, Elevation of privilege, Danger su \emph{Certificate} (\emph{Violation of Authenticity [Certificate]})\\
 Analisi & resistenza, debolezze\\
 Descrizione & Se la funzione di registrazione del certificato (o attest del vecchio AttestationRegistry, oggi chiamabile da chiunque) non è limitata all'Attestor, chiunque può registrare un certificato valido.\\
 Precondizioni & Funzione di registrazione senza controllo d'accesso.\\
 Flow (CAPEC) & \emph{Explore:} lettura dell'ABI e del codice verificato del contratto; \emph{Experiment:} individuazione di una funzione di scrittura non protetta; \emph{Exploit:} invio di una transazione che registra un certificato per codice mai analizzato.\\
 Attack tree & Find unprotected registration function AND Send forged registration transaction\\
 Riferimenti & CAPEC-1; CWE-284, CWE-862\\
-Rischio inerente & probabilità 0,05--0,3, impatto 12--16, rischio 0,6--4,8 (priorità Low, strategia Mitigate)\\
-Controlli & C1: (SMART CONTRACT) onlyAttestor role enforcement via OpenZeppelin AccessControl (fattibilità High, costo 0,2--0,4, rischio residuo 0,06--0,32, R.o.C.\ -0,3--22,7) \newline \emph{Nessun controllo con R.o.C.\ minimo positivo: rischio tollerato.}\\
+Rischio inerente & probabilità 0,5--0,9, impatto 12--16, rischio 6--14,4 (priorità High, strategia Mitigate)\\
+Controlli & C1: (SMART CONTRACT) onlyAttestor role enforcement via OpenZeppelin AccessControl (fattibilità High, costo 0,2--0,4, rischio residuo 0,06--0,32, R.o.C.\ 13,2--70,7) $\Rightarrow$ \textbf{scelto}\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -214,7 +237,7 @@ Controlli & C1: (SMART CONTRACT) onlyAttestor role enforcement via OpenZeppelin 
 \toprule
 Attore & Attaccante esterno (External Attacker)\\
 Bersaglio (AD) & Verifier Interface: Aggregate analysis reports, Off-Chain Oracle: Verify analizer signatures\\
-Minaccia & Spoofing, Tampering, Repudiation su \emph{Certificate} (\emph{Violation of Authenticity [Certificate]})\\
+Minaccia & Spoofing, Tampering, Repudiation, Danger su \emph{Certificate} (\emph{Violation of Authenticity [Certificate]})\\
 Analisi & resistenza, debolezze\\
 Descrizione & L'hash garantisce che un report non cambi dopo essere stato registrato, ma non dice chi l'ha prodotto. L'attaccante scrive un report PASS falso, ne calcola l'hash e lo invia all'orchestratore come se venisse da un Security Analyzer: l'hash corrisponde (è quello del report falso) e il certificato viene emesso per codice mai analizzato.\\
 Precondizioni & L'endpoint che riceve i risultati degli analizzatori non autentica il mittente; il contratto non verifica l'account che invia il certificato.\\
@@ -254,7 +277,7 @@ Controlli & C1: Per-IP rate limiting and request size limits at API gateway (fat
 \toprule
 Attore & Attaccante interno: Compromised Security Analyzer\\
 Bersaglio (AD) & Verifier Interface: Aggregate analysis reports\\
-Minaccia & Tampering, Repudiation, Elevation of privilege su \emph{Certificate} (\emph{Violation of Reliability [Certificate]})\\
+Minaccia & Tampering, Repudiation, Elevation of privilege, Danger su \emph{Certificate} (\emph{Violation of Reliability [Certificate]})\\
 Analisi & resistenza, sopravvivenza\\
 Descrizione & Un tool compromesso restituisce PASS senza aver analizzato davvero il codice, oppure elimina dal report le vulnerabilità critiche.\\
 Precondizioni & La policy accetta il verdetto di un solo analizzatore.\\
@@ -274,7 +297,7 @@ Controlli & C1: Multi-analyzer diversity policy requiring SAST+DAST+LLM signed a
 \toprule
 Attore & Attaccante interno: Malicious Developer\\
 Bersaglio (AD) & Verifier Interface: Dispatch pinned code to security analyzers\\
-Minaccia & Tampering, Elevation of privilege su \emph{Certificate} (\emph{Violation of Reliability [Certificate]})\\
+Minaccia & Tampering, Elevation of privilege, Danger su \emph{Certificate} (\emph{Violation of Reliability [Certificate]})\\
 Analisi & debolezze\\
 Descrizione & Bandit non riporta i problemi sulle righe marcate \# nosec e Semgrep, di default, non riporta i finding sulle righe con un commento nosem. L'attaccante marca così le righe vulnerabili.\\
 Precondizioni & Il profilo SAST lascia attive le soppressioni inline.\\
@@ -311,6 +334,5 @@ Controlli & C1: Per-account quotas and fair queuing (fattibilità High, costo 0,
 \begin{itemize}
   \item \codice{AC-EXT-LOGIN-03}, variante 1: priorità Medium, strategia in tabella Mitigate
   \item \codice{AC-EXT-LOGIN-03}, variante 2: priorità Low, strategia in tabella Mitigate
-  \item \codice{AC-EXT-CERT-01}: priorità Low, strategia in tabella Mitigate
   \item \codice{AC-INT-CERT-04}: priorità Medium, strategia in tabella Mitigate
 \end{itemize}
