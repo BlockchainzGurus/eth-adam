@@ -1,0 +1,484 @@
+services:
+  # ============================================================================
+  # Edge & Frontend (edge-net)
+  # ============================================================================
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+      - "${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+      - gateway
+      - besu-node-1
+    networks:
+      - edge-net
+      - chain-net
+
+  web:
+    build:
+      context: ../src/web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - PUBLIC_API_BASE=/api
+      - PUBLIC_BESU_RPC_URL=/rpc
+      - PUBLIC_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
+    networks:
+      - edge-net
+
+  gateway:
+    build:
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: gateway
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8080
+      - AUTH_SERVICE_URL=https://auth:8443
+      - VERIFIER_SERVICE_URL=https://verifier:8443
+      - ORACLE_SERVICE_URL=https://oracle:8443
+      - WEB_ORIGIN=${WEB_ORIGIN:-https://localhost:8443}
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+    depends_on:
+      - auth
+      - verifier
+      - oracle
+    networks:
+      - edge-net
+      - auth-net
+      - verifier-net
+      - oracle-net
+
+  # ============================================================================
+  # Authentication & Identity Domain (auth-net - internal)
+  # ============================================================================
+  auth:
+    build:
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: auth
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=auth
+      - MONGO_URI=mongodb://${IDENTITY_DB_APP_USER:-auth_app}:${IDENTITY_DB_APP_PASS:-CHANGE_ME_IDENTITY_APP}@identity-db:27017/eth_adam_identity?tls=true&tlsCAFile=/etc/eth-adam/certs/ca.crt
+      - JWT_TTL=${JWT_TTL:-15m}
+      - HIBP_ENABLED=${HIBP_ENABLED:-true}
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+    depends_on:
+      - identity-db
+    networks:
+      - auth-net
+      - egress-net
+
+  identity-db:
+    image: ${MONGO_IMAGE:-mongo:9.0}
+    restart: unless-stopped
+    command: ["mongod", "--config", "/etc/mongo/mongod.conf"]
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=${IDENTITY_DB_ROOT_USER:-root_identity}
+      - MONGO_INITDB_ROOT_PASSWORD=${IDENTITY_DB_ROOT_PASS:-CHANGE_ME_IDENTITY_ROOT}
+      - MONGO_INITDB_DATABASE=eth_adam_identity
+      - IDENTITY_DB_APP_USER=${IDENTITY_DB_APP_USER:-auth_app}
+      - IDENTITY_DB_APP_PASS=${IDENTITY_DB_APP_PASS:-CHANGE_ME_IDENTITY_APP}
+    volumes:
+      - ./mongo/identity-mongod.conf:/etc/mongo/mongod.conf:ro
+      - ./mongo/init-identity.js:/docker-entrypoint-initdb.d/init-identity.js:ro
+      - ./certs:/etc/eth-adam/certs:ro
+      - identity-db-data:/data/db
+    networks:
+      - auth-net
+
+  # ============================================================================
+  # Verification & Analyzers Domain (verifier-net + dast-sandbox-net)
+  # ============================================================================
+  verifier:
+    build:
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: verifier
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /work/snapshots:rw,noexec,nosuid,nodev,size=512m
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=verifier
+      - SBOM_URL=https://sbom-gen:8443
+      - SAST_URL=https://sast-analyzer:8443
+      - DAST_URL=https://dast-analyzer:8443
+      - LLM_URL=https://llm-analyzer:8443
+      - ORACLE_URL=https://oracle:8443
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+      - job-snapshots:/work/shared-snapshots
+    networks:
+      - verifier-net
+      - oracle-net
+      - egress-net
+
+  sbom-gen:
+    build:
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: sbom-gen
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=sbom-gen
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+      - job-snapshots:/work/shared-snapshots:ro
+    networks:
+      - verifier-net
+
+  sast-analyzer:
+    build:
+      context: ../src/services
+      dockerfile: analyzers/sast/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=sast-analyzer
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - SIGNING_KEY_PATH=/etc/eth-adam/keys/sast.key
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+      - ./keys:/etc/eth-adam/keys:ro
+      - job-snapshots:/work/shared-snapshots:ro
+    networks:
+      - verifier-net
+
+  dast-analyzer:
+    build:
+      context: ../src/services
+      dockerfile: analyzers/dast/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=dast-analyzer
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - SIGNING_KEY_PATH=/etc/eth-adam/keys/dast.key
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+      - ./keys:/etc/eth-adam/keys:ro
+      - job-snapshots:/work/shared-snapshots:ro
+    networks:
+      - verifier-net
+      - dast-sandbox-net
+
+  llm-analyzer:
+    build:
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: analyzers/llm
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=llm-analyzer
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - GUARDRAIL_BASE_URL=${GUARDRAIL_BASE_URL:-http://host.docker.internal:11435/v1}
+      - GUARDRAIL_MODEL=${GUARDRAIL_MODEL:-mistralai/Shieldstral-1.0-3B}
+      - GUARDRAIL_INJECTION_THRESHOLD=${GUARDRAIL_INJECTION_THRESHOLD:-0.50}
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - SIGNING_KEY_PATH=/etc/eth-adam/keys/llm.key
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+      - ./keys:/etc/eth-adam/keys:ro
+      - job-snapshots:/work/shared-snapshots:ro
+    networks:
+      - verifier-net
+      - egress-net
+
+  # ============================================================================
+  # Oracle, zkTLS, Runtime Monitor & Certificate DB Domain
+  # ============================================================================
+  zk-prover:
+    build:
+      context: ../src/services/zk-prover
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - ZKTLS_MODE=${ZKTLS_MODE:-mock}
+      - PRIMUS_APP_ID=${PRIMUS_APP_ID:-}
+      - PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET:-}
+      - PORT=8090
+    networks:
+      - oracle-net
+      - egress-net
+
+  oracle:
+    build:
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: oracle
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=oracle
+      - MONGO_URI=mongodb://${CERT_DB_APP_USER:-oracle_app}:${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}@certificate-db:27017/eth_adam_certs?tls=true&tlsCAFile=/etc/eth-adam/certs/ca.crt
+      - ZK_PROVER_URL=http://zk-prover:8090
+      - MONITOR_URL=https://monitor:8443
+      - CERT_VALIDITY_DAYS=${CERT_VALIDITY_DAYS:-90}
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - KEYS_DIR=/etc/eth-adam/keys
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+      - ./keys:/etc/eth-adam/keys:ro
+    depends_on:
+      - certificate-db
+      - zk-prover
+      - monitor
+    networks:
+      - verifier-net
+      - oracle-net
+      - cert-net
+
+  certificate-db:
+    image: ${MONGO_IMAGE:-mongo:9.0}
+    restart: unless-stopped
+    command: ["mongod", "--config", "/etc/mongo/mongod.conf"]
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=${CERT_DB_ROOT_USER:-root_cert}
+      - MONGO_INITDB_ROOT_PASSWORD=${CERT_DB_ROOT_PASS:-CHANGE_ME_CERT_ROOT}
+      - MONGO_INITDB_DATABASE=eth_adam_certs
+      - CERT_DB_APP_USER=${CERT_DB_APP_USER:-oracle_app}
+      - CERT_DB_APP_PASS=${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}
+    volumes:
+      - ./mongo/cert-mongod.conf:/etc/mongo/mongod.conf:ro
+      - ./mongo/init-cert.js:/docker-entrypoint-initdb.d/init-cert.js:ro
+      - ./certs:/etc/eth-adam/certs:ro
+      - cert-db-data:/data/db
+    networks:
+      - cert-net
+
+  monitor:
+    build:
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: monitor
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=monitor
+      - BESU_RPC_URL=${BESU_RPC_URL:-http://besu-node-1:8545}
+      - CERTIFICATE_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-300s}
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - KEYS_DIR=/etc/eth-adam/keys
+    volumes:
+      - ./certs:/etc/eth-adam/certs:ro
+      - ./keys:/etc/eth-adam/keys:ro
+    depends_on:
+      - besu-node-1
+    networks:
+      - oracle-net
+      - chain-net
+
+  # ============================================================================
+  # Hyperledger Besu QBFT Private Blockchain (4 Validators = 3f+1)
+  # ============================================================================
+  besu-node-1:
+    image: ${BESU_IMAGE:-hyperledger/besu:26}
+    restart: unless-stopped
+    command:
+      - --data-path=/opt/besu/data
+      - --genesis-file=/config/genesis.json
+      - --node-private-key-file=/opt/besu/node/key
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-port=8545
+      - --rpc-http-cors-origins=*
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - --host-allowlist=*
+      - --min-gas-price=0
+    volumes:
+      - ./besu/genesis.json:/config/genesis.json:ro
+      - ./besu/nodes/node-1:/opt/besu/node:ro
+      - besu-node-1-data:/opt/besu/data
+    networks:
+      - chain-net
+
+  besu-node-2:
+    image: ${BESU_IMAGE:-hyperledger/besu:26}
+    restart: unless-stopped
+    command:
+      - --data-path=/opt/besu/data
+      - --genesis-file=/config/genesis.json
+      - --node-private-key-file=/opt/besu/node/key
+      - --bootnodes=${BESU_BOOTNODE_ENODE:-}
+      - --min-gas-price=0
+    volumes:
+      - ./besu/genesis.json:/config/genesis.json:ro
+      - ./besu/nodes/node-2:/opt/besu/node:ro
+      - besu-node-2-data:/opt/besu/data
+    depends_on:
+      - besu-node-1
+    networks:
+      - chain-net
+
+  besu-node-3:
+    image: ${BESU_IMAGE:-hyperledger/besu:26}
+    restart: unless-stopped
+    command:
+      - --data-path=/opt/besu/data
+      - --genesis-file=/config/genesis.json
+      - --node-private-key-file=/opt/besu/node/key
+      - --bootnodes=${BESU_BOOTNODE_ENODE:-}
+      - --min-gas-price=0
+    volumes:
+      - ./besu/genesis.json:/config/genesis.json:ro
+      - ./besu/nodes/node-3:/opt/besu/node:ro
+      - besu-node-3-data:/opt/besu/data
+    depends_on:
+      - besu-node-1
+    networks:
+      - chain-net
+
+  besu-node-4:
+    image: ${BESU_IMAGE:-hyperledger/besu:26}
+    restart: unless-stopped
+    command:
+      - --data-path=/opt/besu/data
+      - --genesis-file=/config/genesis.json
+      - --node-private-key-file=/opt/besu/node/key
+      - --bootnodes=${BESU_BOOTNODE_ENODE:-}
+      - --min-gas-price=0
+    volumes:
+      - ./besu/genesis.json:/config/genesis.json:ro
+      - ./besu/nodes/node-4:/opt/besu/node:ro
+      - besu-node-4-data:/opt/besu/data
+    depends_on:
+      - besu-node-1
+    networks:
+      - chain-net
+
+networks:
+  edge-net:
+    driver: bridge
+  egress-net:
+    driver: bridge
+  auth-net:
+    driver: bridge
+    internal: true
+  verifier-net:
+    driver: bridge
+    internal: true
+  dast-sandbox-net:
+    driver: bridge
+    internal: true
+  oracle-net:
+    driver: bridge
+    internal: true
+  cert-net:
+    driver: bridge
+    internal: true
+  chain-net:
+    driver: bridge
+    internal: true
+
+volumes:
+  caddy-data:
+  caddy-config:
+  identity-db-data:
+  cert-db-data:
+  job-snapshots:
+  besu-node-1-data:
+  besu-node-2-data:
+  besu-node-3-data:
+  besu-node-4-data:

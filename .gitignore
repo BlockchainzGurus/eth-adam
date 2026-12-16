@@ -27,3 +27,26 @@ docs/risk_assessment/old/_pycache_generator*/
 
 # Office temp files
 ~$*
+
+# Generated deployment secrets, certs, keys and runtime data
+deploy/.env
+deploy/certs/
+deploy/keys/
+deploy/besu/nodes/*/data/
+
+# Foundry / Solidity build artifacts
+src/contracts/out/
+src/contracts/cache/
+src/contracts/broadcast/
+src/contracts/lib/
+
+# Go build outputs
+bin/
+
+# Web frontend dependencies & builds
+src/web/node_modules/
+src/web/.svelte-kit/
+src/web/build/
+
+# Python virtualenvs
+.venv/

@@ -1,0 +1,14 @@
+FROM golang:1.27-alpine AS builder
+WORKDIR /src
+COPY go.mod ./
+COPY pkg ./pkg
+COPY analyzers/sast ./analyzers/sast
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/sast-analyzer ./analyzers/sast
+
+FROM python:3.12-slim
+# hadolint ignore=DL3013
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin scanner && \
+    pip install --no-cache-dir semgrep bandit
+COPY --from=builder /out/sast-analyzer /usr/local/bin/sast-analyzer
+USER scanner
+ENTRYPOINT ["/usr/local/bin/sast-analyzer"]

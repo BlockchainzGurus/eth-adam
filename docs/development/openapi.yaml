@@ -1,0 +1,810 @@
+openapi: 3.2.1
+info:
+  title: eth-adam Public Gateway API
+  version: 0.1.0
+  summary: Public BFF API exposed through Caddy HTTPS reverse proxy to Gateway
+  description: |
+    Contratto OpenAPI 3.2.1 delle API pubbliche di **eth-adam** (*Oracles for Software Bill of Materials on DLT*).
+    Tutte le rotte `/api/v1/*` sono esposte dietro Caddy (`edge-net`) e inoltrate al microservizio `gateway` (`:8080`).
+    L'autenticazione usa cookie firmati `__Host-session` (`HttpOnly; Secure; SameSite=Strict`).
+    La verifica indipendente di integrità e validità on-chain degli artefatti avviene direttamente dal browser via `/rpc` (Hyperledger Besu).
+
+servers:
+  - url: https://localhost
+    description: Local Docker Compose edge via Caddy TLS
+
+tags:
+  - name: Auth
+    description: Registrazione, login Argon2id, gestione sessione (DEVELOPER / REQUESTER)
+  - name: Jobs
+    description: Sottomissione URL canonico GitHub, conferma pre-analisi (MC-CLU-CODE-01) e stato job
+  - name: Certificates
+    description: Download byte canonici certificato/SBOM (AC-EXT-SBOM-01, MC-CLU-CERT-01) e revoca
+  - name: Health
+    description: Stato di disponibilità del Gateway
+
+paths:
+  /api/v1/healthz:
+    get:
+      tags: [Health]
+      operationId: getGatewayHealth
+      summary: Verifica disponibilità pubblica del Gateway
+      responses:
+        "200":
+          description: Servizio operativo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      operationId: registerUser
+      summary: Registra un nuovo utente DEVELOPER o REQUESTER (con check HIBP k-anonymity e Argon2id)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Utente registrato con successo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: loginUser
+      summary: Autentica l'utente, registra evento su auth_audit_log append-only e imposta __Host-session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Login riuscito
+          headers:
+            Set-Cookie:
+              description: Cookie di sessione firmato (`__Host-session=...; Path=/; HttpOnly; Secure; SameSite=Strict`)
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logoutUser
+      summary: Revoca la sessione attiva e invalida il cookie __Host-session
+      security:
+        - sessionCookie: []
+      responses:
+        "204":
+          description: Logout eseguito e sessione revocata
+          headers:
+            Set-Cookie:
+              description: Cookie invalidato con Max-Age=0
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentUser
+      summary: Restituisce profilo e ruolo dell'utente autenticato
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Profilo utente corrente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/jobs/prepare:
+    post:
+      tags: [Jobs]
+      operationId: prepareAnalysisJob
+      summary: Canonizza l'URL GitHub, risolve il commit SHA e crea il job in stato AWAITING_CONFIRMATION (MC-CLU-CODE-01)
+      description: |
+        Se fornito, `githubToken` (fine-grained PAT) è usato esclusivamente in RAM durante la risoluzione metadati
+        verso GitHub e **non viene mai salvato su database né scritto nei log**.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrepareJobRequest"
+      responses:
+        "200":
+          description: Metadati canonici pronti per conferma esplicita pre-analisi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrepareJobResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  /api/v1/jobs/{jobId}/confirm:
+    post:
+      tags: [Jobs]
+      operationId: confirmAnalysisJob
+      summary: Conferma il commit SHA pinnato e avvia clone sicuro, SBOM, SAST, DAST e LLM (MC-CLU-CODE-01)
+      description: |
+        Per repository privati occorre inviare nuovamente `githubToken` in questo body perché il sistema
+        non persiste credenziali tra la fase di prepare e quella di confirm (mantenute solo in RAM per il clone).
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/JobIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmJobRequest"
+      responses:
+        "202":
+          description: Analisi asincrona avviata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/jobs/{jobId}/cancel:
+    post:
+      tags: [Jobs]
+      operationId: cancelAnalysisJob
+      summary: Annulla un job in attesa di conferma portandolo in stato REJECTED
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/JobIdParam"
+      responses:
+        "200":
+          description: Job annullato
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/jobs:
+    get:
+      tags: [Jobs]
+      operationId: listJobs
+      summary: Elenca i job sottomessi dall'utente autenticato con paginazione a cursore
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          description: Numero massimo di elementi restituiti
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Cursore opaco della pagina successiva
+          schema:
+            type: string
+            maxLength: 128
+        - name: state
+          in: query
+          description: Filtro opzionale per stato del job
+          schema:
+            $ref: "#/components/schemas/JobState"
+      responses:
+        "200":
+          description: Lista paginata di job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/jobs/{jobId}:
+    get:
+      tags: [Jobs]
+      operationId: getJobStatus
+      summary: Restituisce stato completo del job, verdetti parziali degli analizzatori e riferimenti on-chain
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/JobIdParam"
+      responses:
+        "200":
+          description: Dettaglio completo del job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/certificates/{certHash}:
+    get:
+      tags: [Certificates]
+      operationId: downloadCertificate
+      summary: Scarica i byte JSON canonici del SecurityCertificate per il ricalcolo SHA-256 client-side
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CertHashParam"
+      responses:
+        "200":
+          description: JSON canonico del certificato (digest verificabile lato client contro Besu via viem)
+          headers:
+            X-Content-SHA256:
+              description: Digest SHA-256 esadecimale (64 hex) dei byte canonici restituiti
+              schema:
+                $ref: "#/components/schemas/SHA256Hex"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityCertificate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/certificates/{certHash}/sbom:
+    get:
+      tags: [Certificates]
+      operationId: downloadCertificateSBOM
+      summary: Scarica la SBOM CycloneDX JSON canonica associata al certificato
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CertHashParam"
+      responses:
+        "200":
+          description: Payload JSON CycloneDX canonico della SBOM
+          headers:
+            X-Content-SHA256:
+              description: Digest SHA-256 esadecimale (64 hex) dei byte CycloneDX restituiti
+              schema:
+                $ref: "#/components/schemas/SHA256Hex"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/certificates/by-commit/{commitSha}:
+    get:
+      tags: [Certificates]
+      operationId: getCertificatesByCommit
+      summary: Cerca i certificati ancorati corrispondenti a un commit SHA immutabile
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CommitShaParam"
+      responses:
+        "200":
+          description: Elenco dei certificati associati al commit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/certificates/{certHash}/revoke:
+    post:
+      tags: [Certificates]
+      operationId: revokeCertificate
+      summary: Revoca un certificato esistente propagando revokeCertificate() su Hyperledger Besu
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CertHashParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevokeCertificateRequest"
+      responses:
+        "200":
+          description: Certificato revocato su DB e blockchain
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokeCertificateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+      description: Cookie di sessione firmato (`HttpOnly; Secure; SameSite=Strict`) emesso da `auth` tramite `gateway`.
+
+  parameters:
+    JobIdParam:
+      name: jobId
+      in: path
+      required: true
+      description: Identificativo univoco del job di analisi
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+    CertHashParam:
+      name: certHash
+      in: path
+      required: true
+      description: Hash SHA-256 esadecimale (64 char lowercase) del certificato
+      schema:
+        $ref: "#/components/schemas/SHA256Hex"
+    CommitShaParam:
+      name: commitSha
+      in: path
+      required: true
+      description: Commit SHA Git a 40 caratteri esadecimali lowercase
+      schema:
+        $ref: "#/components/schemas/CommitSHA"
+
+  responses:
+    BadRequest:
+      description: Input malformato o respinto dalla validazione anti-NoSQLi / URL canonicalizer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Sessione mancante, scaduta o credenziali non valide
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Operazione non autorizzata o controllo CSRF / Fetch Metadata fallito
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Risorsa non trovata
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Conflitto (utente già esistente o stato del job non valido per la transizione)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PreconditionFailed:
+      description: Violazione invariante di Safety nel Runtime Enforcement Monitor
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnprocessableEntity:
+      description: Validazione semantica fallita (es. password compromessa su HIBP)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: Superato il rate limit perimetrale
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    BadGateway:
+      description: Errore upstream su servizio interno, GitHub o guardrail Shieldstral (fail-closed)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailable:
+      description: Servizio o dipendenza critica temporaneamente non disponibile
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    UserRole:
+      type: string
+      enum: [DEVELOPER, REQUESTER]
+
+    JobState:
+      type: string
+      enum:
+        - SUBMITTED
+        - AWAITING_CONFIRMATION
+        - FETCHING
+        - ANALYZING
+        - AGGREGATING
+        - PROVING
+        - MONITOR_CHECK
+        - CERTIFIED
+        - REJECTED
+        - EXPIRED
+        - REVOKED
+
+    AnalyzerKind:
+      type: string
+      enum: [SAST, DAST, LLM]
+
+    Verdict:
+      type: string
+      enum: [PASS, FAIL, ERROR]
+
+    CommitSHA:
+      type: string
+      pattern: "^[0-9a-f]{40}$"
+
+    SHA256Hex:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+
+    HealthResponse:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required: [error, code]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          description: Messaggio sicuro privo di stacktrace o dettagli DB/infrastruttura
+        code:
+          type: string
+
+    RegisterRequest:
+      type: object
+      required: [username, email, password, role]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: "^[A-Za-z0-9._-]+$"
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+        role:
+          $ref: "#/components/schemas/UserRole"
+
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      additionalProperties: false
+      properties:
+        identifier:
+          type: string
+          minLength: 3
+          maxLength: 254
+          description: Username oppure email registrata
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    UserProfile:
+      type: object
+      required: [userId, username, email, role, active, createdAt]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/UserRole"
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    PrepareJobRequest:
+      type: object
+      required: [repoUrl]
+      additionalProperties: false
+      properties:
+        repoUrl:
+          type: string
+          format: uri
+          maxLength: 512
+          description: URL HTTPS GitHub senza credenziali inline, query string o frammenti
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        githubToken:
+          type: string
+          maxLength: 256
+          description: Token GitHub fine-grained opzionale (solo in RAM per repo privati)
+
+    PrepareJobResponse:
+      type: object
+      required: [jobId, canonicalRepoUrl, owner, repo, commitSha, commitMessage, committedAt, state]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        commitMessage:
+          type: string
+        committedAt:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum: [AWAITING_CONFIRMATION]
+
+    ConfirmJobRequest:
+      type: object
+      required: [confirmedCommitSha]
+      additionalProperties: false
+      properties:
+        confirmedCommitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        githubToken:
+          type: string
+          maxLength: 256
+          description: Da ripassare solo per repository privati (non viene persistito dopo prepare)
+
+    AnalyzerSummary:
+      type: object
+      required: [kind, verdict, reportHashSha256, issuedAt]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/AnalyzerKind"
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        reportHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        issuedAt:
+          type: string
+          format: date-time
+
+    JobSummary:
+      type: object
+      required: [jobId, canonicalRepoUrl, owner, repo, commitSha, state, createdAt]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        state:
+          $ref: "#/components/schemas/JobState"
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    JobDetail:
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          properties:
+            txHash:
+              type: string
+              pattern: "^0x[0-9a-f]{64}$"
+            vendoredCodeDetected:
+              type: boolean
+            analyzers:
+              type: array
+              items:
+                $ref: "#/components/schemas/AnalyzerSummary"
+            rejectionReason:
+              type: string
+
+    JobListResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobSummary"
+        nextCursor:
+          type: string
+
+    SecurityCertificate:
+      type: object
+      required:
+        - certHashSha256
+        - sbomHashSha256
+        - commitSha
+        - sourceDigestSha256
+        - overallVerdict
+        - issuedAt
+        - expiresAt
+        - revoked
+        - zkProofPayload
+      additionalProperties: false
+      properties:
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        overallVerdict:
+          $ref: "#/components/schemas/Verdict"
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        revoked:
+          type: boolean
+        zkProofPayload:
+          type: string
+          format: byte
+          description: Payload base64 della prova ZK verificata on-chain
+
+    CertificateListResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityCertificate"
+
+    RevokeCertificateRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+
+    RevokeCertificateResponse:
+      type: object
+      required: [certHashSha256, revoked, txHash]
+      additionalProperties: false
+      properties:
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        revoked:
+          type: boolean
+        txHash:
+          type: string
+          pattern: "^0x[0-9a-f]{64}$"

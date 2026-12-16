@@ -1,0 +1,37 @@
+# Override per Linux e Windows 11 Pro (WSL2) con GPU NVIDIA CUDA
+# Avvio: docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml up --build
+
+services:
+  shieldstral-vllm:
+    image: vllm/vllm-openai:latest
+    restart: unless-stopped
+    command:
+      - --model
+      - ${GUARDRAIL_MODEL:-mistralai/Shieldstral-1.0-3B}
+      - --tokenizer-mode
+      - mistral
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    networks:
+      - verifier-net
+      - egress-net
+
+  llm-analyzer:
+    environment:
+      - GUARDRAIL_BASE_URL=http://shieldstral-vllm:8000/v1
+    depends_on:
+      - shieldstral-vllm
+
+volumes:
+  hf-cache:

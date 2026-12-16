@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+
+if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+  echo "Please mate, launch docker" >&2
+  exit 1
+fi
+
+echo "[pre-push] Running Go build, vet, race tests, and govulncheck via Docker..."
+docker run --rm \
+  -v "${ROOT_DIR}/src/services:/app" \
+  -v eth-adam-go-cache:/go \
+  -v eth-adam-go-build-cache:/root/.cache/go-build \
+  -w /app \
+  golang:1.27 \
+  sh -c 'set -eu; go build ./...; go vet ./...; go test -race ./...; if [ ! -x /go/bin/govulncheck ]; then go install golang.org/x/vuln/cmd/govulncheck@latest; fi; /go/bin/govulncheck ./...'
+
+if [ -d "${ROOT_DIR}/src/contracts/lib/forge-std" ]; then
+  echo "[pre-push] Running Solidity tests (forge test via Docker)..."
+  docker run --rm \
+    --entrypoint forge \
+    -v "${ROOT_DIR}/src/contracts:/app" \
+    -w /app \
+    ghcr.io/foundry-rs/foundry:latest test
+fi

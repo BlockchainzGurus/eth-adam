@@ -1,0 +1,37 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+
+	apierr "eth-adam/services/pkg/errors"
+	"eth-adam/services/pkg/mongoutil"
+	"eth-adam/services/pkg/mtls"
+)
+
+func main() {
+	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
+	useMTLS := os.Getenv("TLS_CERT_DIR") != ""
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil {
+			apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Payload non valido.", err)
+			return
+		}
+		if err := mongoutil.ValidateSafeFieldMap(body); err != nil {
+			apierr.WritePublic(w, http.StatusBadRequest, "UNSAFE_INPUT", "Input non consentito.", err)
+			return
+		}
+		// TODO: verificare password contro HIBP (AC-EXT-LOGIN-01), hash Argon2id,
+		// salvare su Identity DB via mongo-driver/v2 e scrivere auth_audit_log append-only (AC-INT-LOGIN-01).
+		apierr.WritePublic(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Endpoint di registrazione in fase di completamento.", nil)
+	})
+
+	if err := mtls.ServeService("auth", addr, useMTLS, mux); err != nil {
+		log.Fatalf("auth exited: %v", err)
+	}
+}

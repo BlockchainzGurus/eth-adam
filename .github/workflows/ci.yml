@@ -1,0 +1,206 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev, develop]
+  pull_request:
+    branches: [main, dev, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commit-standards:
+    name: commit-standards
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify Conventional Commits in PR
+        run: |
+          mapfile -t subjects < <(git log --format=%s "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}")
+          for subject in "${subjects[@]}"; do
+            ./scripts/check-commit-msg.sh --msg "${subject}"
+          done
+
+  secrets-scan:
+    name: secrets-scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/gitleaks
+          gh release download --repo gitleaks/gitleaks --pattern "*_linux_x64.tar.gz" --dir /tmp/gitleaks
+          tar -xzf /tmp/gitleaks/*_linux_x64.tar.gz -C /tmp/gitleaks
+          sudo install /tmp/gitleaks/gitleaks /usr/local/bin/gitleaks
+
+      - name: Scan repository for leaked secrets
+        run: gitleaks detect --source . --redact --verbose
+
+  go-services:
+    name: go-services
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/services/go.mod
+          cache: false
+
+      - name: Build, vet, and test with race detector
+        working-directory: src/services
+        run: |
+          go build ./...
+          go vet ./...
+          go test -race -cover ./...
+
+      - name: Run golangci-lint (SWE & gosec)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          working-directory: src/services
+
+      - name: Run govulncheck
+        working-directory: src/services
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+  solidity-contracts:
+    name: solidity-contracts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install dependencies, format check, build, and test
+        working-directory: src/contracts
+        run: |
+          if [ ! -d lib/forge-std ]; then
+            forge install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts primus-labs/zktls-contracts
+          fi
+          forge fmt --check
+          forge build
+          forge test -vvv
+
+      - name: Setup Node.js for Solhint
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Solhint
+        working-directory: src/contracts
+        run: npx --yes solhint 'src/**/*.sol'
+
+  python-zk-prover:
+    name: python-zk-prover
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Lint, security scan, compile, and audit dependencies
+        working-directory: src/services/zk-prover
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff bandit pip-audit
+          ruff check .
+          ruff format --check .
+          bandit -r app
+          python -m py_compile app/main.py
+          pip-audit -r requirements.txt
+
+  web-frontend:
+    name: web-frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install, typecheck, build, and audit frontend
+        working-directory: src/web
+        run: |
+          npm install --no-fund
+          npm run check
+          npm run build
+          npm audit --audit-level=high
+
+  infra-and-scripts:
+    name: infra-and-scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run shellcheck on shell scripts
+        run: shellcheck deploy/scripts/*.sh scripts/*.sh .githooks/*
+
+      - name: Lint go.Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/services/go.Dockerfile
+          config: .hadolint.yaml
+
+      - name: Lint SAST analyzer Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/services/analyzers/sast/Dockerfile
+          config: .hadolint.yaml
+
+      - name: Lint DAST analyzer Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/services/analyzers/dast/Dockerfile
+          config: .hadolint.yaml
+
+      - name: Lint zk-prover Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/services/zk-prover/Dockerfile
+          config: .hadolint.yaml
+
+      - name: Lint web Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/web/Dockerfile
+          config: .hadolint.yaml
+
+      - name: Validate Docker Compose configurations
+        run: |
+          docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml config --quiet
+          docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml config --quiet
+          docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.macos.yml config --quiet

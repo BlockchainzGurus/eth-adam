@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+
+staged_files=()
+while IFS= read -r file; do
+  [ -n "${file}" ] && staged_files+=("${file}")
+done < <(git diff --cached --name-only --diff-filter=ACM)
+
+if [ "${#staged_files[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+  echo "Please mate, launch docker" >&2
+  exit 1
+fi
+
+has_go=0
+has_sol=0
+has_py=0
+has_deploy=0
+has_web=0
+sh_files=()
+dockerfiles=()
+
+for f in "${staged_files[@]}"; do
+  case "${f}" in
+    src/services/*.go)
+      has_go=1
+      ;;
+    src/contracts/*.sol)
+      has_sol=1
+      ;;
+    src/services/zk-prover/*.py)
+      has_py=1
+      ;;
+    deploy/*)
+      has_deploy=1
+      ;;
+    src/web/*)
+      has_web=1
+      ;;
+  esac
+
+  case "${f}" in
+    *.sh | .githooks/*)
+      sh_files+=("${f}")
+      ;;
+  esac
+
+  case "${f}" in
+    *Dockerfile*)
+      dockerfiles+=("${f}")
+      ;;
+  esac
+done
+
+echo "[pre-commit] 1/8 Secret scan (gitleaks via Docker)..."
+docker run --rm \
+  -v "${ROOT_DIR}:/repo" \
+  -w /repo \
+  -e GIT_CONFIG_COUNT=1 \
+  -e GIT_CONFIG_KEY_0=safe.directory \
+  -e GIT_CONFIG_VALUE_0='*' \
+  ghcr.io/gitleaks/gitleaks:latest protect --staged --redact --verbose
+
+if [ "${has_go}" -eq 1 ]; then
+  echo "[pre-commit] 2/8 Go formatting & SWE/security lint (golangci-lint via Docker)..."
+  docker run --rm \
+    -v "${ROOT_DIR}/src/services:/app" \
+    -v eth-adam-go-cache:/go \
+    -v eth-adam-golangci-cache:/root/.cache \
+    -w /app \
+    golangci/golangci-lint:latest-alpine \
+    sh -c 'unfmt=$(gofmt -l .); if [ -n "$unfmt" ]; then echo "Unformatted Go files:"; echo "$unfmt"; exit 1; fi; golangci-lint run ./...'
+fi
+
+if [ "${has_sol}" -eq 1 ]; then
+  echo "[pre-commit] 3/8 Solidity fmt & solhint (via Docker)..."
+  docker run --rm \
+    --entrypoint forge \
+    -v "${ROOT_DIR}/src/contracts:/app" \
+    -w /app \
+    ghcr.io/foundry-rs/foundry:latest fmt --check
+
+  docker run --rm \
+    -v "${ROOT_DIR}/src/contracts:/app" \
+    -v eth-adam-npm-cache:/root/.npm \
+    -w /app \
+    node:22-alpine \
+    npx --yes solhint 'src/**/*.sol'
+fi
+
+if [ "${has_py}" -eq 1 ]; then
+  echo "[pre-commit] 4/8 Python zk-prover lint (ruff & bandit via Docker)..."
+  docker run --rm \
+    -v "${ROOT_DIR}/src/services/zk-prover:/app" \
+    -w /app \
+    ghcr.io/astral-sh/ruff:latest check .
+
+  docker run --rm \
+    -v "${ROOT_DIR}/src/services/zk-prover:/app" \
+    -w /app \
+    ghcr.io/astral-sh/ruff:latest format --check .
+
+  docker run --rm \
+    -v "${ROOT_DIR}/src/services/zk-prover:/app" \
+    -v eth-adam-py-tools:/opt/tools \
+    -w /app \
+    python:3.12-slim \
+    sh -c 'if [ ! -x /opt/tools/venv/bin/bandit ]; then python -m venv /opt/tools/venv && /opt/tools/venv/bin/pip install --quiet --no-cache-dir bandit; fi && /opt/tools/venv/bin/bandit -q -r app'
+fi
+
+if [ "${#sh_files[@]}" -gt 0 ]; then
+  echo "[pre-commit] 5/8 Shell script lint (shellcheck via Docker)..."
+  docker run --rm \
+    -v "${ROOT_DIR}:/mnt" \
+    -w /mnt \
+    koalaman/shellcheck:stable "${sh_files[@]}"
+fi
+
+if [ "${#dockerfiles[@]}" -gt 0 ]; then
+  echo "[pre-commit] 6/8 Dockerfile lint (hadolint via Docker)..."
+  docker run --rm \
+    --entrypoint hadolint \
+    -v "${ROOT_DIR}:/app" \
+    -w /app \
+    hadolint/hadolint:latest-debian --config .hadolint.yaml "${dockerfiles[@]}"
+fi
+
+if [ "${has_deploy}" -eq 1 ]; then
+  echo "[pre-commit] 7/8 Docker Compose config validation..."
+  docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" config --quiet
+  docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.cuda.yml" config --quiet
+  docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.macos.yml" config --quiet
+fi
+
+if [ "${has_web}" -eq 1 ]; then
+  echo "[pre-commit] 8/8 Web frontend typecheck (svelte-check via Docker)..."
+  docker run --rm \
+    -v "${ROOT_DIR}/src/web:/app" \
+    -v eth-adam-npm-cache:/root/.npm \
+    -v eth-adam-web-node-modules:/app/node_modules \
+    -w /app \
+    node:22-alpine \
+    sh -c 'npm install --no-fund --no-package-lock && npm run check'
+fi

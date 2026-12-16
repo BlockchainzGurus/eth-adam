@@ -1,0 +1,13 @@
+FROM golang:1.27-alpine AS builder
+WORKDIR /src
+COPY go.mod ./
+COPY pkg ./pkg
+COPY analyzers/dast ./analyzers/dast
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/dast-analyzer ./analyzers/dast
+
+# Base per runner DAST (OWASP ZAP / sandbox HTTP client)
+FROM ghcr.io/zaproxy/zaproxy:stable
+USER root
+COPY --from=builder /out/dast-analyzer /usr/local/bin/dast-analyzer
+USER zap
+ENTRYPOINT ["/usr/local/bin/dast-analyzer"]

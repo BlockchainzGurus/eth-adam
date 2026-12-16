@@ -1,0 +1,10 @@
+# Override per macOS (Apple Silicon): Shieldstral gira nativamente sull'host via Metal
+# 1) Avvia su host: ./deploy/scripts/run-shieldstral-macos.sh
+# 2) Avvia stack:   docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.macos.yml up --build
+
+services:
+  llm-analyzer:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - GUARDRAIL_BASE_URL=http://host.docker.internal:11435/v1

@@ -1,0 +1,10 @@
+// Proprietà formali PCTL per PRISM (criteri docs/development/eval_criteria.md)
+
+// 1. SAFETY: probabilità nulla di raggiungere lo stato CERTIFIED in assenza di qualsiasi garanzia
+P<=0 [ F "safety_violation" ]
+
+// 2. GUARANTEE / RESPONSE: da una richiesta confermata (FETCHING), raggiunge uno stato decisionale entro 10 passi
+filter(forall, state=2 => P>=1 [ F<=10 "terminal_decision" ])
+
+// 3. Stima probabilità complessiva di certificazione nominale
+P=? [ F "certified" ]
