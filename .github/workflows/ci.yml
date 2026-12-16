@@ -168,7 +168,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run shellcheck on shell scripts
-        run: shellcheck deploy/scripts/*.sh scripts/*.sh .githooks/*
+        run: shellcheck deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh .githooks/*
 
       - name: Lint go.Dockerfile
         uses: hadolint/hadolint-action@v3.1.0

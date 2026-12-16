@@ -437,7 +437,7 @@ components:
 
   responses:
     BadRequest:
-      description: Input malformato o respinto dalla validazione anti-NoSQLi / URL canonicalizer
+      description: Input malformato o respinto dalla validazione input / URL canonicalizer
       content:
         application/json:
           schema:

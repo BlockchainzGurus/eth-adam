@@ -6,8 +6,8 @@ import (
 	"net/http"
 
 	apierr "eth-adam/services/pkg/errors"
-	"eth-adam/services/pkg/mongoutil"
 	"eth-adam/services/pkg/mtls"
+	"eth-adam/services/pkg/validate"
 )
 
 func main() {
@@ -23,7 +23,7 @@ func main() {
 			apierr.WritePublic(w, http.StatusBadRequest, "INVALID_JSON", "Richiesta non valida.", err)
 			return
 		}
-		canonical, owner, repo, err := mongoutil.CanonicalizeGitHubRepoURL(req.RepoURL)
+		canonical, owner, repo, err := validate.CanonicalizeGitHubRepoURL(req.RepoURL)
 		if err != nil {
 			apierr.WritePublic(w, http.StatusBadRequest, "INVALID_REPO_URL", err.Error(), nil)
 			return

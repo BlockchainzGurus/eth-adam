@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"eth-adam/services/pkg/crypto"
-	"eth-adam/services/pkg/mongoutil"
 	"eth-adam/services/pkg/schema"
+	"eth-adam/services/pkg/validate"
 )
 
 var requiredAnalyzers = []schema.AnalyzerKind{
@@ -63,7 +63,7 @@ func EnforceSafety(
 	if job.State != schema.StateMonitorCheck {
 		return fmt.Errorf("invalid state for anchoring: %s", job.State)
 	}
-	if err := mongoutil.ValidateCommitSHA(job.CommitSHA); err != nil {
+	if err := validate.CommitSHA(job.CommitSHA); err != nil {
 		return fmt.Errorf("invalid job commit SHA: %w", err)
 	}
 	if job.SourceDigestSHA256 == "" {

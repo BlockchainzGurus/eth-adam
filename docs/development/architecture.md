@@ -18,8 +18,8 @@ Nella fase di analisi, `SBOM`, `DAST` e `SAST` partono in parallelo sullo snapsh
 | :--- | :--- |
 | **Distributed & Redundant** | Rete privata **Hyperledger Besu QBFT a 4 nodi validatori** ($3f+1$, tollera fino a 1 nodo guasto o bizantino); worker di analisi e gateway containerizzati e replicabili senza stato locale persistente tra job. |
 | **Diverse** | **Diversity degli analizzatori** (SAST deterministico Semgrep + Bandit, DAST black-box OWASP ZAP su webapp Python, analisi semantica ibrida SAST-guided + audit indipendente LLM con Gemini + guardrail Shieldstral senza potere di override sulla SAST) e **diversity tecnologica** (*polyglot stack*: Go per servizi core/monitor, Solidity per on-chain, TypeScript/Svelte 5 per frontend, Python+Node o Rust per il prover ZK). |
-| **Isolation** | Segmentazione in **6 reti Docker `internal: true`** (`auth-net`, `verifier-net`, `dast-sandbox-net`, `oracle-net`, `cert-net`, `chain-net`) più `edge-net` esposta; **2 istanze MongoDB 9.0 fisicamente separate**; container worker effimeri per singolo job con `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, utente non-root, `--network=none` per SAST/SBOM e sandbox chiusa per DAST. |
-| **Monitoring** | **Runtime Enforcement Monitor** in Go interposto come checkpoint obbligatorio tra Off-Chain Oracle e Besu; **audit log append-only** sull'Identity DB con utente DB abilitato ai soli `insert` e `find`. |
+| **Isolation** | Segmentazione in **8 reti Docker**: **6 reti `internal: true`** (`auth-net`, `verifier-net`, `dast-sandbox-net`, `oracle-net`, `cert-net`, `chain-net`), più `edge-net` esposta per il solo reverse proxy HTTPS e `egress-net` dedicata esclusivamente al traffico HTTPS controllato in uscita (`auth` → HIBP, `verifier` → GitHub, `llm-analyzer` → Gemini, `zk-prover` → Primus, `shieldstral-vllm` → HuggingFace); **2 istanze PostgreSQL 19 fisicamente separate**; container worker effimeri per singolo job con `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, utente non-root, `--network=none` per SAST/SBOM e sandbox chiusa per DAST. |
+| **Monitoring** | **Runtime Enforcement Monitor** in Go interposto come checkpoint obbligatorio tra Off-Chain Oracle e Besu; **audit log append-only** sull'Identity DB con ruolo PostgreSQL abilitato ai soli privilegi SQL `SELECT` e `INSERT` (senza `UPDATE`, `DELETE` o `TRUNCATE`). |
 | **Obfuscation / Information Hiding** | Pagine ed errori custom senza stacktrace o dettagli DB verso il client; AST stripping di commenti e stringhe letterali prima dell'invio del codice all'LLM; rimozione di `.git` e credenziali prima della distribuzione ai worker; nessun sorgente, PAT o SBOM in chiaro su blockchain (solo digest crittografici). |
 | **Standard & Linee Guida** | Principi **Saltzer & Schroeder** (*Least Privilege*, *Complete Mediation*, *Separation of Privilege*, *Fail-Safe Defaults*), **OWASP**, linee guida **Sommerville**, **OpenZeppelin v5.7.x**, **EthTrust SL v2**, **Solhint** + **Remix Solidity Analyzer**, modellazione a catene di Markov e verifica formale in **PRISM**. |
 
@@ -31,14 +31,15 @@ Il sistema è progettato per funzionare in modo uniforme su **macOS (Apple Silic
 
 | Layer | Tecnologia scelta | Versione target | Ruolo e note di sicurezza |
 | :--- | :--- | :--- | :--- |
-| **Blockchain privata** | **Hyperledger Besu** | `26.x` (CalVer) | Rete QBFT privata a 4 validatori in Docker; `genesis.json` allineato a `evm_version` di Foundry. |
-| **Smart Contract** | **Solidity + Foundry** | `Solidity 0.8.x`, `Foundry v1.9+` | Compilazione, unit/fuzz/invariant test (`forge test`), conformità **EthTrust SL v2**, check statici con **Solhint** e **Remix Solidity Analyzer**. |
+| **Blockchain privata** | **Hyperledger Besu** | `26.12.0` (`hyperledger/besu:26.12.0`) | Rete QBFT privata a 4 validatori in Docker; `genesis.json` allineato a `evm_version` di Foundry (`cancun`). |
+| **Smart Contract** | **Solidity + Foundry** | `Solidity 0.8.28`, `Foundry` | Compilazione, unit/fuzz test (`forge test`), conformità **EthTrust SL v2**, check statici con **Solhint** e **Remix Solidity Analyzer**. |
 | **Librerie Solidity** | **OpenZeppelin + Verifier ZK** | `OZ v5.7.x`, `IZKVerifier` | `AccessControl` (`ORACLE_ROLE` / `ADMIN_ROLE`), `Pausable`, `isValid()`, scadenza e revoca on-chain. |
-| **Backend Microservizi** | **Go (Golang)** | `Go 1.27.x` | `gateway`, `auth`, `verifier`, `sbom-gen`, `llm`, `oracle`, `monitor`; immagini `gcr.io/distroless/static:nonroot`, mTLS nativo (`crypto/tls`). |
-| **Librerie Go chiave** | `go-ethereum`, `mongo-driver/v2`, `google.golang.org/genai`, `golang.org/x/crypto` | `mongo-driver/v2` (`v2.11+`), latest | Binding `abigen` per Besu, query BSON tipizzate, client Gemini SDK ufficiale, hashing password **Argon2id**. |
+| **Backend Microservizi** | **Go (Golang)** | `Go 1.27` | 9 microservizi (`gateway`, `auth`, `verifier`, `sbom-gen`, `sast-analyzer`, `dast-analyzer`, `llm-analyzer`, `oracle`, `monitor`); immagini `gcr.io/distroless/static-debian12:nonroot`, mTLS nativo (`crypto/tls`). |
+| **Librerie Go chiave** | `go-ethereum`, `jackc/pgx/v5`, `google.golang.org/genai`, `golang.org/x/crypto` | `pgx/v5`, latest | Binding `abigen` per Besu, query SQL parametrizzate e transazioni ACID, client Gemini SDK ufficiale, hashing password **Argon2id**. |
 | **Layer ZK (astratto)** | **zkTLS** (`zktls-py-sdk` + `@primuslabs/zktls-contracts`, v1) / **zkVM** (estensione futura) | `Python 3.12+` + `Node 22/24 LTS` | Isolato in `zk-prover` dietro interfaccia comune `ZKProver` / `IZKVerifier` per futura migrazione a zkVM (dettagli in [ADR-01](#5-adr-01-confronto-zkvm-vs-zktls-e-astrazione-zkprover--izkverifier)). |
-| **Web App Frontend** | **TypeScript + Svelte 5 / SvelteKit** | `Svelte 5.61.x`, `SvelteKit 3`, `viem` | Containerizzata dietro reverse proxy HTTPS; CSP stretta; cookie `HttpOnly; Secure; SameSite=Strict`; verifica hash indipendente lato client su RPC Besu. |
-| **Database (x2 separati)** | **MongoDB** (`identity-db` + `certificate-db`) | `MongoDB 9.0` | Due istanze isolate su `auth-net` e `cert-net` con hardening completo (vedi sotto). |
+| **Web App Frontend** | **TypeScript + Svelte 5 / SvelteKit** | `TypeScript 6`, `Svelte 5.61.x`, `SvelteKit 3`, `Vite 8`, `viem` | Containerizzata dietro Caddy HTTPS; CSP stretta; cookie `HttpOnly; Secure; SameSite=Strict`; verifica hash indipendente lato client via `/rpc` su Besu. |
+| **Reverse Proxy & Reti** | **Caddy 2** | `caddy:2-alpine` | Terminazione HTTPS, security headers e CSP stretta ([Caddyfile](../../deploy/proxy/Caddyfile)), routing `/api/*` → `gateway`, `/rpc` → `besu-node-1` (read-only per `viem`), `/` → `web`; bridging esclusivo `edge-net` ↔ `chain-net`. |
+| **Database (x2 separati)** | **PostgreSQL** (`identity-db` + `certificate-db`) | `PostgreSQL 19` (`postgres:19`) | Due istanze isolate su `auth-net` e `cert-net` con schema ibrido (colonne relazionali + `BYTEA` `raw_json` + `JSONB`), `uuidv7()`, transazioni ACID, senza CAS esterno (vedi sotto e [ADR-02](#6-adr-02-persistenza-ibrida-postgresql-19-bytea--jsonb-vs-nosql--cas-esterno)). |
 | **SBOM & Vendored Check** | **Syft / Trivy + Go Hasher** | Latest pinned (digest) | Generazione CycloneDX JSON + confronto hash file sorgente contro catalogo librerie note per rilevare dipendenze vendored/rinominate. |
 | **SAST** | **Semgrep + Bandit** | Latest pinned (digest) | Esecuzione *language-agnostic* con `--disable-nosem` e `--ignore-nosec`, container `--network=none`, firma crittografica del report + esportazione evidenze `SASTFinding`. |
 | **DAST** | **OWASP ZAP** | Latest pinned (digest) | Perimetro v1: **webapp Python** (Flask, FastAPI, ecc.); avvio dell'app target in container sandbox effimero su `dast-sandbox-net` (`internal: true`) + baseline/API scan + firma del report. |
@@ -55,15 +56,15 @@ Shieldstral-1.0-3B calcola uno score di sicurezza continuo leggendo i **`logprob
   - Poiché i container Linux in Docker Desktop su macOS non hanno passthrough diretto verso Metal, `Shieldstral-1.0-3B` viene eseguito **nativamente sull'host macOS** tramite `deploy/scripts/run-shieldstral-macos.sh` (`llama-server` compilato con Metal o `mlx`), e `llm-analyzer` si collega via `GUARDRAIL_BASE_URL=http://host.docker.internal:11435/v1`.
 - **Modalità fallback CPU** (per CI o ambienti privi di GPU): attivabile puntando `GUARDRAIL_BASE_URL` a un container `llama.cpp` CPU-only.
 
-### 2.2 Hardening delle Due Istanze MongoDB 9.0 e Allineamento Threat Model
+### 2.2 Hardening delle Due Istanze PostgreSQL 19 e Allineamento Threat Model
 
 Le due istanze (`identity-db` su `auth-net` e `certificate-db` su `cert-net`) non condividono rete, credenziali né volumi:
 
-1. **Disabilitazione server-side JavaScript**: `security.javascriptEnabled: false` (`--noscripting`) su entrambi i `mongod.conf` per bloccare `$where`, `mapReduce` e qualsiasi esecuzione JS nel DB.
-2. **Trasporto ed autenticazione**: TLS interno abilitato, autenticazione `SCRAM-SHA-256`, utenti dedicati per singolo microservizio con principio del minimo privilegio (l'utente applicativo su `auth_audit_log` possiede i soli ruoli `insert` e `find`, senza `update`/`delete`).
-3. **Prevenzione NoSQL Injection**: uso esclusivo di struct Go tipizzate con `go.mongodb.org/mongo-driver/v2`, validazione rigorosa degli input che rigetta chiavi contenenti `$` o `.` provenienti dall'utente, e regole di validazione **`$jsonSchema`** imposte lato server su tutte le collection (`users`, `sessions`, `auth_audit_log`, `jobs`, `sboms`, `certificates`).
-4. **Password e Sessioni**: hashing con **Argon2id**, controllo password violate alla registrazione (`AC-EXT-LOGIN-01`), token di sessione a vita breve firmati con cookie `HttpOnly; Secure; SameSite=Strict`.
-5. **Nota di allineamento documentale (`AC-EXT-LOGIN-02`)**: in [03a_abuse_cases.tex](../latex/capitoli/03a_abuse_cases.tex) e nella tabella DUAL-STRIDE l'abuse case `AC-EXT-LOGIN-02` è attualmente formulato come *SQL Injection (CWE-89)*. Con l'adozione di MongoDB 9.0, tale controllo va aggiornato in relazione a **NoSQL Injection (CWE-943)** (query BSON tipizzate, rifiuto operatori `$`, `--noscripting`, `$jsonSchema` e pagine di errore custom), mantenendo invariata la classe di minaccia e la coerenza tra threat model e implementazione.
+1. **Trasporto ed autenticazione (`pg_hba.conf`)**: `ssl=on` con `ssl_min_protocol_version=TLSv1.3`, `hostnossl ... reject` per bloccare ogni connessione TCP in chiaro, `password_encryption=scram-sha-256` (`hostssl ... scram-sha-256`), verifica certificato CA lato client (`sslmode=verify-full`) e `--data-checksums` sui volumi `/var/lib/postgresql`.
+2. **Least Privilege & Immutabilità**: `REVOKE ALL ON SCHEMA public FROM PUBLIC` e ruoli applicativi dedicati (`auth_app` su `auth_audit_log` ha solo `SELECT, INSERT` append-only; `oracle_app` su `sboms` ha solo `SELECT, INSERT` senza `UPDATE`/`DELETE`).
+3. **Prevenzione SQL Injection (`CWE-89`)**: uso esclusivo di query parametrizzate (`$1, $2`) con `github.com/jackc/pgx/v5`, validazione rigorosa degli input in `src/services/pkg/validate/validate.go` (rifiuto byte nulli `\x00` e caratteri di controllo, canonicalizzazione URL, regex SHA) e vincoli `CHECK` su ogni tabella.
+4. **Password, Sessioni & Integrità Hash**: hashing con **Argon2id**, controllo password violate alla registrazione (`AC-EXT-LOGIN-01`), token di sessione a vita breve firmati con cookie `HttpOnly; Secure; SameSite=Strict`, e salvataggio in `BYTEA` (`raw_json`) dei byte canonici di certificato e SBOM per garantire corrispondenza deterministica con gli `SHA-256` ancorati su Besu.
+5. **Allineamento diretto con `AC-EXT-LOGIN-02`**: in [03a_abuse_cases.tex](../latex/capitoli/03a_abuse_cases.tex) e nella tabella DUAL-STRIDE l'abuse case `AC-EXT-LOGIN-02` è formulato come *SQL Injection (CWE-89)* con *parameterized queries*, *input validation* e *custom error pages*: l'adozione di PostgreSQL 19 + `pgx/v5` è allineata 1:1 con il threat model senza necessità di riscrivere la classe di minaccia.
 
 ---
 
@@ -73,6 +74,7 @@ Le due istanze (`identity-db` su `auth-net` e `certificate-db` su `cert-net`) no
 eth-adam/
 ├── README.md
 ├── .githooks/                              # Git hooks nativi via Docker (commit-msg, pre-commit, pre-push)
+├── .gitleaksignore                         # Eccezioni documentate per falsi positivi gitleaks
 ├── .hadolint.yaml                          # Regole linting/security per i Dockerfile
 ├── .github/
 │   └── workflows/
@@ -84,58 +86,62 @@ eth-adam/
 │   │   ├── architecture.md                 # Questo documento (architettura, struttura, UML, ADR)
 │   │   ├── api-contracts.md                # Contratti API pubbliche, mTLS interni e RPC Besu
 │   │   ├── openapi.yaml                    # Specifica OpenAPI 3.2.1 delle API pubbliche (/api/v1/*)
-│   │   ├── database.md                     # Schemi MongoDB 9.0, indici, $jsonSchema e ruoli RBAC
+│   │   ├── database.md                     # Schemi PostgreSQL 19 (relazionale + BYTEA + JSONB), indici e RBAC
 │   │   ├── eval_criteria.md
 │   │   └── steps.md
+│   ├── formal/
+│   │   ├── README.md                       # Istruzioni verifica formale PRISM
+│   │   ├── eth_adam_monitor.pm             # Modello Markov Chain (DTMC) per PRISM
+│   │   └── properties.pctl                 # Proprietà Safety e Guarantee/Response verificate in PRISM
 │   ├── iStar model/
 │   ├── latex/
 │   ├── questions/
 │   ├── risk_assessment/
 │   └── threat model/
 ├── deploy/                                 # Orchestrazione e configurazioni di deploy alla root
-│   ├── docker-compose.yml                  # Stack base (Besu QBFT x4, 2x MongoDB 9, Go services, Web, ZK)
+│   ├── .env.example                        # Template variabili d'ambiente
+│   ├── docker-compose.yml                  # Stack base (Besu QBFT x4, 2x PostgreSQL 19, Go services, Web, ZK)
 │   ├── docker-compose.cuda.yml             # Override Linux/Windows CUDA (container vLLM + Shieldstral)
 │   ├── docker-compose.macos.yml            # Override macOS Apple Silicon (host.docker.internal -> Metal)
 │   ├── docker-compose.dev.yml              # Override dev con hot-reload ibrido (Docker Compose Watch)
 │   ├── besu/
 │   │   ├── genesis.json                    # Configurazione catena QBFT privata
 │   │   └── nodes/                          # Chiavi e configurazioni node-1 .. node-4
-│   ├── mongo/
-│   │   ├── identity-mongod.conf            # javascriptEnabled: false, TLS, SCRAM-SHA-256
-│   │   ├── cert-mongod.conf                # javascriptEnabled: false, TLS, SCRAM-SHA-256
-│   │   ├── init-identity.js                # $jsonSchema users/sessions/auth_audit_log + ruoli least-privilege
-│   │   └── init-cert.js                    # $jsonSchema jobs/sboms/certificates + indici SHA-256
+│   ├── postgres/
+│   │   ├── docker-entrypoint-tls.sh        # Wrapper cross-platform permessi chiavi TLS per utente postgres
+│   │   ├── pg_hba.conf                     # Rifiuto TCP in chiaro (hostnossl reject) + hostssl scram-sha-256
+│   │   ├── init-identity.sh                # Schema users/sessions/auth_audit_log + ruolo append-only
+│   │   └── init-cert.sh                    # Schema jobs/sboms/certificates (BYTEA + JSONB) + ruolo least-privilege
 │   ├── proxy/
-│   │   ├── Caddyfile                       # TLS termination, CSP stretta, security headers, rate limiting
+│   │   ├── Caddyfile                       # TLS termination, CSP stretta, security headers, routing /api e /rpc
 │   │   └── Caddyfile.dev                   # Override dev per Vite HMR (script unsafe-inline + ws:/wss:)
 │   └── scripts/
-│       ├── setup.sh                        # Installazione cross-platform macOS/Linux (CA mTLS, chiavi, .env)
-│       ├── run-shieldstral-macos.sh        # Avvio nativo Shieldstral con accelerazione Metal su macOS
-│       └── setup.ps1                       # Supporto setup su Windows 11 Pro (PowerShell)
-├── formal/
-│   ├── eth_adam_monitor.pm                 # Modello Markov Chain / DTMC/CTMC per PRISM
-│   └── properties.pctl                     # Proprietà Safety e Guarantee/Response verificate in PRISM
+│       ├── setup.sh                        # Installazione cross-platform macOS/Linux/WSL2 (CA mTLS, chiavi, .env)
+│       └── run-shieldstral-macos.sh        # Avvio nativo Shieldstral con accelerazione Metal su macOS
 └── src/
-    ├── contracts/                          # Progetto Foundry (Solidity 0.8.x, OZ v5.7.x, Solhint)
+    ├── contracts/                          # Progetto Foundry (Solidity 0.8.28, OZ v5, Solhint)
+    │   ├── README.md
     │   ├── foundry.toml
     │   ├── .solhint.json
     │   ├── src/
     │   │   ├── interfaces/
     │   │   │   └── IZKVerifier.sol         # Astrazione comune per Groth16Verifier (zkVM) o IPrimusZKTLS (zkTLS)
     │   │   ├── CertificateRegistry.sol     # Registro certificati/SBOM, onlyOracle, expiresAt, revoked, isValid()
-    │   │   └── verifiers/                  # PrimusZKTLSAdapter.sol (attivo in v1); ZKVMVerifierAdapter.sol (futuro)
+    │   │   └── verifiers/
+    │   │       ├── PrimusZKTLSAdapter.sol  # Adapter zkTLS attivo in v1
+    │   │       └── MockZKVerifier.sol      # Adapter mock per test/sviluppo locale
     │   ├── script/
     │   │   └── Deploy.s.sol                # Script deploy su Besu QBFT
     │   └── test/
-    │       ├── CertificateRegistry.t.sol   # Unit + fuzz test Foundry
-    │       └── CertificateRegistry.invariants.t.sol
+    │       └── CertificateRegistry.t.sol   # Unit + fuzz test Foundry
     ├── services/
-    │   ├── go.mod                          # Modulo Go 1.27.x (go-ethereum, mongo-driver/v2, genai)
+    │   ├── go.mod                          # Modulo Go 1.27 (target: pgx/v5, go-ethereum, genai)
+    │   ├── go.Dockerfile                   # Dockerfile multi-stage distroless condiviso per i 9 servizi Go
     │   ├── .golangci.yml                   # Linter SWE & sicurezza (gosec, gocyclo, revive, bodyclose)
     │   ├── pkg/                            # Librerie Go condivise
     │   │   ├── mtls/                       # Caricamento certificati CA e client/server mTLS
     │   │   ├── crypto/                     # Firme attestazioni, SHA-256 canonico, verifica chiavi
-    │   │   ├── mongoutil/                  # Helper mongo-driver/v2 + sanitizzazione input anti-NoSQLi
+    │   │   ├── validate/                   # Sanitizzazione input, URL canonicalizer SSRF e validazione SHA
     │   │   ├── schema/                     # Tipi condivisi (Job, Attestation, Certificate, SBOM)
     │   │   └── errors/                     # Errori sicuri senza leak verso il client
     │   ├── gateway/                        # API Gateway / BFF (Go): routing, CSRF, error masking
@@ -143,8 +149,8 @@ eth-adam/
     │   ├── verifier/                       # Verifier Interface + Repo Fetcher hardened (PAT solo in RAM, pin SHA)
     │   ├── sbom-gen/                       # Wrapper Syft/Trivy + vendored-code hash detector (Go)
     │   ├── analyzers/
-    │   │   ├── sast/                       # Container Semgrep (--disable-nosem) + Bandit (--ignore-nosec) + signer
-    │   │   ├── dast/                       # Runner sandbox effimera su dast-sandbox-net + OWASP ZAP + signer
+    │   │   ├── sast/                       # Dockerfile + Go wrapper Semgrep (--disable-nosem) & Bandit (--ignore-nosec) + signer
+    │   │   ├── dast/                       # Dockerfile + Go runner sandbox effimera dast-sandbox-net + OWASP ZAP + signer
     │   │   └── llm/                        # Go: Tree-sitter AST strip -> Shieldstral guardrail -> Gemini + signer
     │   ├── zk-prover/                      # Microservizio isolato dietro interfaccia ZKProver (v1: zktls-py-sdk Python+Node)
     │   │   ├── pyproject.toml              # Configurazione ruff & bandit
@@ -153,21 +159,25 @@ eth-adam/
     │   │   └── app/main.py
     │   ├── oracle/                         # Off-Chain Oracle (Go): verifica firme/digest, storage CertDB, client Besu
     │   └── monitor/                        # Runtime Enforcement Monitor (Go): enforcement Safety & Guarantee/Response
-    └── web/                                # Svelte 5 / SvelteKit 3 + TypeScript + viem
+    └── web/                                # Svelte 5 / SvelteKit 3 / Vite 8 + TypeScript 6 + viem
+        ├── Dockerfile
         ├── package.json
+        ├── tsconfig.json
+        ├── vite.config.ts
         └── src/
+            ├── app.html
             ├── lib/
-            │   ├── blockchain/             # Client viem diretto su Besu per verifica indipendente hash & isValid()
-            │   └── api/                    # Client tipizzato verso Gateway (cookie sessione)
-            └── routes/                     # Login/Signup, Submit + Pre-Analysis Confirmation, Dashboard & Verifier
+            │   ├── blockchain/verify.ts    # Client viem diretto su Besu (/rpc) per verifica indipendente hash & isValid()
+            │   └── api/client.ts           # Client tipizzato verso Gateway (cookie sessione)
+            └── routes/                     # +layout.svelte, +page.svelte (Dashboard, Submit & Verifier)
 ```
 
 ### Ripartizione suggerita del lavoro (4 membri)
 
 1. **Blockchain & ZK**: `deploy/besu/`, `src/contracts/` (Foundry, OpenZeppelin, Solhint/Remix, EthTrust SL v2) e `src/services/zk-prover/`.
-2. **Auth, Gateway & Frontend**: `deploy/proxy/`, `deploy/mongo/init-identity.js`, `src/services/{auth,gateway}` e `src/web/` (Svelte 5 + verifica `viem`).
+2. **Auth, Gateway & Frontend**: `deploy/proxy/`, `deploy/postgres/init-identity.sh`, `src/services/{auth,gateway}` e `src/web/` (Svelte 5 + verifica `viem`).
 3. **Verifier, SBOM & Analizzatori**: `src/services/{verifier,sbom-gen,analyzers/{sast,dast,llm}}`, `deploy/docker-compose.{cuda,macos}.yml` e script Shieldstral.
-4. **Oracle, Runtime Monitor & Verifica Formale**: `deploy/mongo/init-cert.js`, `src/services/{oracle,monitor,pkg}`, `formal/` (PRISM) e `deploy/scripts/setup.sh`.
+4. **Oracle, Runtime Monitor & Verifica Formale**: `deploy/postgres/init-cert.sh`, `src/services/{oracle,monitor,pkg}`, `docs/formal/` (PRISM) e `deploy/scripts/setup.sh`.
 
 ---
 
@@ -175,21 +185,21 @@ eth-adam/
 
 ### 4.1 UML Deployment & Network Topology
 
-Il diagramma mostra la segregazione fisica e logica tra i container, le reti Docker `internal: true` e il canale esterno `viem` del browser per la verifica indipendente sulla blockchain.
+Il diagramma mostra la segregazione fisica e logica tra i container su **8 reti Docker** (**6 `internal: true`** + `edge-net` + `egress-net`) e il canale `/rpc` read-only tramite Caddy per la verifica indipendente `viem` del browser sulla blockchain senza attraversare Gateway, Oracle o Database.
 
 ```mermaid
 flowchart TB
     Browser["Browser Utente\n(Developer / Requester + viem)"]
 
     subgraph edge_net ["edge-net (esposta su HTTPS)"]
-        Proxy["Caddy / Nginx\n(TLS, CSP, Rate Limit)"]
+        Proxy["Caddy 2\n(TLS, CSP, Proxy /api e /rpc)"]
         WebApp["Web App\n(Svelte 5 / SvelteKit)"]
         Gateway["API Gateway / BFF\n(Go 1.27)"]
     end
 
     subgraph auth_net ["auth-net (internal: true)"]
         AuthSvc["Auth Service\n(Go + Argon2id + HIBP)"]
-        IdentityDB[("Identity DB\nMongoDB 9.0")]
+        IdentityDB[("Identity DB\nPostgreSQL 19")]
     end
 
     subgraph verifier_net ["verifier-net (internal: true)"]
@@ -205,10 +215,16 @@ flowchart TB
         TargetApp["Target Python Webapp Sandbox\n(Container Effimero Non-Root)"]
     end
 
-    subgraph llm_backends ["Guardrail & LLM Backends"]
+    subgraph llm_backends ["Guardrail Locali"]
         ShieldCUDA["Shieldstral vLLM\n(Container CUDA Linux/Win)"]
         ShieldMac["Shieldstral Host Metal\n(macOS host.docker.internal)"]
+    end
+
+    subgraph egress_net ["egress-net (traffico HTTPS controllato in uscita)"]
+        HIBP["HIBP API\n(k-anonymity SHA-1)"]
+        GitHub["github.com:443\n(Clone & Metadata)"]
         Gemini["Google Gemini API\n(HTTPS Egress)"]
+        Primus["Primus Attestors\n(zkTLS v1)"]
     end
 
     subgraph oracle_net ["oracle-net (internal: true)"]
@@ -218,23 +234,27 @@ flowchart TB
     end
 
     subgraph cert_net ["cert-net (internal: true)"]
-        CertDB[("Certificate & SBOM DB\nMongoDB 9.0")]
+        CertDB[("Certificate & SBOM DB\nPostgreSQL 19")]
     end
 
-    subgraph chain_net ["chain-net (internal: true + RPC read-only)"]
+    subgraph chain_net ["chain-net (internal: true)"]
         Besu["Hyperledger Besu QBFT\n(4 Validatori + CertificateRegistry.sol)"]
     end
 
-    Browser -->|"HTTPS (Cookie HttpOnly/Secure)"| Proxy
-    Browser -.->|"JSON-RPC read-only (viem verifica hash)"| Besu
+    Browser -->|"HTTPS /api & UI (Cookie HttpOnly/Secure)"| Proxy
+    Browser -.->|"HTTPS /rpc (viem verifica hash)"| Proxy
     Proxy --> WebApp
     Proxy --> Gateway
+    Proxy -.->|"JSON-RPC read-only (/rpc)"| Besu
 
     Gateway -->|"mTLS"| AuthSvc
-    AuthSvc -->|"TLS + SCRAM-SHA-256"| IdentityDB
-
     Gateway -->|"mTLS"| Verifier
+    Gateway -->|"mTLS (lettura/revoca cert)"| Oracle
+    AuthSvc -->|"TLS 1.3 + SCRAM-SHA-256"| IdentityDB
+    AuthSvc -->|"HTTPS (egress-net)"| HIBP
+
     Verifier --> Fetcher
+    Fetcher -->|"HTTPS (egress-net)"| GitHub
     Verifier -->|"Snapshot RO"| SBOMGen
     Verifier -->|"Snapshot RO"| SAST
     Verifier -->|"Snapshot RO"| DAST
@@ -242,23 +262,26 @@ flowchart TB
     Verifier -->|"Snapshot RO + SASTFindings"| LLM
 
     DAST -->|"Scan HTTP isolato"| TargetApp
-    LLM -->|"mTLS / HTTP locale"| ShieldCUDA
+    LLM -->|"HTTP interno (verifier-net)"| ShieldCUDA
     LLM -->|"host.docker.internal"| ShieldMac
-    LLM -->|"HTTPS (codice AST-stripped)"| Gemini
+    LLM -->|"HTTPS codice AST-stripped (egress-net)"| Gemini
 
     Verifier -->|"mTLS (Attestazioni Firmate)"| Oracle
-    Oracle -->|"mTLS"| ZKProver
+    Oracle -->|"HTTP interno (oracle-net)"| ZKProver
+    ZKProver -->|"HTTPS (egress-net)"| Primus
     Oracle -->|"mTLS"| Monitor
-    Oracle -->|"TLS + SCRAM-SHA-256"| CertDB
+    Oracle -->|"TLS 1.3 + SCRAM-SHA-256"| CertDB
     Monitor -->|"JSON-RPC (Signer / onlyOracle)"| Besu
 ```
+
+> **Nota sulla rete `egress-net`**: tutti i container con necessità di uscita verso Internet (`auth` → HIBP, `verifier` → GitHub, `llm-analyzer` → Gemini, `zk-prover` → Primus, `shieldstral-vllm` → download pesi Hugging Face) transitano su `egress-net`, lasciando completamente privi di uscita esterna i container su reti `internal: true` (`identity-db`, `certificate-db`, `besu-node-1..4`, `sbom-gen`, `sast-analyzer`, `dast-analyzer`, `monitor`).
 
 ### 4.2 UML Class Diagram — Modello di Dominio, Interfacce & Smart Contract
 
 ```mermaid
 classDiagram
     class User {
-        +ObjectId id
+        +UUID id
         +string username
         +string email
         +string passwordHashArgon2id
@@ -273,9 +296,18 @@ classDiagram
         REQUESTER
     }
 
+    class Session {
+        +UUID id
+        +string tokenHash
+        +UUID userId
+        +UserRole role
+        +time expiresAt
+        +time createdAt
+    }
+
     class AuthAuditEvent {
-        +ObjectId id
-        +ObjectId userId
+        +int64 id
+        +UUID userId
         +string eventType
         +string ipHash
         +time timestamp
@@ -398,6 +430,8 @@ classDiagram
     }
 
     User --> UserRole
+    User "1" --> "*" Session : owns
+    Session --> UserRole
     User "1" --> "*" AuthAuditEvent
     User "1" --> "*" AnalysisJob : submits
     AnalysisJob --> JobState
@@ -425,7 +459,7 @@ sequenceDiagram
     participant AN as SBOM / SAST / DAST / LLM + Shieldstral
     participant OR as Off-Chain Oracle & ZK Prover
     participant MN as Runtime Enforcement Monitor (Go)
-    participant DB as Certificate DB (MongoDB 9)
+    participant DB as Certificate DB (PostgreSQL 19)
     participant BC as Besu (CertificateRegistry.sol)
 
     U->>GW: Login (Argon2id + Session Cookie HttpOnly/Secure)
@@ -452,7 +486,7 @@ sequenceDiagram
     VF->>OR: Invia bundle (commitSHA, sourceDigest, SBOM, 3 attestazioni)
     OR->>OR: Verifica firme analizzatori e coerenza sourceDigest/commitSHA
     OR->>OR: Genera certHash + sbomHash + prova ZK (ZKProver)
-    OR->>DB: Salva SBOM e SecurityCertificate (content-addressed SHA-256)
+    OR->>DB: Salva SBOM e SecurityCertificate in transazione ACID (BYTEA raw_json + JSONB)
 
     OR->>MN: Richiesta ancoraggio on-chain (Safety + Guarantee check)
     alt Invarianti soddisfatti (3 PASS, firme OK, ZK OK, entro timeout T)
@@ -474,7 +508,7 @@ sequenceDiagram
 
 ### 4.4 UML State Machine Diagram & Proprietà Formali PRISM
 
-Questo diagramma definisce esattamente la macchina a stati governata dal **Runtime Enforcement Monitor** e modellata nel file PRISM `formal/eth_adam_monitor.pm`.
+Questo diagramma definisce esattamente la macchina a stati governata dal **Runtime Enforcement Monitor** e modellata nel file PRISM [docs/formal/eth_adam_monitor.pm](../formal/eth_adam_monitor.pm).
 
 ```mermaid
 stateDiagram-v2
@@ -507,7 +541,7 @@ stateDiagram-v2
     REJECTED --> [*]
 ```
 
-#### Proprietà formali per Runtime Enforcement Monitor e PRISM (`formal/properties.pctl`)
+#### Proprietà formali per Runtime Enforcement Monitor e PRISM ([docs/formal/properties.pctl](../formal/properties.pctl))
 
 1. **Safety** (*nessun certificato viene mai registrato on-chain senza tutte le garanzie crittografiche e di analisi*):
    - Invariante temporale: `G !(state = CERTIFIED & (!sast_pass | !dast_pass | !llm_pass | !sigs_valid | !zk_valid | !digest_match | injection_detected))`
@@ -550,13 +584,32 @@ Poiché il professore ha proposto **zkVM** come alternativa a **zkTLS (`zktls-py
 
 ---
 
-## 6. Matrice di Tracciabilità Controlli DUAL-STRIDE -> Architettura
+## 6. ADR-02: Persistenza Ibrida PostgreSQL 19 (`BYTEA` + `JSONB`) vs NoSQL / CAS Esterno
+
+La strategia di persistenza off-chain di `eth-adam` rifiuta sia un Content-Addressable Storage esterno (IPFS / MinIO) sia uno storage puramente documentale NoSQL (MongoDB), adottando due istanze **PostgreSQL 19** (`identity-db` e `certificate-db`) con **schema ibrido relazionale + `BYTEA` + `JSONB`** (specifica dettagliata in [database.md](./database.md)).
+
+### Motivazioni architetturali e di sicurezza
+
+1. **Assenza di CAS esterno (IPFS / MinIO)**:
+   - Applica il principio *Economy of Mechanism* (Saltzer & Schroeder): evita componenti e daemon dedicati aggiuntivi riducendo la superficie d'attacco e la complessità di deploy.
+   - Evita la pubblicazione o replica non intenzionale di SBOM o metadati di repository privati su nodi IPFS e centralizza controllo accessi e integrità sullo stesso livello di fiducia dell'Oracle (`cert-net`).
+2. **PostgreSQL 19 vs NoSQL (MongoDB)**:
+   - **Allineamento diretto con il Threat Model (`AC-EXT-LOGIN-02`)**: l'abuse case in [03a_abuse_cases.tex](../latex/capitoli/03a_abuse_cases.tex) modella la minaccia come *SQL Injection (`CWE-89`)* mitigata tramite query parametrizzate (`$1, $2` in `github.com/jackc/pgx/v5`), input validation ([validate.go](../../src/services/pkg/validate/validate.go)) e custom error masking su `Gateway`.
+   - **Transazioni ACID su singola istanza**: `oracle` persiste in un'unica transazione atomica `jobs`, `sboms` e `certificates` senza richiedere la configurazione di replica set né gestione eventual-consistency tra documenti correlati.
+   - **Privilegi SQL granulari e immutabilità nativa**: dopo `REVOKE ALL ON SCHEMA public FROM PUBLIC`, il ruolo `auth_app` su `auth_audit_log` e `oracle_app` su `sboms` dispongono esclusivamente di `SELECT` e `INSERT` (`audit log` strettamente append-only e SBOM immutabili a livello di database), uniti a `uuidv7()` nativo (PG 18+/19), vincoli `CHECK` su digest SHA/stati/timestamp, TLS 1.3 obbligatorio, `scram-sha-256` e `--data-checksums`.
+3. **Schema ibrido (`colonne fisse` + `BYTEA raw_json` + `JSONB`)**:
+   - **`raw_json BYTEA NOT NULL`**: preserva i byte JSON canonici esatti su cui `oracle` ha calcolato `cert_hash_sha256` e `sbom_hash_sha256` ancorati su Besu. In questo modo il browser (`viem`) ricalcola lo `SHA-256` sugli stessi byte senza rischi di ri-serializzazione (ordine chiavi, whitespace o precisione timestamp) né conflitti con chiavi CycloneDX prefissate con `$` come `"$schema"`.
+   - **`details` / `metadata JSONB`**: consente di estendere dati semi-strutturati (`SASTFindings`, attestazioni, match vendored, dettagli errore e audit) mantenendo la flessibilità evolutiva di un database documentale senza dover riscrivere migrazioni DDL ad ogni modifica dei payload applicativi.
+
+---
+
+## 7. Matrice di Tracciabilità Controlli DUAL-STRIDE -> Architettura
 
 | ID Controllo | Controllo scelto nel Threat Model | Implementazione concreta nell'architettura |
 | :--- | :--- | :--- |
 | `AC-EXT-LOGIN-01` | Breached-password check at signup | `Auth Service` interroga API HIBP (k-anonymity su prefisso SHA-1 a 5 char) alla registrazione + policy lunghezza minima e hashing **Argon2id**. |
-| `AC-EXT-LOGIN-02` | Parameterized queries, input validation, custom error pages *(aggiornato per MongoDB 9.0 -> CWE-943)* | `mongo-driver/v2` con struct BSON tipizzate, rigetto chiavi `$`, `security.javascriptEnabled: false`, `$jsonSchema` su collection e error masking su `Gateway`. |
-| `AC-INT-LOGIN-01` | Short-lived signed tokens (`HttpOnly`/`Secure`) + immutable auth audit logging + chiave protetta | Cookie `HttpOnly; Secure; SameSite=Strict` a breve scadenza, chiave di firma isolata in `Auth Service`, `auth_audit_log` con permessi DB solo `insert`/`find`. |
+| `AC-EXT-LOGIN-02` | Parameterized queries, input validation, custom error pages *(SQLi `CWE-89` su PostgreSQL 19)* | `pgx/v5` con query parametrizzate (`$1, $2`), [validate.go](../../src/services/pkg/validate/validate.go), `CHECK` constraint e error masking su `Gateway`. |
+| `AC-INT-LOGIN-01` | Short-lived signed tokens (`HttpOnly`/`Secure`) + immutable auth audit logging + chiave protetta | Cookie `HttpOnly; Secure; SameSite=Strict` a breve scadenza, chiave di firma isolata in `Auth Service`, `auth_audit_log` con permessi PostgreSQL solo `SELECT` e `INSERT` (append-only, senza `UPDATE`/`DELETE`). |
 | `AC-INT-CODE-01` | Strip comments/strings e passaggio code slice come untrusted data | Pipeline `LLM Analyzer`: parsing AST (**Tree-sitter**) per rimuovere commenti/docstring -> assemblaggio payload (`codeSlice` + `SASTFindings`) -> guardrail locale **Shieldstral-1.0-3B** sull'intero input combinato (*fail-closed*) -> prompt strutturato Gemini con delimitatori rigidi. |
 | `AC-EXT-SBOM-01` | Client-side hash verification contro SBOM e attestazioni on-chain | Modulo `viem` nella web app **Svelte 5** ricalcola SHA-256 del file SBOM scaricato e lo confronta con `sbomHash` letto direttamente da Besu. |
 | `AC-INT-SBOM-01` | Hash-based vendored-code detection durante generazione SBOM | `sbom-gen` abbina Syft/Trivy a uno scanner SHA-256 sui file sorgente confrontato contro firme di librerie note per intercettare copie rinominate. |
@@ -570,7 +623,7 @@ Poiché il professore ha proposto **zkVM** come alternativa a **zkTLS (`zktls-py
 
 ---
 
-## 7. Quality Gate SWE, Commit Checker & CI/CD
+## 8. Quality Gate SWE, Commit Checker & CI/CD
 
 Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità controllata, sicurezza statica) e impedire l'introduzione di segreti o regressioni nel repository, sono attivi due livelli di controllo:
 
@@ -593,13 +646,13 @@ Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità c
      - `infra-and-scripts` (`shellcheck`, `hadolint`, `docker compose config`)
    - **Enforcement su GitHub**: su *Settings → Rules → Rulesets* per il branch `main`, abilitare **Require a pull request before merging** e **Require status checks to pass** selezionando i job della CI affinché GitHub rifiuti automaticamente merge o commit non conformi.
 
-### 7.1 Workflow di Sviluppo con Hot-Reload (`Docker Compose Watch`)
+### 8.1 Workflow di Sviluppo con Hot-Reload (`Docker Compose Watch`)
 
 Per sviluppare in parallelo senza installare toolchain locali e senza indebolire i container di produzione (`distroless`, `read_only: true`, CSP stretta in `Caddyfile`), l'override [deploy/docker-compose.dev.yml](../../deploy/docker-compose.dev.yml) abilita `docker compose watch` con modalità ibrida:
 
 - **Frontend Svelte 5 (`web`)**: target BuildKit `dev` con `vite dev` e `action: sync` (`HMR < 200 ms`) dietro [deploy/proxy/Caddyfile.dev](../../deploy/proxy/Caddyfile.dev); rebuild automatico solo su modifica di `package.json`.
 - **`zk-prover` (Python)**: `uvicorn --reload` su `/app/app` con `action: sync` (`< 1 s`); rebuild automatico solo su modifica di `requirements.txt`.
-- **9 microservizi Go**: mantengono `distroless` e `read_only: true`; su salvataggio del sorgente del servizio (o di `pkg/` / `go.mod`), `compose watch` esegue un `rebuild` incrementale sfruttando la cache BuildKit (`/go/pkg/mod`, `/root/.cache/go-build`) senza riavviare Besu, MongoDB o Caddy.
+- **9 microservizi Go**: mantengono `distroless` e `read_only: true`; su salvataggio del sorgente del servizio (o di `pkg/` / `go.mod`), `compose watch` esegue un `rebuild` incrementale sfruttando la cache BuildKit (`/go/pkg/mod`, `/root/.cache/go-build`) senza riavviare Besu, PostgreSQL o Caddy.
 
 ```bash
 # macOS (Apple Silicon, dopo ./deploy/scripts/run-shieldstral-macos.sh)

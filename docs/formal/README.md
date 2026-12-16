@@ -10,5 +10,5 @@ I file in questa directory modellano gli stati del **Runtime Enforcement Monitor
 Con PRISM installato:
 
 ```bash
-prism formal/eth_adam_monitor.pm formal/properties.pctl
+prism docs/formal/eth_adam_monitor.pm docs/formal/properties.pctl
 ```

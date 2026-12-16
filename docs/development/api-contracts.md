@@ -3,7 +3,7 @@
 Documento contrattuale di riferimento per lo sviluppo in parallelo dei microservizi Go, del prover Python/Node, degli smart contract Solidity e del frontend Svelte 5.
 
 - Specifica formale delle API pubbliche: [openapi.yaml](./openapi.yaml)
-- Schemi database MongoDB 9.0: [database.md](./database.md)
+- Schemi database PostgreSQL 19: [database.md](./database.md)
 - Architettura, UML e threat traceability: [architecture.md](./architecture.md)
 
 ---
@@ -14,7 +14,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 - **Trasporto & Proxy**: Caddy ([Caddyfile](../../deploy/proxy/Caddyfile)) termina HTTPS su `:443`, applica `HSTS`, `CSP` stretta, `X-Frame-Options: DENY` e instrada `/api/*` verso `gateway:8080`, `/rpc` verso `besu-node-1:8545`, tutto il resto verso `web:3000`.
 - **Sessioni (`AC-INT-LOGIN-01`)**: cookie firmato `__Host-session` con attributi `Path=/; HttpOnly; Secure; SameSite=Strict`. Nessun JWT in `localStorage` o `sessionStorage`.
 - **Protezione CSRF / Fetch Metadata**: tutte le richieste mutanti (`POST`, `PUT`, `PATCH`, `DELETE`) su `/api/v1/*` (eccetto `/api/v1/auth/login` e `/api/v1/auth/register`) devono verificare l'header `Sec-Fetch-Site` (`same-origin` oppure `none` solo per test CLI non-browser) oltre alla validità della sessione.
-- **Gestione PAT GitHub**: il token `githubToken` opzionale viaggia **solo via HTTPS/mTLS in RAM**, non viene mai salvato su MongoDB né stampato nei log (`access log` o `internal-error`), e viene azzerato prima del dispatch ai worker di analisi.
+- **Gestione PAT GitHub**: il token `githubToken` opzionale viaggia **solo via HTTPS/mTLS in RAM**, non viene mai salvato su PostgreSQL né stampato nei log (`access log` o `internal-error`), e viene azzerato prima del dispatch ai worker di analisi.
 - **Error Masking (`AC-EXT-LOGIN-02`)**: tutte le risposte di errore JSON usano esclusivamente [errors.go](../../src/services/pkg/errors/errors.go):
   ```json
   {
@@ -27,7 +27,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 - **TLS 1.3 Mutuo Obbligatorio**: tutti i servizi Go interni espongono `:8443` tramite [mtls.go](../../src/services/pkg/mtls/mtls.go) con `MinVersion: tls.VersionTLS13` e `ClientAuth: tls.RequireAndVerifyClientCert` contro `ca.crt` generata da [setup.sh](../../deploy/scripts/setup.sh).
 - **Verifica identità chiamante (Least Privilege)**: ogni servizio verifica che il `CommonName` (CN) del certificato client rientri tra i soli chiamanti autorizzati in matrice.
 - **Correlazione**: `gateway` genera o propaga `X-Request-ID` (UUIDv4) verso tutti i microservizi.
-- **Sanitizzazione Input (`CWE-943`)**: ogni body JSON viene decodificato con `http.MaxBytesReader` e validato tramite [sanitize.go](../../src/services/pkg/mongoutil/sanitize.go) rifiutando chiavi con prefisso `$`, punti `.` non ammessi e byte nulli `\x00`.
+- **Sanitizzazione Input & Anti-SQLi (`CWE-89`)**: ogni body JSON viene decodificato con `http.MaxBytesReader`, validato tramite [validate.go](../../src/services/pkg/validate/validate.go) rifiutando byte nulli `\x00` e caratteri di controllo non ammessi, e salvato esclusivamente tramite query SQL parametrizzate (`pgx/v5`).
 
 ### 1.3 Tabella Codici Errore Standard
 
@@ -36,7 +36,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 | `400` | `BAD_REQUEST` / `INVALID_JSON` | Payload malformato, superato `MaxBytesReader` o campo mancante. |
 | `400` | `INVALID_REPO_URL` | URL non conforme a `https://github.com/<owner>/<repo>` o blocco SSRF. |
 | `400` | `INVALID_COMMIT_SHA` | `commitSha` non esattamente 40 caratteri esadecimali lowercase. |
-| `400` | `UNSAFE_INPUT` | Rilevati caratteri/operatori NoSQL (`$`, `.`, `\x00`). |
+| `400` | `UNSAFE_INPUT` | Rilevati byte nulli (`\x00`) o caratteri di controllo non ammessi. |
 | `401` | `UNAUTHORIZED` | Credenziali errate o cookie `__Host-session` assente/scaduto. |
 | `403` | `FORBIDDEN` | Ruolo/proprietà insufficiente sul job o controllo CSRF fallito. |
 | `404` | `NOT_FOUND` | Job, certificato o SBOM inesistente. |
@@ -252,7 +252,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
     1. Verifica firme Ed25519 delle 3 attestazioni contro le chiavi pubbliche in `KEYS_DIR` e coerenza `jobId`, `commitSha`, `sourceDigest`.
     2. Calcola i byte canonici del `SecurityCertificate` e il relativo `certHashSha256`.
     3. Invoca `zk-prover /prove`.
-    4. Persiste `sboms`, `certificates` e aggiornamento `jobs` su `certificate-db` (MongoDB 9.0).
+    4. Persiste `sboms`, `certificates` (`raw_json BYTEA` + `metadata JSONB`) e aggiornamento `jobs` su `certificate-db` (PostgreSQL 19) in una singola transazione ACID.
     5. Invia bundle completo a `monitor /v1/monitor/enforce`.
   - Response `200`: `{ "jobId": "...", "state": "CERTIFIED", "certHashSha256": "...", "sbomHashSha256": "...", "txHash": "0x..." }` oppure stato `REJECTED` se bloccato dal Monitor.
 - **Endpoint lettura & revoca** (usati da `gateway`):
@@ -308,4 +308,4 @@ Implementato in [verify.ts](../../src/web/src/lib/blockchain/verify.ts):
 | **1. Blockchain & ZK** | `CertificateRegistry.sol`, `IZKVerifier`, `zk-prover` (`POST /prove`) | Besu QBFT (`:8545`), `ZKTLS_MODE=mock \| primus` | `MockZKVerifier` + `ZKTLS_MODE=mock` |
 | **2. Auth, Gateway & Web** | `auth` (`:8443`), `gateway` (`/api/v1/*`), UI Svelte 5 + `viem` | `identity-db`, `verifier`, `oracle`, `/rpc` Besu | Mock HTTP su `verifier/oracle` per provare UI login e submit |
 | **3. Verifier, SBOM & Analizzatori** | `verifier`, `sbom-gen`, `sast`, `dast` (Python webapps), `llm` (+ Shieldstral) | GitHub HTTPS, Gemini API, `oracle` (`POST /v1/oracle/attest`) | Mock HTTP OpenAI per Shieldstral (come in [guardrail_test.go](../../src/services/analyzers/llm/guardrail_test.go)) |
-| **4. Oracle, Monitor & PRISM** | `oracle`, `monitor` (`POST /v1/monitor/enforce`), `formal/*.pm` | `certificate-db`, `zk-prover`, `CertificateRegistry.sol` | Fixture firmate Ed25519 in Go (come in [enforcer_test.go](../../src/services/monitor/enforcer_test.go)) |
+| **4. Oracle, Monitor & PRISM** | `oracle`, `monitor` (`POST /v1/monitor/enforce`), `docs/formal/*.pm` | `certificate-db`, `zk-prover`, `CertificateRegistry.sol` | Fixture firmate Ed25519 in Go (come in [enforcer_test.go](../../src/services/monitor/enforcer_test.go)) |

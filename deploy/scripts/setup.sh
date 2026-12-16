@@ -49,7 +49,7 @@ else
   echo "[1/4] ${ENV_FILE} già presente, salto."
 fi
 
-# 2. Genera CA interna + certificati mTLS per i servizi e TLS per MongoDB
+# 2. Genera CA interna + certificati mTLS per i servizi e TLS per PostgreSQL 19
 if [[ ! -f "${CERTS_DIR}/ca.crt" ]]; then
   echo "[2/4] Generazione CA interna e certificati mTLS..."
   openssl req -x509 -newkey rsa:4096 -days 365 -nodes \
@@ -78,11 +78,6 @@ if [[ ! -f "${CERTS_DIR}/ca.crt" ]]; then
     chmod 644 "${CERTS_DIR}/${svc}.crt"
     chmod 600 "${CERTS_DIR}/${svc}.key"
   done
-
-  # MongoDB richiede certificateKeyFile con cert + key concatenati
-  cat "${CERTS_DIR}/identity-db.crt" "${CERTS_DIR}/identity-db.key" > "${CERTS_DIR}/identity-db.pem"
-  cat "${CERTS_DIR}/certificate-db.crt" "${CERTS_DIR}/certificate-db.key" > "${CERTS_DIR}/certificate-db.pem"
-  chmod 600 "${CERTS_DIR}/identity-db.pem" "${CERTS_DIR}/certificate-db.pem"
 else
   echo "[2/4] Certificati mTLS già presenti, salto."
 fi
@@ -114,7 +109,7 @@ if [[ ! -f "${BESU_NODES_DIR}/node-1/key" ]]; then
   }
 }
 JSON
-    docker run --rm -v "${TMP_QBFT}:/work" "${BESU_IMAGE:-hyperledger/besu:26}" \
+    docker run --rm --user "$(id -u):$(id -g)" -v "${TMP_QBFT}:/work" "${BESU_IMAGE:-hyperledger/besu:26.12.0}" \
       operator generate-blockchain-config \
       --config-file=/work/qbftConfig.json \
       --to=/work/networkFiles \

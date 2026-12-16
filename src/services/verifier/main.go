@@ -7,8 +7,8 @@ import (
 	"os"
 
 	apierr "eth-adam/services/pkg/errors"
-	"eth-adam/services/pkg/mongoutil"
 	"eth-adam/services/pkg/mtls"
+	"eth-adam/services/pkg/validate"
 )
 
 func main() {
@@ -27,13 +27,13 @@ func main() {
 			apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Payload non valido.", err)
 			return
 		}
-		canonical, owner, repo, err := mongoutil.CanonicalizeGitHubRepoURL(req.RepoURL)
+		canonical, owner, repo, err := validate.CanonicalizeGitHubRepoURL(req.RepoURL)
 		if err != nil {
 			apierr.WritePublic(w, http.StatusBadRequest, "INVALID_REPO", err.Error(), nil)
 			return
 		}
 		if req.CommitSHA != "" {
-			if err := mongoutil.ValidateCommitSHA(req.CommitSHA); err != nil {
+			if err := validate.CommitSHA(req.CommitSHA); err != nil {
 				apierr.WritePublic(w, http.StatusBadRequest, "INVALID_COMMIT_SHA", err.Error(), nil)
 				return
 			}

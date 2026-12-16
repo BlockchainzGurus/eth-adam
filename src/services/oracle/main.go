@@ -18,7 +18,7 @@ func main() {
 		// TODO:
 		// 1) Verificare le firme Ed25519 delle 3 attestazioni (SAST+DAST+LLM) e coerenza sourceDigest/commitSHA (AC-EXT-CERT-02, AC-INT-CERT-01).
 		// 2) Chiamare zk-prover (/prove) per generare la prova zkTLS (ZKTLS_MODE=mock|primus).
-		// 3) Salvare SBOM e SecurityCertificate in certificate-db (MongoDB 9.0, content-addressed SHA-256).
+		// 3) Salvare sboms, certificates (con raw_json BYTEA e metadata JSONB) e aggiornamento jobs in certificate-db (PostgreSQL 19) in un'unica transazione ACID via pgx/v5.
 		// 4) Sottomettere al Runtime Enforcement Monitor per la transazione su Hyperledger Besu.
 		apierr.WritePublic(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Off-Chain Oracle in fase di completamento.", nil)
 	})

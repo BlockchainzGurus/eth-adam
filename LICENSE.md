@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Alessandro Stella, Gabriele Vianello, Serena Stefano, and Nicola De Cinque
+Copyright (c) 2026 Nicola De Cinque, Serena Stefano, Alessandro Stella, and Gabriele Vianello
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

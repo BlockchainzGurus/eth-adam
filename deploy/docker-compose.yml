@@ -92,33 +92,63 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=auth
-      - MONGO_URI=mongodb://${IDENTITY_DB_APP_USER:-auth_app}:${IDENTITY_DB_APP_PASS:-CHANGE_ME_IDENTITY_APP}@identity-db:27017/eth_adam_identity?tls=true&tlsCAFile=/etc/eth-adam/certs/ca.crt
+      - DATABASE_URL=postgres://${IDENTITY_DB_APP_USER:-auth_app}:${IDENTITY_DB_APP_PASS:-CHANGE_ME_IDENTITY_APP}@identity-db:5432/eth_adam_identity?sslmode=verify-full&sslrootcert=/etc/eth-adam/certs/ca.crt
       - JWT_TTL=${JWT_TTL:-15m}
       - HIBP_ENABLED=${HIBP_ENABLED:-true}
       - TLS_CERT_DIR=/etc/eth-adam/certs
     volumes:
       - ./certs:/etc/eth-adam/certs:ro
     depends_on:
-      - identity-db
+      identity-db:
+        condition: service_healthy
     networks:
       - auth-net
       - egress-net
 
   identity-db:
-    image: ${MONGO_IMAGE:-mongo:9.0}
+    image: ${POSTGRES_IMAGE:-postgres:19}
     restart: unless-stopped
-    command: ["mongod", "--config", "/etc/mongo/mongod.conf"]
+    entrypoint: ["/usr/local/bin/docker-entrypoint-tls.sh"]
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_cert_file=/run/pg-tls/server.crt
+      - -c
+      - ssl_key_file=/run/pg-tls/server.key
+      - -c
+      - ssl_ca_file=/run/pg-tls/ca.crt
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
     environment:
-      - MONGO_INITDB_ROOT_USERNAME=${IDENTITY_DB_ROOT_USER:-root_identity}
-      - MONGO_INITDB_ROOT_PASSWORD=${IDENTITY_DB_ROOT_PASS:-CHANGE_ME_IDENTITY_ROOT}
-      - MONGO_INITDB_DATABASE=eth_adam_identity
+      - POSTGRES_USER=${IDENTITY_DB_ROOT_USER:-root_identity}
+      - POSTGRES_PASSWORD=${IDENTITY_DB_ROOT_PASS:-CHANGE_ME_IDENTITY_ROOT}
+      - POSTGRES_DB=eth_adam_identity
+      - POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --data-checksums
+      - PG_TLS_NAME=identity-db
       - IDENTITY_DB_APP_USER=${IDENTITY_DB_APP_USER:-auth_app}
       - IDENTITY_DB_APP_PASS=${IDENTITY_DB_APP_PASS:-CHANGE_ME_IDENTITY_APP}
     volumes:
-      - ./mongo/identity-mongod.conf:/etc/mongo/mongod.conf:ro
-      - ./mongo/init-identity.js:/docker-entrypoint-initdb.d/init-identity.js:ro
-      - ./certs:/etc/eth-adam/certs:ro
-      - identity-db-data:/data/db
+      - ./postgres/docker-entrypoint-tls.sh:/usr/local/bin/docker-entrypoint-tls.sh:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/init-identity.sh:/docker-entrypoint-initdb.d/01-init-identity.sh:ro
+      - ./certs:/etc/eth-adam/certs-ro:ro
+      - identity-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - auth-net
 
@@ -303,7 +333,7 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=oracle
-      - MONGO_URI=mongodb://${CERT_DB_APP_USER:-oracle_app}:${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}@certificate-db:27017/eth_adam_certs?tls=true&tlsCAFile=/etc/eth-adam/certs/ca.crt
+      - DATABASE_URL=postgres://${CERT_DB_APP_USER:-oracle_app}:${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}@certificate-db:5432/eth_adam_certs?sslmode=verify-full&sslrootcert=/etc/eth-adam/certs/ca.crt
       - ZK_PROVER_URL=http://zk-prover:8090
       - MONITOR_URL=https://monitor:8443
       - CERT_VALIDITY_DAYS=${CERT_VALIDITY_DAYS:-90}
@@ -313,29 +343,61 @@ services:
       - ./certs:/etc/eth-adam/certs:ro
       - ./keys:/etc/eth-adam/keys:ro
     depends_on:
-      - certificate-db
-      - zk-prover
-      - monitor
+      certificate-db:
+        condition: service_healthy
+      zk-prover:
+        condition: service_started
+      monitor:
+        condition: service_started
     networks:
       - verifier-net
       - oracle-net
       - cert-net
 
   certificate-db:
-    image: ${MONGO_IMAGE:-mongo:9.0}
+    image: ${POSTGRES_IMAGE:-postgres:19}
     restart: unless-stopped
-    command: ["mongod", "--config", "/etc/mongo/mongod.conf"]
+    entrypoint: ["/usr/local/bin/docker-entrypoint-tls.sh"]
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_cert_file=/run/pg-tls/server.crt
+      - -c
+      - ssl_key_file=/run/pg-tls/server.key
+      - -c
+      - ssl_ca_file=/run/pg-tls/ca.crt
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
     environment:
-      - MONGO_INITDB_ROOT_USERNAME=${CERT_DB_ROOT_USER:-root_cert}
-      - MONGO_INITDB_ROOT_PASSWORD=${CERT_DB_ROOT_PASS:-CHANGE_ME_CERT_ROOT}
-      - MONGO_INITDB_DATABASE=eth_adam_certs
+      - POSTGRES_USER=${CERT_DB_ROOT_USER:-root_cert}
+      - POSTGRES_PASSWORD=${CERT_DB_ROOT_PASS:-CHANGE_ME_CERT_ROOT}
+      - POSTGRES_DB=eth_adam_certs
+      - POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --data-checksums
+      - PG_TLS_NAME=certificate-db
       - CERT_DB_APP_USER=${CERT_DB_APP_USER:-oracle_app}
       - CERT_DB_APP_PASS=${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}
     volumes:
-      - ./mongo/cert-mongod.conf:/etc/mongo/mongod.conf:ro
-      - ./mongo/init-cert.js:/docker-entrypoint-initdb.d/init-cert.js:ro
-      - ./certs:/etc/eth-adam/certs:ro
-      - cert-db-data:/data/db
+      - ./postgres/docker-entrypoint-tls.sh:/usr/local/bin/docker-entrypoint-tls.sh:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/init-cert.sh:/docker-entrypoint-initdb.d/01-init-cert.sh:ro
+      - ./certs:/etc/eth-adam/certs-ro:ro
+      - cert-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - cert-net
 
@@ -374,7 +436,7 @@ services:
   # Hyperledger Besu QBFT Private Blockchain (4 Validators = 3f+1)
   # ============================================================================
   besu-node-1:
-    image: ${BESU_IMAGE:-hyperledger/besu:26}
+    image: ${BESU_IMAGE:-hyperledger/besu:26.12.0}
     restart: unless-stopped
     command:
       - --data-path=/opt/besu/data
@@ -395,7 +457,7 @@ services:
       - chain-net
 
   besu-node-2:
-    image: ${BESU_IMAGE:-hyperledger/besu:26}
+    image: ${BESU_IMAGE:-hyperledger/besu:26.12.0}
     restart: unless-stopped
     command:
       - --data-path=/opt/besu/data
@@ -413,7 +475,7 @@ services:
       - chain-net
 
   besu-node-3:
-    image: ${BESU_IMAGE:-hyperledger/besu:26}
+    image: ${BESU_IMAGE:-hyperledger/besu:26.12.0}
     restart: unless-stopped
     command:
       - --data-path=/opt/besu/data
@@ -431,7 +493,7 @@ services:
       - chain-net
 
   besu-node-4:
-    image: ${BESU_IMAGE:-hyperledger/besu:26}
+    image: ${BESU_IMAGE:-hyperledger/besu:26.12.0}
     restart: unless-stopped
     command:
       - --data-path=/opt/besu/data

@@ -1,25 +1,32 @@
-# Documentazione Database & Hardening MongoDB 9.0 — `eth-adam`
+# Documentazione Database & Hardening PostgreSQL 19 — `eth-adam`
 
-Specifica degli schemi BSON, delle regole `$jsonSchema`, degli indici e dei ruoli *least-privilege* delle due istanze **MongoDB 9.0** fisicamente separate (`identity-db` e `certificate-db`).
+Specifica degli schemi relazionali ibridi (**colonne fisse + `BYTEA` + `JSONB`**), dei vincoli `CHECK`, degli indici, della configurazione TLS/SCRAM e dei ruoli *least-privilege* delle due istanze **PostgreSQL 19** (`postgres:19`) fisicamente separate (`identity-db` e `certificate-db`).
 
-- Script di inizializzazione: [init-identity.js](../../deploy/mongo/init-identity.js), [init-cert.js](../../deploy/mongo/init-cert.js)
-- Configurazioni demone: [identity-mongod.conf](../../deploy/mongo/identity-mongod.conf), [cert-mongod.conf](../../deploy/mongo/cert-mongod.conf)
-- Helper sanitizzazione Go (`CWE-943`): [sanitize.go](../../src/services/pkg/mongoutil/sanitize.go)
+- Script di inizializzazione: [init-identity.sh](../../deploy/postgres/init-identity.sh), [init-cert.sh](../../deploy/postgres/init-cert.sh)
+- Policy HBA e wrapper TLS: [pg_hba.conf](../../deploy/postgres/pg_hba.conf), [docker-entrypoint-tls.sh](../../deploy/postgres/docker-entrypoint-tls.sh)
+- Helper validazione Go (`CWE-89` / SSRF / SHA): [validate.go](../../src/services/pkg/validate/validate.go)
 
 ---
 
-## 1. Segregazione Fisica & Hardening Comuni
+## 1. Segregazione Fisica, Hardening & Architettura Ibrida
 
 Le due istanze non condividono rete Docker, volumi, chiavi TLS né credenziali:
 
 | Parametro | `identity-db` (`eth_adam_identity`) | `certificate-db` (`eth_adam_certs`) |
 | :--- | :--- | :--- |
 | **Rete Docker isolata** | `auth-net` (`internal: true`) | `cert-net` (`internal: true`) |
-| **Microservizi ammessi** | Solo `auth` | Solo `oracle` (`verifier` legge/scrive via mTLS se necessario o tramite `oracle`) |
-| **Trasporto (`net.tls.mode`)** | `requireTLS` (`ca.crt` + `identity-db.pem`) | `requireTLS` (`ca.crt` + `certificate-db.pem`) |
-| **Autenticazione** | `authorization: enabled` (`SCRAM-SHA-256`) | `authorization: enabled` (`SCRAM-SHA-256`) |
-| **Server-side JS** | `security.javascriptEnabled: false` (`--noscripting`) | `security.javascriptEnabled: false` (`--noscripting`) |
-| **Protezione NoSQLi (`CWE-943`)** | Struct BSON Go (`mongo-driver/v2`) + rifiuto `$` / `.` / `\x00` + `$jsonSchema` strict (`additionalProperties: false`) | Struct BSON Go (`mongo-driver/v2`) + regex hex/SHA strict + `$jsonSchema` |
+| **Microservizi ammessi** | Solo `auth` | Solo `oracle` (`verifier` legge/scrive tramite `oracle`) |
+| **Trasporto (`pg_hba.conf` + flags)** | `ssl=on`, `ssl_min_protocol_version=TLSv1.3`, `hostnossl ... reject`, client `sslmode=verify-full` | `ssl=on`, `ssl_min_protocol_version=TLSv1.3`, `hostnossl ... reject`, client `sslmode=verify-full` |
+| **Autenticazione** | `password_encryption=scram-sha-256` + `hostssl ... scram-sha-256` | `password_encryption=scram-sha-256` + `hostssl ... scram-sha-256` |
+| **Storage & Integrità dischi** | `--data-checksums`, volume montato su `/var/lib/postgresql` (layout PG 18+/19) | `--data-checksums`, volume montato su `/var/lib/postgresql` (layout PG 18+/19) |
+| **Protezione SQLi (`CWE-89`)** | Query parametrizzate `pgx/v5` (`$1, $2`) + [validate.go](../../src/services/pkg/validate/validate.go) + `REVOKE ALL ON SCHEMA public FROM PUBLIC` | Query parametrizzate `pgx/v5` (`$1, $2`) + vincoli `CHECK` su SHA/state + transazioni ACID |
+
+### Scelta progettuale: Schema Ibrido Relazionale + `BYTEA` + `JSONB` (senza CAS esterno)
+
+1. **Niente CAS esterno (IPFS/MinIO)**: riduce la complessità operativa (*Economy of Mechanism*), elimina componenti e superfici d'attacco extra e mantiene tutta la persistenza su PostgreSQL 19.
+2. **Colonne relazionali indicizzate per i campi core**: query veloci e `CHECK` strict su `commit_sha`, `sbom_hash_sha256`, `cert_hash_sha256`, `state`, `expires_at`, `revoked`.
+3. **`raw_json BYTEA NOT NULL` per verifica on-chain (`AC-EXT-SBOM-01`, `MC-CLU-CERT-01`)**: i byte canonici esatti di CycloneDX SBOM e `SecurityCertificate` su cui `oracle` ha calcolato lo `SHA-256` ancorato su Besu vengono salvati in `BYTEA` senza ri-serializzazione (evitando differenze di ordine chiavi, whitespace o troncamento timestamp tra DB e `viem` lato browser, ed evitando conflitti con chiavi CycloneDX come `"$schema"`).
+4. **`details` / `metadata JSONB` per evoluzione senza migrazioni**: dati semi-strutturati (`attestations`, `sast_findings`, `dast_alerts`, `vendored_matches`, errori o metadati audit) restano estendibili senza alterare le tabelle.
 
 ---
 
@@ -29,68 +36,82 @@ Le due istanze non condividono rete Docker, volumi, chiavi TLS né credenziali:
 erDiagram
     USERS ||--o{ SESSIONS : "owns"
     USERS ||--o{ AUTH_AUDIT_LOG : "generates"
-    JOBS ||--o| SBOMS : "produces (via commitSHA / sbomHashSHA256)"
-    JOBS ||--o| CERTIFICATES : "anchors (via commitSHA)"
-    SBOMS ||--o{ CERTIFICATES : "referenced by sbomHashSHA256"
+    JOBS ||--o{ CERTIFICATES : "anchors (via job_id)"
+    SBOMS ||--o{ CERTIFICATES : "referenced by sbom_hash_sha256"
 
     USERS {
-        objectId _id PK
-        string username UK
-        string email UK
-        string passwordHashArgon2id
-        string role
-        bool active
-        date createdAt
+        uuid id PK
+        varchar64 username UK
+        varchar254 email UK
+        text password_hash_argon2id
+        text role
+        boolean active
+        timestamptz created_at
     }
 
     SESSIONS {
-        objectId _id PK
-        string tokenHash UK
-        objectId userId FK
-        string role
-        date expiresAt
-        date createdAt
+        uuid id PK
+        char64 token_hash UK
+        uuid user_id FK
+        text role
+        timestamptz expires_at
+        timestamptz created_at
     }
 
     AUTH_AUDIT_LOG {
-        objectId _id PK
-        objectId userId FK
-        string eventType
-        string ipHash
-        bool success
-        date timestamp
+        bigint id PK
+        uuid user_id FK
+        varchar64 event_type
+        char64 ip_hash
+        boolean success
+        jsonb metadata
+        timestamptz created_at
     }
 
     JOBS {
-        objectId _id PK
-        string jobId UK
-        string canonicalRepoURL
-        string owner
-        string repo
-        string commitSHA
-        string sourceDigestSHA256
-        string state
-        date createdAt
+        uuid id PK
+        varchar64 job_id UK
+        uuid user_id
+        text canonical_repo_url
+        varchar100 owner
+        varchar100 repo
+        char40 commit_sha
+        char64 source_digest_sha256
+        text state
+        jsonb details
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     SBOMS {
-        objectId _id PK
-        string sbomHashSHA256 UK
-        string commitSHA
-        bool vendoredCodeDetected
-        binData rawJSON
-        date createdAt
+        uuid id PK
+        char64 sbom_hash_sha256 UK
+        varchar16 format_cyclonedx
+        char40 commit_sha
+        boolean vendored_code_detected
+        jsonb metadata
+        bytea raw_json
+        timestamptz created_at
     }
 
     CERTIFICATES {
-        objectId _id PK
-        string certHashSHA256 UK
-        string sbomHashSHA256 FK
-        string commitSHA
-        string overallVerdict
-        date issuedAt
-        date expiresAt
-        bool revoked
+        uuid id PK
+        char64 cert_hash_sha256 UK
+        char64 sbom_hash_sha256 FK
+        varchar64 job_id FK
+        char40 commit_sha
+        char64 source_digest_sha256
+        text overall_verdict
+        timestamptz issued_at
+        timestamptz expires_at
+        boolean revoked
+        timestamptz revoked_at
+        text revocation_reason
+        varchar66 tx_hash
+        bytea zk_proof_payload
+        jsonb metadata
+        bytea raw_json
+        timestamptz created_at
     }
 ```
 
@@ -98,91 +119,107 @@ erDiagram
 
 ## 3. Istanza 1 — Identity DB (`eth_adam_identity`)
 
-Definita in [init-identity.js](../../deploy/mongo/init-identity.js).
+Definita in [init-identity.sh](../../deploy/postgres/init-identity.sh). Gli identificatori primari utilizzano `uuidv7()` nativo di PostgreSQL 18+/19.
 
-### 3.1 Collection `users`
-- **`additionalProperties: false`**
-- **Campi**:
-  - `_id`: `objectId`
-  - `username`: `string`, richiesto, `3..64` caratteri, **unique index** (`{ username: 1 }`)
-  - `email`: `string`, richiesto, `5..254` caratteri, **unique index** (`{ email: 1 }`)
-  - `passwordHashArgon2id`: `string`, richiesto, `minLength: 32`
-  - `role`: `string`, richiesto, enum `["DEVELOPER", "REQUESTER"]`
-  - `active`: `bool`, richiesto
-  - `createdAt`: `date`, richiesto
+### 3.1 Tabella `users`
+- **`id`**: `UUID PRIMARY KEY DEFAULT uuidv7()`
+- **`username`**: `VARCHAR(64) NOT NULL UNIQUE`, `CHECK (char_length(username) >= 3)`
+- **`email`**: `VARCHAR(254) NOT NULL UNIQUE`, `CHECK (char_length(email) >= 5)`
+- **`password_hash_argon2id`**: `TEXT NOT NULL`, `CHECK (char_length(password_hash_argon2id) >= 32)`
+- **`role`**: `TEXT NOT NULL`, `CHECK (role IN ('DEVELOPER', 'REQUESTER'))`
+- **`active`**: `BOOLEAN NOT NULL DEFAULT TRUE`
+- **`created_at`**: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 
-### 3.2 Collection `sessions`
-- **`additionalProperties: false`**
-- **Campi**:
-  - `_id`: `objectId`
-  - `tokenHash`: `string`, richiesto, esattamente `64` caratteri hex (SHA-256 del token opaco), **unique index** (`{ tokenHash: 1 }`)
-  - `userId`: `objectId`, richiesto
-  - `role`: `string`, richiesto, enum `["DEVELOPER", "REQUESTER"]`
-  - `expiresAt`: `date`, richiesto, **TTL index** (`{ expiresAt: 1 }, { expireAfterSeconds: 0 }`)
-  - `createdAt`: `date`, richiesto
+### 3.2 Tabella `sessions`
+- **`id`**: `UUID PRIMARY KEY DEFAULT uuidv7()`
+- **`token_hash`**: `CHAR(64) NOT NULL UNIQUE`, `CHECK (token_hash ~ '^[0-9a-f]{64}$')` (SHA-256 del token opaco)
+- **`user_id`**: `UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+- **`role`**: `TEXT NOT NULL`, `CHECK (role IN ('DEVELOPER', 'REQUESTER'))`
+- **`expires_at`**: `TIMESTAMPTZ NOT NULL`
+- **`created_at`**: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- **Indici**: `idx_sessions_user_id (user_id)`, `idx_sessions_expires_at (expires_at)`
+- **Scadenza**: le query applicative filtrano `WHERE expires_at > NOW()` e ripuliscono le sessioni scadute (`DELETE FROM sessions WHERE expires_at <= NOW()`) al login/logout.
 
-### 3.3 Collection `auth_audit_log` *(Append-Only — `AC-INT-LOGIN-01`)*
-- **`additionalProperties: false`**
-- **Campi**:
-  - `_id`: `objectId`
-  - `userId`: `objectId`, opzionale (assente sui login falliti per utente sconosciuto)
-  - `eventType`: `string`, richiesto, `2..64` caratteri (es. `REGISTER_OK`, `LOGIN_OK`, `LOGIN_FAIL`, `LOGOUT`)
-  - `ipHash`: `string`, richiesto, `64` caratteri hex (SHA-256 salato dell'IP client)
-  - `success`: `bool`, richiesto
-  - `timestamp`: `date`, richiesto, **index** (`{ timestamp: -1 }`)
+### 3.3 Tabella `auth_audit_log` *(Append-Only — `AC-INT-LOGIN-01`)*
+- **`id`**: `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY`
+- **`user_id`**: `UUID REFERENCES users(id) ON DELETE SET NULL` *(nullable sui login falliti per utente sconosciuto)*
+- **`event_type`**: `VARCHAR(64) NOT NULL`, `CHECK (char_length(event_type) >= 2)` (es. `REGISTER_OK`, `LOGIN_OK`, `LOGIN_FAIL`, `LOGOUT`)
+- **`ip_hash`**: `CHAR(64) NOT NULL`, `CHECK (ip_hash ~ '^[0-9a-f]{64}$')` (SHA-256 salato dell'IP client)
+- **`success`**: `BOOLEAN NOT NULL`
+- **`metadata`**: `JSONB NOT NULL DEFAULT '{}'::jsonb`
+- **`created_at`**: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- **Indice**: `idx_auth_audit_log_created_at (created_at DESC)`
 
-### 3.4 Ruolo Applicativo (`ethAdamAuthAppRole`)
-L'utente applicativo (`IDENTITY_DB_APP_USER`, default `auth_app`) possiede esclusivamente:
-- `users`: `find`, `insert`, `update`
-- `sessions`: `find`, `insert`, `remove`
-- `auth_audit_log`: **`find`, `insert`** *(nessun permesso di `update` o `remove`)*
+### 3.4 Ruolo Applicativo (`IDENTITY_DB_APP_USER`, default `auth_app`)
+Dopo `REVOKE ALL ON SCHEMA public FROM PUBLIC`, il ruolo applicativo possiede esclusivamente:
+- `users`: `SELECT, INSERT, UPDATE` *(nessun `DELETE`)*
+- `sessions`: `SELECT, INSERT, DELETE`
+- `auth_audit_log`: **`SELECT, INSERT`** *(strettamente append-only: nessun `UPDATE`, `DELETE` o `TRUNCATE`)*
+- Sequenze (`auth_audit_log.id`): `USAGE, SELECT`
 
 ---
 
 ## 4. Istanza 2 — Certificate & SBOM DB (`eth_adam_certs`)
 
-Definita in [init-cert.js](../../deploy/mongo/init-cert.js).
+Definita in [init-cert.sh](../../deploy/postgres/init-cert.sh).
 
-### 4.1 Collection `jobs`
-- **Campi validati**:
-  - `_id`: `objectId`
-  - `jobId`: `string`, richiesto, `8..64` caratteri, **unique index** (`{ jobId: 1 }`)
-  - `canonicalRepoURL`: `string`, richiesto
-  - `owner`: `string`, richiesto
-  - `repo`: `string`, richiesto
-  - `commitSHA`: `string`, richiesto, pattern `^[0-9a-f]{40}$`
-  - `sourceDigestSHA256`: `string`, opzionale finché `FETCHING` non termina
-  - `state`: `string`, richiesto, enum `["SUBMITTED", "AWAITING_CONFIRMATION", "FETCHING", "ANALYZING", "AGGREGATING", "PROVING", "MONITOR_CHECK", "CERTIFIED", "REJECTED", "EXPIRED", "REVOKED"]`
-  - `createdAt`: `date`, richiesto
+### 4.1 Tabella `jobs`
+- **`id`**: `UUID PRIMARY KEY DEFAULT uuidv7()`
+- **`job_id`**: `VARCHAR(64) NOT NULL UNIQUE`, `CHECK (char_length(job_id) >= 8)`
+- **`user_id`**: `UUID` *(riferimento logico a `users.id` su `identity-db`, nessuna FK cross-istanza)*
+- **`canonical_repo_url`**: `TEXT NOT NULL`
+- **`owner`**: `VARCHAR(100) NOT NULL`
+- **`repo`**: `VARCHAR(100) NOT NULL`
+- **`commit_sha`**: `CHAR(40) NOT NULL`, `CHECK (commit_sha ~ '^[0-9a-f]{40}$')`
+- **`source_digest_sha256`**: `CHAR(64)`, `CHECK (source_digest_sha256 IS NULL OR source_digest_sha256 ~ '^[0-9a-f]{64}$')`
+- **`state`**: `TEXT NOT NULL`, `CHECK (state IN ('SUBMITTED', 'AWAITING_CONFIRMATION', 'FETCHING', 'ANALYZING', 'AGGREGATING', 'PROVING', 'MONITOR_CHECK', 'CERTIFIED', 'REJECTED', 'EXPIRED', 'REVOKED'))`
+- **`details`**: `JSONB NOT NULL DEFAULT '{}'::jsonb` *(attestazioni, finding SAST/DAST/LLM, motivi di rifiuto)*
+- **`created_at`**: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- **`updated_at`**: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- **Indici**: `idx_jobs_user_created (user_id, created_at DESC)`, `idx_jobs_commit_sha (commit_sha)`, `idx_jobs_state (state)`
 
-### 4.2 Collection `sboms` *(Content-Addressed)*
-- **Campi validati**:
-  - `_id`: `objectId`
-  - `sbomHashSHA256`: `string`, richiesto, pattern `^[0-9a-f]{64}$`, **unique index** (`{ sbomHashSHA256: 1 }`)
-  - `commitSHA`: `string`, richiesto, pattern `^[0-9a-f]{40}$`
-  - `vendoredCodeDetected`: `bool`, richiesto (`AC-INT-SBOM-01`)
-  - `rawJSON`: `binData`, richiesto *(byte canonici CycloneDX JSON esatti di cui viene verificato l'hash dal client `viem`)*
-  - `createdAt`: `date`, richiesto
+### 4.2 Tabella `sboms` *(Immutabile — Digest + `BYTEA` canonico)*
+- **`id`**: `UUID PRIMARY KEY DEFAULT uuidv7()`
+- **`sbom_hash_sha256`**: `CHAR(64) NOT NULL UNIQUE`, `CHECK (sbom_hash_sha256 ~ '^[0-9a-f]{64}$')`
+- **`format_cyclonedx`**: `VARCHAR(16) NOT NULL DEFAULT '1.6'`
+- **`commit_sha`**: `CHAR(40) NOT NULL`, `CHECK (commit_sha ~ '^[0-9a-f]{40}$')`
+- **`vendored_code_detected`**: `BOOLEAN NOT NULL DEFAULT FALSE` (`AC-INT-SBOM-01`)
+- **`metadata`**: `JSONB NOT NULL DEFAULT '{}'::jsonb` *(es. `vendoredMatches`, riepilogo componenti)*
+- **`raw_json`**: `BYTEA NOT NULL` *(byte canonici CycloneDX JSON esatti di cui `viem` verifica lo `SHA-256`)*
+- **`created_at`**: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- **Indice**: `idx_sboms_commit_sha (commit_sha)`
 
-### 4.3 Collection `certificates` *(Content-Addressed)*
-- **Campi validati**:
-  - `_id`: `objectId`
-  - `certHashSHA256`: `string`, richiesto, pattern `^[0-9a-f]{64}$`, **unique index** (`{ certHashSHA256: 1 }`)
-  - `sbomHashSHA256`: `string`, richiesto, pattern `^[0-9a-f]{64}$`
-  - `commitSHA`: `string`, richiesto, pattern `^[0-9a-f]{40}$`, **index** (`{ commitSHA: 1 }`)
-  - `overallVerdict`: `string`, richiesto, enum `["PASS", "FAIL", "ERROR"]`
-  - `issuedAt`: `date`, richiesto
-  - `expiresAt`: `date`, richiesto
-  - `revoked`: `bool`, richiesto
+### 4.3 Tabella `certificates` *(Ancorato a Besu — Digest + `BYTEA` canonico)*
+- **`id`**: `UUID PRIMARY KEY DEFAULT uuidv7()`
+- **`cert_hash_sha256`**: `CHAR(64) NOT NULL UNIQUE`, `CHECK (cert_hash_sha256 ~ '^[0-9a-f]{64}$')`
+- **`sbom_hash_sha256`**: `CHAR(64) NOT NULL REFERENCES sboms(sbom_hash_sha256) ON DELETE RESTRICT`
+- **`job_id`**: `VARCHAR(64) REFERENCES jobs(job_id) ON DELETE RESTRICT`
+- **`commit_sha`**: `CHAR(40) NOT NULL`, `CHECK (commit_sha ~ '^[0-9a-f]{40}$')`
+- **`source_digest_sha256`**: `CHAR(64) NOT NULL`, `CHECK (source_digest_sha256 ~ '^[0-9a-f]{64}$')`
+- **`overall_verdict`**: `TEXT NOT NULL`, `CHECK (overall_verdict IN ('PASS', 'FAIL', 'ERROR'))`
+- **`issued_at`**: `TIMESTAMPTZ NOT NULL`
+- **`expires_at`**: `TIMESTAMPTZ NOT NULL`, `CHECK (expires_at > issued_at)`
+- **`revoked`**: `BOOLEAN NOT NULL DEFAULT FALSE`
+- **`revoked_at`**: `TIMESTAMPTZ`
+- **`revocation_reason`**: `TEXT`
+- **`tx_hash`**: `VARCHAR(66)`
+- **`zk_proof_payload`**: `BYTEA`
+- **`metadata`**: `JSONB NOT NULL DEFAULT '{}'::jsonb`
+- **`raw_json`**: `BYTEA NOT NULL` *(byte canonici `SecurityCertificate` di cui `viem` verifica lo `SHA-256`)*
+- **`created_at`**: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- **Indici**: `idx_certificates_commit_sha (commit_sha)`, `idx_certificates_sbom_hash (sbom_hash_sha256)`, `idx_certificates_expires_at (expires_at)`
 
-### 4.4 Utente Applicativo
-L'utente applicativo (`CERT_DB_APP_USER`, default `oracle_app`) dispone del ruolo `readWrite` sul solo DB `eth_adam_certs`.
+### 4.4 Ruolo Applicativo (`CERT_DB_APP_USER`, default `oracle_app`)
+Dopo `REVOKE ALL ON SCHEMA public FROM PUBLIC`, il ruolo applicativo dispone esclusivamente di:
+- `jobs`: `SELECT, INSERT, UPDATE` *(nessun `DELETE`)*
+- `sboms`: **`SELECT, INSERT`** *(immutabile: nessun `UPDATE` né `DELETE`)*
+- `certificates`: `SELECT, INSERT, UPDATE` *(solo per stato `revoked`/`tx_hash`; nessun `DELETE`)*
 
 ---
 
 ## 5. Dati Esplicitamente Esclusi dalla Persistenza
 
-Per *Least Privilege* e minimizzazione della superficie di attacco, **non devono mai essere salvati su nessuna delle due istanze MongoDB**:
+Per *Least Privilege* e minimizzazione della superficie di attacco, **non devono mai essere salvati su nessuna delle due istanze PostgreSQL**:
 1. **GitHub Personal Access Token (`githubToken` / PAT)**: trattenuto esclusivamente in RAM durante `resolve` / `clone` e azzerato subito dopo.
-2. **Password in chiaro** o cookie di sessione grezzi (solo hash Argon2id in `users` e SHA-256 `tokenHash` in `sessions`).
-3. **Codice sorgente clonato o `.git`**: elaborato in snapshot effimeri read-only e rimosso al termine del job (`sourceDigestSHA256` ne traccia l'impronta).
+2. **Password in chiaro** o cookie di sessione grezzi (solo hash Argon2id in `users` e SHA-256 `token_hash` in `sessions`).
+3. **Codice sorgente clonato o `.git`**: elaborato in snapshot effimeri read-only e rimosso al termine del job (`source_digest_sha256` ne traccia l'impronta).
