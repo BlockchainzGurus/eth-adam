@@ -135,6 +135,9 @@ if [ "${has_deploy}" -eq 1 ]; then
   docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" config --quiet
   docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.cuda.yml" config --quiet
   docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.macos.yml" config --quiet
+  docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.dev.yml" config --quiet
+  docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.macos.yml" -f "${ROOT_DIR}/deploy/docker-compose.dev.yml" config --quiet
+  docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.cuda.yml" -f "${ROOT_DIR}/deploy/docker-compose.dev.yml" config --quiet
 fi
 
 if [ "${has_web}" -eq 1 ]; then

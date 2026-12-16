@@ -1,0 +1,145 @@
+# Override di sviluppo con hot-reload ibrido via Docker Compose Watch
+# Mantiene intatti Caddyfile, distroless e hardening in docker-compose.yml (produzione).
+#
+# Avvio macOS (Apple Silicon, dopo ./deploy/scripts/run-shieldstral-macos.sh):
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.macos.yml -f deploy/docker-compose.dev.yml up --watch
+#
+# Avvio Linux / Windows 11 Pro (WSL2 + NVIDIA CUDA):
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml -f deploy/docker-compose.dev.yml up --watch
+
+services:
+  caddy:
+    volumes:
+      - ./proxy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+
+  web:
+    build:
+      target: dev
+    read_only: false
+    develop:
+      watch:
+        - action: sync
+          path: ../src/web
+          target: /app
+          ignore:
+            - node_modules/
+            - .svelte-kit/
+            - build/
+            - Dockerfile
+        - action: rebuild
+          path: ../src/web/package.json
+
+  zk-prover:
+    read_only: false
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8090"
+      - --reload
+      - --reload-dir
+      - /app/app
+    develop:
+      watch:
+        - action: sync
+          path: ../src/services/zk-prover/app
+          target: /app/app
+          ignore:
+            - __pycache__/
+            - "*.pyc"
+        - action: rebuild
+          path: ../src/services/zk-prover/requirements.txt
+
+  gateway:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/gateway
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  auth:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/auth
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  verifier:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/verifier
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  sbom-gen:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/sbom-gen
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  sast-analyzer:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/analyzers/sast
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  dast-analyzer:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/analyzers/dast
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  llm-analyzer:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/analyzers/llm
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  oracle:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/oracle
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  monitor:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/monitor
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod

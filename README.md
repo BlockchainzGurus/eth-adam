@@ -1,6 +1,192 @@
-# eth-adam
-Project repository for the SSBC course, created by Alessandro Stella, Gabriele Vianello, Serena Stefano, and Nicola De Cinque
+# eth-adam — Oracles for Software Bill of Materials on DLT
 
-The iStar model directory contains files to be imported into the piStar tool for working on the models to be analyzed. It is recommended to rename each file to indicate the model type and the author's name, in order to facilitate the final merging process.
+Repository di progetto per il corso di **Software Security & Blockchain (SSBC)** presso **UnivPM**, realizzato da **Alessandro Stella, Gabriele Vianello, Serena Stefano e Nicola De Cinque**.
 
-The 'latex' directory contains the template to be used for project documentation. It is not a final version, so you are free to work on it, make modifications, or alter the template as needed. Submitting project documentation in Word format will result in your expulsion from the Order of Engineers.
+---
+
+## 1. Panoramica
+
+**eth-adam** consente a un utente autenticato (`DEVELOPER` o `REQUESTER`) di sottoporre un repository GitHub (pubblico o privato tramite Personal Access Token fine-grained trattenuto esclusivamente in RAM) fissato a un commit SHA immutabile. Dopo una schermata obbligatoria di **conferma pre-analisi** sui metadati canonici risolti, il sistema esegue:
+
+1. **Snapshot Read-Only & SBOM**: clone *hardened* (niente hook/symlink/submodules, rimozione immediata di `.git` e PAT, calcolo `sourceDigestSHA256`) e generazione della **SBOM CycloneDX** con rilevamento *vendored code* basato su hash.
+2. **Pipeline di analisi ibrida `SAST-first → Shieldstral-guarded LLM` + DAST**:
+   - **SAST** (*language-agnostic*, Semgrep `--disable-nosem` + Bandit `--ignore-nosec`), **DAST** (**perimetro v1: webapp Python** Flask/FastAPI/ecc. in container sandbox effimero su rete isolata + OWASP ZAP) e **SBOM** partono in parallelo sullo snapshot *read-only*.
+   - Al termine della SAST, **LLM Analyzer** (*language-agnostic*) riceve slice di codice sottoposti ad AST stripping (Tree-sitter, senza commenti/stringhe) insieme alle evidenze strutturate `SASTFindings`.
+   - L'intero payload combinato (`UNTRUSTED_CODE` + `UNTRUSTED_SAST_EVIDENCE`) viene validato obbligatoriamente dal guardrail locale **Shieldstral-1.0-3B** (*fail-closed*) prima di interrogare Google Gemini API. L'attestazione dell'LLM può confermare o aggravare un rischio (`PASS -> FAIL`), ma **non può mai declassare né sovrascrivere un `FAIL` deterministico della SAST**.
+3. **ZK Proof & Off-Chain Oracle**: i report firmati (Ed25519) vengono verificati dall'Off-Chain Oracle e incapsulati in una prova **zkTLS** (`zktls-py-sdk`, astratta dietro `ZKProver` / `IZKVerifier` per futura migrazione a **zkVM**). SBOM e certificato vengono salvati *content-addressed* su MongoDB 9.0.
+4. **Runtime Enforcement Monitor & Hyperledger Besu**: il Monitor applica gli invarianti di *Safety* e *Guarantee/Response* (verificati formalmente in **PRISM**) prima di autorizzare `CertificateRegistry.registerCertificate(...)` sulla blockchain privata Besu QBFT.
+5. **Verifica indipendente lato client**: la web app scarica certificato e SBOM, ricalcola localmente i digest SHA-256 e li confronta via **viem** direttamente contro lo stato on-chain (`isValid()`, `expiresAt`, `revoked`).
+
+---
+
+## 2. Tech Stack
+
+| Layer | Tecnologia | Dettagli principali |
+| :--- | :--- | :--- |
+| **Blockchain** | **Hyperledger Besu 26** | Rete privata **QBFT a 4 nodi validatori** ($3f+1$) in Docker |
+| **Smart Contract** | **Foundry + Solidity `0.8.28` + OpenZeppelin v5** | `CertificateRegistry.sol` (`AccessControl`, `Pausable`, `isValid()`), `IZKVerifier`, `PrimusZKTLSAdapter.sol`, Solhint |
+| **Backend Microservizi** | **Go `1.27`** | 9 microservizi (`gateway`, `auth`, `verifier`, `sbom-gen`, `sast-analyzer`, `dast-analyzer`, `llm-analyzer`, `oracle`, `monitor`) con mTLS interno e immagini `distroless` |
+| **Frontend Web** | **TypeScript + Svelte 5 + SvelteKit 3 + `viem`** | Containerizzato dietro Caddy HTTPS, cookie `HttpOnly; Secure; SameSite=Strict`, verifica hash on-chain client-side |
+| **Database (x2 separati)** | **MongoDB `9.0`** | Due istanze fisicamente isolate su reti interne distinte: `identity-db` (`auth-net`) e `certificate-db` (`cert-net`), `--noscripting`, TLS, `$jsonSchema` |
+| **Layer ZK** | **`zktls-py-sdk`** (Python `3.12` + Node `22`) | Servizio `zk-prover` dietro astrazione `ZKProver` / `IZKVerifier` (v1 `mock`/`primus`, estensibile a zkVM) |
+| **Analizzatori & AI** | **Syft/Trivy, Semgrep, Bandit, OWASP ZAP, Tree-sitter, Shieldstral-1.0-3B, Gemini API** | SAST/SBOM `--network=none`, DAST su `dast-sandbox-net`, Shieldstral nativo Metal (macOS) o container vLLM CUDA (Linux/WSL2) |
+| **Verifica Formale** | **PRISM** | Modello a stati e proprietà PCTL del Runtime Enforcement Monitor ([docs/formal/](docs/formal/)) |
+
+---
+
+## 3. Struttura del Repository
+
+```text
+eth-adam/
+├── .githooks/                       # Git hooks via Docker (commit-msg, pre-commit, pre-push)
+├── .github/workflows/ci.yml         # Pipeline CI/CD bloccante (7 job paralleli)
+├── scripts/check-commit-msg.sh      # Validatore Conventional Commits
+├── deploy/
+│   ├── docker-compose.yml           # Stack di produzione hardened
+│   ├── docker-compose.dev.yml       # Override dev con hot-reload (docker compose watch)
+│   ├── docker-compose.macos.yml     # Override macOS Apple Silicon (Shieldstral su Metal host)
+│   ├── docker-compose.cuda.yml      # Override Linux / Windows 11 Pro WSL2 (vLLM CUDA)
+│   ├── .env.example                 # Template variabili d'ambiente
+│   ├── besu/genesis.json            # Genesi QBFT privata
+│   ├── mongo/                       # Configurazioni mongod (--noscripting/TLS) e $jsonSchema init
+│   ├── proxy/
+│   │   ├── Caddyfile                # Reverse proxy HTTPS produzione (CSP stretta)
+│   │   └── Caddyfile.dev            # Reverse proxy dev per Vite HMR (unsafe-inline + ws:/wss:)
+│   └── scripts/
+│       ├── setup.sh                 # Bootstrap chiavi, certificati mTLS, .env, validatori Besu e hook
+│       └── run-shieldstral-macos.sh # Avvio nativo Shieldstral-1.0-3B con accelerazione Metal
+├── src/
+│   ├── contracts/                   # Progetto Foundry (Solidity 0.8.28 + test + deploy script)
+│   ├── services/                    # Modulo Go 1.27 (9 microservizi + pkg condivisi + zk-prover)
+│   └── web/                         # Frontend Svelte 5 / SvelteKit 3 + viem
+└── docs/
+    ├── development/                 # Architettura, OpenAPI 3.2.1, contratti API, DB schema
+    ├── formal/                      # Modello PRISM (.pm / .pctl)
+    ├── iStar model/                 # Modelli i* / piStar
+    ├── risk_assessment/             # Analisi rischi
+    ├── threat model/                # DUAL-STRIDE e generatore LaTeX/i*
+    └── latex/                       # Documentazione di progetto LaTeX
+```
+
+---
+
+## 4. Prerequisiti (Zero-Install)
+
+Per sviluppare, compilare, eseguire i test e far girare tutti i linter/hook **non è necessario installare manualmente Go, Foundry, Node.js, Solhint, Ruff o `golangci-lint` sull'host**:
+
+- **Obbligatori per tutti**: **Git** e **Docker** (con **Docker Compose v2+** attivo).
+- **Per il bootstrap iniziale ([setup.sh](deploy/scripts/setup.sh))**: `openssl` e `python3` (già preinstallati su macOS e nella maggior parte delle distribuzioni Linux).
+- **Solo su macOS (Apple Silicon)** per l'accelerazione GPU Metal di Shieldstral-1.0-3B: `llama-server` installabile con `brew install llama.cpp` (su Linux / Windows 11 Pro WSL2 con GPU NVIDIA gira direttamente nel container `vllm/vllm-openai`).
+
+---
+
+## 5. Setup Iniziale (una tantum)
+
+Dalla root del repository:
+
+```bash
+./deploy/scripts/setup.sh
+```
+
+Lo script esegue in sicurezza:
+1. Attivazione automatica degli hook Git locali (`git config core.hooksPath .githooks`).
+2. Creazione di `deploy/.env` da [deploy/.env.example](deploy/.env.example) con segreti randomizzati per MongoDB e chiave Oracle.
+3. Generazione della CA interna e dei certificati mTLS/TLS (`deploy/certs/`).
+4. Generazione delle chiavi Ed25519 per `sast`, `dast` e `llm` (`deploy/keys/`).
+5. Generazione delle chiavi dei 4 validatori Hyperledger Besu QBFT (`deploy/besu/nodes/node-1..4`).
+
+Dopo il setup, apri `deploy/.env` e imposta la tua `GEMINI_API_KEY`. In sviluppo locale lascia `ZKTLS_MODE=mock` finché non sono configurati `PRIMUS_APP_ID` e `PRIMUS_APP_SECRET`.
+
+---
+
+## 6. Sviluppo con Hot-Reload (`Docker Compose Watch`)
+
+L'override [deploy/docker-compose.dev.yml](deploy/docker-compose.dev.yml) insieme a [deploy/proxy/Caddyfile.dev](deploy/proxy/Caddyfile.dev) abilita `docker compose watch` senza indebolire i file di produzione:
+
+| Servizio | Modalità di ricaricamento in `dev` | Note |
+| :--- | :--- | :--- |
+| **`web`** (Svelte 5 / SvelteKit) | **HMR nativo (< 200 ms)** (`action: sync` + `vite dev`) | Rebuild automatico solo se cambia `src/web/package.json` |
+| **`zk-prover`** (Python FastAPI) | **Hot-reload nativo (< 1 s)** (`action: sync` + `uvicorn --reload`) | Rebuild automatico solo se cambia `requirements.txt` |
+| **9 microservizi Go** | **`action: rebuild` mirato per singolo servizio** | Mantengono `distroless` e `read_only: true`; ricompilazione rapida tramite cache BuildKit (`/go/pkg/mod`, `/root/.cache/go-build`) |
+| **Infra pesante** (`besu-node-1..4`, MongoDB x2, Caddy, Shieldstral) | **Sempre attivi (nessun restart)** | Non vengono ricompilati mentre lavori su backend o UI |
+
+### Comandi di avvio in sviluppo
+
+- **macOS (Apple Silicon)**:
+  ```bash
+  # Terminale 1: avvia Shieldstral su Metal (porta 11435)
+  ./deploy/scripts/run-shieldstral-macos.sh
+
+  # Terminale 2: avvia lo stack con watch attivo
+  docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.macos.yml -f deploy/docker-compose.dev.yml up --watch
+  ```
+
+- **Linux / Windows 11 Pro (WSL2 + GPU NVIDIA CUDA)**:
+  ```bash
+  docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml -f deploy/docker-compose.dev.yml up --watch
+  ```
+
+- **Smart Contracts (`src/contracts/`) — dipendenze & watch test in Docker**:
+  ```bash
+  # Prima installazione dipendenze Foundry (forge-std, OpenZeppelin, Primus zkTLS)
+  docker run --rm --entrypoint forge -v "$(pwd)/src/contracts:/app" -w /app \
+    ghcr.io/foundry-rs/foundry:latest install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts primus-labs/zktls-contracts
+
+  # Watch automatico dei test ad ogni salvataggio dei file .sol
+  docker run --rm --entrypoint forge -v "$(pwd)/src/contracts:/app" -w /app \
+    ghcr.io/foundry-rs/foundry:latest test --watch
+  ```
+
+Una volta avviato lo stack, l'applicazione è raggiungibile dietro Caddy HTTPS su `https://localhost:8443` (`/api/v1/*` per il Gateway REST, `/rpc` per JSON-RPC Besu usato da `viem`).
+
+---
+
+## 7. Avvio in Modalità Produzione / Demo (Hardened)
+
+Per la demo o l'esecuzione *hardened* completa (`read_only: true`, `distroless`, `cap_drop: ALL` e CSP stretta di [Caddyfile](deploy/proxy/Caddyfile)), avvia Compose **senza** `docker-compose.dev.yml`:
+
+- **macOS (Apple Silicon)** (dopo `./deploy/scripts/run-shieldstral-macos.sh`):
+  ```bash
+  docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.macos.yml up --build
+  ```
+- **Linux / Windows 11 Pro (WSL2 + GPU NVIDIA CUDA)**:
+  ```bash
+  docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml up --build
+  ```
+
+---
+
+## 8. Quality Gate, Git Hooks (Docker) & CI/CD
+
+Gli hook in [.githooks/](.githooks/) vengono attivati da `setup.sh` (oppure manualmente con `git config core.hooksPath .githooks`). Tutte le verifiche girano in container Docker usa-e-getta con volumi di cache persistenti:
+
+> Se il daemon Docker è spento durante un `git commit` o `git push`, gli hook bloccano l'operazione stampando `"Please mate, launch docker"`.
+
+- **[`commit-msg`](.githooks/commit-msg)**: impone **Conventional Commits** (`feat`, `fix`, `sec`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`) tramite [scripts/check-commit-msg.sh](scripts/check-commit-msg.sh).
+- **[`pre-commit`](.githooks/pre-commit)**: esegue 8 controlli sui file *staged*:
+  1. `ghcr.io/gitleaks/gitleaks:latest protect --staged` (ricerca segreti)
+  2. `gofmt` + `golangci-lint` (`gosec`, `gocyclo <= 15`, `revive`, `gocritic`, `bodyclose`, `nilerr`)
+  3. `forge fmt --check` + `solhint` sui contratti Solidity
+  4. `ruff` (`check` + `format --check`) + `bandit` su `zk-prover`
+  5. `shellcheck` sugli script `.sh` e `.githooks/*`
+  6. `hadolint` sui 5 Dockerfile (`.hadolint.yaml`)
+  7. `docker compose config --quiet` sulle 6 combinazioni (`base`, `cuda`, `macos`, `dev`, `macos+dev`, `cuda+dev`)
+  8. `svelte-check` su `src/web`
+- **[`pre-push`](.githooks/pre-push)**: esegue `go build ./...`, `go vet ./...`, `go test -race ./...`, `govulncheck ./...` (e `forge test` se `src/contracts/lib/forge-std` è presente).
+- **CI/CD ([.github/workflows/ci.yml](.github/workflows/ci.yml))**: 7 job paralleli bloccanti (`commit-standards`, `secrets-scan`, `go-services`, `solidity-contracts`, `python-zk-prover`, `web-frontend`, `infra-and-scripts`) su `push` e `pull_request` verso `main`, `dev` e `develop`.
+
+---
+
+## 9. Documentazione di Sviluppo e Materiale del Corso
+
+### Specifiche tecniche & contratti per lo sviluppo parallelo
+- [Architettura Sicura, UML e ADR-01](docs/development/architecture.md)
+- [Contratti API (Pubbliche, mTLS interne e RPC Besu)](docs/development/api-contracts.md)
+- [Specifica OpenAPI 3.2.1 (`/api/v1/*`)](docs/development/openapi.yaml)
+- [Schemi MongoDB 9.0, Indici, `$jsonSchema` e RBAC](docs/development/database.md)
+- [Verifica Formale PRISM](docs/formal/README.md) ([modello `.pm`](docs/formal/eth_adam_monitor.pm), [proprietà `.pctl`](docs/formal/properties.pctl))
+
+### Note organizzative del progetto SSBC
+- **Modelli i\* ([`docs/iStar model/`](docs/iStar%20model/))**: contiene i file da importare nel tool **piStar** per lavorare sui modelli da analizzare. Si raccomanda di rinominare ciascun file indicando il tipo di modello e il nome dell'autore per facilitare il merge finale.
+- **Threat Model & Risk Assessment**: [DUAL-STRIDE (`docs/threat model/`)](docs/threat%20model/) e [Risk Assessment (`docs/risk_assessment/`)](docs/risk_assessment/).
+- **Documentazione LaTeX ([`docs/latex/`](docs/latex/))**: contiene il template ufficiale da utilizzare per la documentazione di progetto (non è una versione bloccata: sentitevi liberi di modificarlo e adattarlo secondo necessità). **Consegnare la documentazione del progetto in formato Word comporterà l'espulsione immediata dall'Ordine degli Ingegneri.**

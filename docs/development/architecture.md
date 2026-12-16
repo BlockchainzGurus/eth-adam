@@ -96,6 +96,7 @@ eth-adam/
 │   ├── docker-compose.yml                  # Stack base (Besu QBFT x4, 2x MongoDB 9, Go services, Web, ZK)
 │   ├── docker-compose.cuda.yml             # Override Linux/Windows CUDA (container vLLM + Shieldstral)
 │   ├── docker-compose.macos.yml            # Override macOS Apple Silicon (host.docker.internal -> Metal)
+│   ├── docker-compose.dev.yml              # Override dev con hot-reload ibrido (Docker Compose Watch)
 │   ├── besu/
 │   │   ├── genesis.json                    # Configurazione catena QBFT privata
 │   │   └── nodes/                          # Chiavi e configurazioni node-1 .. node-4
@@ -105,7 +106,8 @@ eth-adam/
 │   │   ├── init-identity.js                # $jsonSchema users/sessions/auth_audit_log + ruoli least-privilege
 │   │   └── init-cert.js                    # $jsonSchema jobs/sboms/certificates + indici SHA-256
 │   ├── proxy/
-│   │   └── Caddyfile                       # TLS termination, CSP stretta, security headers, rate limiting
+│   │   ├── Caddyfile                       # TLS termination, CSP stretta, security headers, rate limiting
+│   │   └── Caddyfile.dev                   # Override dev per Vite HMR (script unsafe-inline + ws:/wss:)
 │   └── scripts/
 │       ├── setup.sh                        # Installazione cross-platform macOS/Linux (CA mTLS, chiavi, .env)
 │       ├── run-shieldstral-macos.sh        # Avvio nativo Shieldstral con accelerazione Metal su macOS
@@ -590,3 +592,22 @@ Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità c
      - `web-frontend` (`svelte-check`, `vite build`, `npm audit --audit-level=high`)
      - `infra-and-scripts` (`shellcheck`, `hadolint`, `docker compose config`)
    - **Enforcement su GitHub**: su *Settings → Rules → Rulesets* per il branch `main`, abilitare **Require a pull request before merging** e **Require status checks to pass** selezionando i job della CI affinché GitHub rifiuti automaticamente merge o commit non conformi.
+
+### 7.1 Workflow di Sviluppo con Hot-Reload (`Docker Compose Watch`)
+
+Per sviluppare in parallelo senza installare toolchain locali e senza indebolire i container di produzione (`distroless`, `read_only: true`, CSP stretta in `Caddyfile`), l'override [deploy/docker-compose.dev.yml](../../deploy/docker-compose.dev.yml) abilita `docker compose watch` con modalità ibrida:
+
+- **Frontend Svelte 5 (`web`)**: target BuildKit `dev` con `vite dev` e `action: sync` (`HMR < 200 ms`) dietro [deploy/proxy/Caddyfile.dev](../../deploy/proxy/Caddyfile.dev); rebuild automatico solo su modifica di `package.json`.
+- **`zk-prover` (Python)**: `uvicorn --reload` su `/app/app` con `action: sync` (`< 1 s`); rebuild automatico solo su modifica di `requirements.txt`.
+- **9 microservizi Go**: mantengono `distroless` e `read_only: true`; su salvataggio del sorgente del servizio (o di `pkg/` / `go.mod`), `compose watch` esegue un `rebuild` incrementale sfruttando la cache BuildKit (`/go/pkg/mod`, `/root/.cache/go-build`) senza riavviare Besu, MongoDB o Caddy.
+
+```bash
+# macOS (Apple Silicon, dopo ./deploy/scripts/run-shieldstral-macos.sh)
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.macos.yml -f deploy/docker-compose.dev.yml up --watch
+
+# Linux / Windows 11 Pro (WSL2 + NVIDIA CUDA)
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml -f deploy/docker-compose.dev.yml up --watch
+
+# Smart Contracts (watch test Foundry in Docker senza installazioni locali)
+docker run --rm --entrypoint forge -v "$(pwd)/src/contracts:/app" -w /app ghcr.io/foundry-rs/foundry:latest test --watch
+```

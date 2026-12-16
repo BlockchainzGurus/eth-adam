@@ -9,7 +9,7 @@ if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
 fi
 
 echo "[pre-push] Running Go build, vet, race tests, and govulncheck via Docker..."
-docker run --rm \
+docker run --rm --pull=always \
   -v "${ROOT_DIR}/src/services:/app" \
   -v eth-adam-go-cache:/go \
   -v eth-adam-go-build-cache:/root/.cache/go-build \

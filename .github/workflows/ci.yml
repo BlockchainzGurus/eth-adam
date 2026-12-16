@@ -64,6 +64,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: src/services/go.mod
+          check-latest: true
           cache: false
 
       - name: Build, vet, and test with race detector
@@ -204,3 +205,6 @@ jobs:
           docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml config --quiet
           docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml config --quiet
           docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.macos.yml config --quiet
+          docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml config --quiet
+          docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.macos.yml -f deploy/docker-compose.dev.yml config --quiet
+          docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml -f deploy/docker-compose.dev.yml config --quiet
