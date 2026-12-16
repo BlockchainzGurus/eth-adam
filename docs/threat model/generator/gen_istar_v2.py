@@ -1,6 +1,6 @@
 """Diagrammi AD+Attackers (abuse, righe AC-) e AD+Clumsy users (misuse, righe MC-) costruiti sull'AD
-dalla tabella ufficiale DUAl-STRIDE_version2.xlsx.
-Uso: python3 gen_istar_v2.py <AD.lonestar.json> <DUAl-STRIDE_version2.xlsx> <abuse_out.json> <misuse_out.json>"""
+dalla tabella ufficiale DUAl-STRIDE_version3.xlsx.
+Uso: python3 gen_istar_v2.py <AD.lonestar.json> <DUAl-STRIDE_version3.xlsx> <abuse_out.json> <misuse_out.json>"""
 import sys, json, re, copy, openpyxl
 import gen_istar as G
 from texts import ABUSE_V2, ACTORS, MISUSE

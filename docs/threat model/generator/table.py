@@ -1,4 +1,4 @@
-"""Legge la tabella DUAL-STRIDE ufficiale (DUAl-STRIDE_version2.xlsx), fonte unica dei numeri.
+"""Legge la tabella DUAL-STRIDE ufficiale (DUAl-STRIDE_version3.xlsx), fonte unica dei numeri.
 Servono i valori calcolati salvati nel file: dopo ogni modifica aprirlo e salvarlo in Excel/LibreOffice.
 La scelta del controllo è calcolata qui con la regola del passo 7 della guida, usando il R.o.C. minimo."""
 import re, openpyxl

@@ -1,15 +1,15 @@
 # Generatore abuse/misuse case
 
-**Tabella ufficiale (fonte unica dei numeri):** `../DUAl-STRIDE_version2.xlsx` (decisione del gruppo del 10/12).
+**Tabella ufficiale (fonte unica dei numeri):** `../DUAl-STRIDE_version3.xlsx` (decisione del gruppo del 16/12; la v2 è in `../old/`).
 **Testi** (descrizioni, flow CAPEC, passi degli attack tree, bersagli nell'AD): `texts.py`.
 Dai due si generano i diagrammi i* sull'AD e le sezioni della relazione, così restano allineati.
 
 Dalla cartella `docs/threat model/generator/` (serve Python 3 + `openpyxl`):
 
 ```bash
-python3 gen_istar_v2.py "../../iStar model/system-decomposition.lonestar.json" ../DUAl-STRIDE_version2.xlsx \
+python3 gen_istar_v2.py "../../iStar model/system-decomposition.lonestar.json" ../DUAl-STRIDE_version3.xlsx \
     /tmp/abuse_cases_AD_generated.json /tmp/misuse_cases_AD_generated.json
-python3 gen_tex.py ../DUAl-STRIDE_version2.xlsx ../../latex/capitoli/03a_abuse_cases.tex ../../latex/capitoli/03b_misuse_cases.tex
+python3 gen_tex.py ../DUAl-STRIDE_version3.xlsx ../../latex/capitoli/03a_abuse_cases.tex ../../latex/capitoli/03b_misuse_cases.tex
 ```
 
 Attenzione: i diagrammi nel repo (`cases/abuse_cases_AD.json`, `cases/misuse_cases_AD.json`) vengono poi sistemati a mano in

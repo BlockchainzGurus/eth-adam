@@ -58,7 +58,7 @@ def build(cases, actor_codes, prefix, title, y0, cases_map=None):
     if cases_map is not None: cases_d = cases_map
     out = copy.deepcopy(ad); out['name'] = title
     out['id'] = f"model-{prefix}"
-    out['metadata'] = dict(out.get('metadata', {}), description='Generated from DUAl-STRIDE_version2.xlsx + docs/threat model/generator')
+    out['metadata'] = dict(out.get('metadata', {}), description='Generated from DUAl-STRIDE_version3.xlsx + docs/threat model/generator')
     shared = []   # nodi con secondo genitore (also_under)
     x0, y = -380, y0; rowh = 0; maxw = 2300
     for code in actor_codes:

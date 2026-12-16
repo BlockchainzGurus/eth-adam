@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Parte narrativa degli abuse/misuse case. I NUMERI (probabilità, impatti, controlli, costi, R.o.C.) NON stanno qui:
-vengono letti dalla tabella ufficiale DUAl-STRIDE_version2.xlsx, che è la fonte unica."""
+vengono letti dalla tabella ufficiale DUAl-STRIDE_version3.xlsx, che è la fonte unica."""
 import legacy_texts as L
 _old = {c['id']: c for c in L.CASES}
 

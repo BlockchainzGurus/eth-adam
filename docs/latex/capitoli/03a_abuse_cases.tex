@@ -181,7 +181,7 @@ Descrizione & L'attaccante modifica SBOM o report nello storage off-chain, o fa 
 Precondizioni & Il client si fida del contenuto ricevuto senza confrontarlo con gli hash on-chain.\\
 Flow (CAPEC) & \emph{Explore:} individuazione di storage e gateway usati per le evidenze; \emph{Experiment:} accesso in scrittura o controllo di un gateway; \emph{Exploit:} sostituzione di SBOM o report con una versione ripulita.\\
 Attack tree & Gain write access to storage or gateway AND Replace SBOM/report content\\
-Riferimenti & CAPEC-165; ATT\&CK T1036.003\\
+Riferimenti & CAPEC-165; ATT\&CK T1565.001\\
 Rischio inerente & probabilità 0,2--0,6, impatto 8--11, rischio 1,6--6,6 (priorità Medium, strategia Mitigate)\\
 Controlli & C1: Client-side hash verification against on-chain SBOM \& Attestions  (fattibilità High, costo 0,3--0,6, rischio residuo 0,08--0,33, R.o.C.\ 1,12--20,73) $\Rightarrow$ \textbf{scelto}\\
 \bottomrule

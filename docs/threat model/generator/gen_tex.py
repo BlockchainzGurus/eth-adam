@@ -1,4 +1,4 @@
-"""Genera 03a_abuse_cases.tex e 03b_misuse_cases.tex dalla tabella ufficiale DUAl-STRIDE_version2.xlsx (numeri)
+"""Genera 03a_abuse_cases.tex e 03b_misuse_cases.tex dalla tabella ufficiale DUAl-STRIDE_version3.xlsx (numeri)
 e da texts.py (testi)."""
 import re, sys
 from texts import *
@@ -89,7 +89,7 @@ for c in tab.values():
     if c['asset'] not in ASSET_ORDER: ASSET_ORDER.append(c['asset'])
 HDR = ("% ===================================================================\n"
        "%  GENERATO da docs/threat model/generator/ - non modificare a mano:\n"
-       "%  i numeri vengono da DUAl-STRIDE_version2.xlsx, i testi da texts.py\n"
+       "%  i numeri vengono da DUAl-STRIDE_version3.xlsx, i testi da texts.py\n"
        "% ===================================================================\n")
 
 # ---------------- abuse
