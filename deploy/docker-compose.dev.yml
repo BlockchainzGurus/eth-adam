@@ -143,3 +143,23 @@ services:
           path: ../src/services/pkg
         - action: rebuild
           path: ../src/services/go.mod
+
+  rpc-proxy:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/rpc-proxy
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod
+
+  dast-target:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/analyzers/dast-target
+        - action: rebuild
+          path: ../src/services/pkg
+        - action: rebuild
+          path: ../src/services/go.mod

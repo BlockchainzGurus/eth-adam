@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 /// @title IZKVerifier
+/// @author eth-adam
 /// @notice Interfaccia comune per la verifica on-chain di prove Zero-Knowledge
 ///         (v1: Primus zkTLS; evoluzione futura: Groth16 zkVM).
 interface IZKVerifier {

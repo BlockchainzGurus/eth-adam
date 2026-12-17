@@ -15,7 +15,7 @@
     statusMessage = '';
     prepared = null;
     try {
-      prepared = await prepareJob(repoUrl);
+      prepared = await prepareJob(repoUrl, commitSha);
       statusMessage = `URL canonico pronto per conferma: ${prepared.canonicalRepoUrl}`;
     } catch (err) {
       statusMessage = err instanceof Error ? err.message : 'Errore imprevisto';
@@ -106,8 +106,10 @@
 
   {#if prepared}
     <div class="confirm-box">
+      <p><strong>Job ID:</strong> {prepared.jobId} — <strong>Stato:</strong> {prepared.state}</p>
       <p><strong>Owner:</strong> {prepared.owner} — <strong>Repo:</strong> {prepared.repo}</p>
       <p><strong>URL Canonico:</strong> {prepared.canonicalRepoUrl}</p>
+      <p><strong>Commit SHA:</strong> {prepared.commitSha || 'HEAD'}</p>
       <button type="button" onclick={() => (statusMessage = 'Conferma inviata al Verifier.')}>
         Conferma e Avvia Analisi
       </button>

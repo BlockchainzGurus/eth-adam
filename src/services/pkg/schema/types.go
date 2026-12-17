@@ -52,15 +52,21 @@ const (
 
 // AnalysisJob tracks a pinned repository verification request through certification.
 type AnalysisJob struct {
-	JobID              string    `json:"jobId"`
-	CanonicalRepoURL   string    `json:"canonicalRepoUrl"`
-	Owner              string    `json:"owner"`
-	Repo               string    `json:"repo"`
-	CommitSHA          string    `json:"commitSha"`
-	SourceDigestSHA256 string    `json:"sourceDigestSha256"`
-	State              JobState  `json:"state"`
-	CreatedAt          time.Time `json:"createdAt"`
-	ExpiresAt          time.Time `json:"expiresAt"`
+	JobID                 string     `json:"jobId"`
+	UserID                string     `json:"userId,omitempty"`
+	CanonicalRepoURL      string     `json:"canonicalRepoUrl"`
+	Owner                 string     `json:"owner"`
+	Repo                  string     `json:"repo"`
+	CommitSHA             string     `json:"commitSha"`
+	CommitMessage         string     `json:"commitMessage,omitempty"`
+	CommittedAt           *time.Time `json:"committedAt,omitempty"`
+	SourceDigestSHA256    string     `json:"sourceDigestSha256,omitempty"`
+	State                 JobState   `json:"state"`
+	ConfirmationExpiresAt *time.Time `json:"confirmationExpiresAt,omitempty"`
+	RejectionReason       string     `json:"rejectionReason,omitempty"`
+	CreatedAt             time.Time  `json:"createdAt"`
+	UpdatedAt             *time.Time `json:"updatedAt,omitempty"`
+	ExpiresAt             time.Time  `json:"expiresAt"`
 }
 
 // AnalyzerAttestation holds a signed cryptographic claim emitted by a single analyzer.
@@ -75,8 +81,16 @@ type AnalyzerAttestation struct {
 	Signature        []byte       `json:"signature"`
 }
 
-// SASTFinding rappresenta una singola evidenza deterministica prodotta da Semgrep o Bandit
-// e passata come contesto untrusted al modulo LLM (dopo screening Shieldstral).
+// AnalyzerSummary is the sanitized non-secret digest summary included in CertificateDocument and JobDetail.
+type AnalyzerSummary struct {
+	Kind             AnalyzerKind `json:"kind"`
+	Verdict          Verdict      `json:"verdict"`
+	ReportHashSHA256 string       `json:"reportHashSha256"`
+	IssuedAt         time.Time    `json:"issuedAt"`
+}
+
+// SASTFinding represents a single deterministic finding produced by Semgrep or Bandit
+// and passed as untrusted evidence to the Shieldstral-guarded LLM analyzer.
 type SASTFinding struct {
 	Tool     string `json:"tool"`
 	RuleID   string `json:"ruleId"`
@@ -88,13 +102,30 @@ type SASTFinding struct {
 	Snippet  string `json:"snippet,omitempty"`
 }
 
-// LLMAnalysisRequest trasporta lo slice di codice AST-stripped e le evidenze SAST
-// verso l'analizzatore LLM con guardrail Shieldstral sull'intero payload.
+// VendoredMatch represents a source file matching a known third-party library hash (AC-INT-SBOM-01).
+type VendoredMatch struct {
+	FilePath       string `json:"filePath"`
+	MatchedLibrary string `json:"matchedLibrary"`
+	FileSHA256     string `json:"fileSha256"`
+}
+
+// CodeFile carries a single AST-stripped source file with its relative path and language for Tree-sitter/LLM.
+type CodeFile struct {
+	Path     string `json:"path"`
+	Language string `json:"language"`
+	Content  string `json:"content"`
+}
+
+// LLMAnalysisRequest transports AST-stripped code and SAST findings to the Shieldstral-guarded LLM analyzer.
 type LLMAnalysisRequest struct {
-	JobID        string        `json:"jobId"`
-	CodeSlice    string        `json:"codeSlice"`
-	SASTVerdict  Verdict       `json:"sastVerdict,omitempty"`
-	SASTFindings []SASTFinding `json:"sastFindings,omitempty"`
+	JobID                string        `json:"jobId"`
+	CommitSHA            string        `json:"commitSha"`
+	SourceDigestSHA256   string        `json:"sourceDigestSha256"`
+	VendoredCodeDetected bool          `json:"vendoredCodeDetected,omitempty"`
+	CodeSlice            string        `json:"codeSlice,omitempty"`
+	CodeFiles            []CodeFile    `json:"codeFiles,omitempty"`
+	SASTVerdict          Verdict       `json:"sastVerdict,omitempty"`
+	SASTFindings         []SASTFinding `json:"sastFindings,omitempty"`
 }
 
 // SBOMDocument stores the CycloneDX SBOM digest, vendored-code flag, and canonical payload.
@@ -106,26 +137,53 @@ type SBOMDocument struct {
 	RawJSON              []byte `json:"rawJson"`
 }
 
-// SecurityCertificate stores the content-addressed certification record anchored on Besu.
-type SecurityCertificate struct {
-	CertHashSHA256     string    `json:"certHashSha256"`
-	SBOMHashSHA256     string    `json:"sbomHashSha256"`
-	CommitSHA          string    `json:"commitSha"`
-	SourceDigestSHA256 string    `json:"sourceDigestSha256"`
-	OverallVerdict     Verdict   `json:"overallVerdict"`
-	IssuedAt           time.Time `json:"issuedAt"`
-	ExpiresAt          time.Time `json:"expiresAt"`
-	Revoked            bool      `json:"revoked"`
-	ZKProofPayload     []byte    `json:"zkProofPayload"`
+// CertificateDocument is the immutable canonical JSON payload hashed to produce certHashSha256
+// and stored verbatim in certificates.raw_json (no mutable or self-referential fields, no code snippets).
+type CertificateDocument struct {
+	SchemaVersion        string            `json:"schemaVersion"`
+	JobID                string            `json:"jobId"`
+	CanonicalRepoURL     string            `json:"canonicalRepoUrl"`
+	Owner                string            `json:"owner"`
+	Repo                 string            `json:"repo"`
+	CommitSHA            string            `json:"commitSha"`
+	SourceDigestSHA256   string            `json:"sourceDigestSha256"`
+	SBOMHashSHA256       string            `json:"sbomHashSha256"`
+	VendoredCodeDetected bool              `json:"vendoredCodeDetected"`
+	OverallVerdict       Verdict           `json:"overallVerdict"`
+	Analyzers            []AnalyzerSummary `json:"analyzers"`
+	IssuedAt             time.Time         `json:"issuedAt"`
+	ExpiresAt            time.Time         `json:"expiresAt"`
 }
 
-// ProofRequest carries the public bindings passed to the isolated ZKProver service.
+// CertificateSummary exposes certificate metadata and mutable on-chain revocation/tx status.
+type CertificateSummary struct {
+	CertHashSHA256       string     `json:"certHashSha256"`
+	SBOMHashSHA256       string     `json:"sbomHashSha256"`
+	CanonicalRepoURL     string     `json:"canonicalRepoUrl"`
+	Owner                string     `json:"owner"`
+	Repo                 string     `json:"repo"`
+	CommitSHA            string     `json:"commitSha"`
+	SourceDigestSHA256   string     `json:"sourceDigestSha256"`
+	VendoredCodeDetected bool       `json:"vendoredCodeDetected"`
+	OverallVerdict       Verdict    `json:"overallVerdict"`
+	IssuedAt             time.Time  `json:"issuedAt"`
+	ExpiresAt            time.Time  `json:"expiresAt"`
+	Revoked              bool       `json:"revoked"`
+	RevokedAt            *time.Time `json:"revokedAt,omitempty"`
+	RevocationReason     string     `json:"revocationReason,omitempty"`
+	TxHash               string     `json:"txHash,omitempty"`
+	RevocationTxHash     string     `json:"revocationTxHash,omitempty"`
+}
+
+// ProofRequest carries the public bindings passed to the isolated ZKProver service (snake_case wire format).
 type ProofRequest struct {
-	JobID     string `json:"jobId"`
-	RepoURL   string `json:"repoUrl"`
-	CommitSHA string `json:"commitSha"`
-	CertHash  string `json:"certHash"`
-	SBOMHash  string `json:"sbomHash"`
+	JobID        string `json:"job_id"`
+	Owner        string `json:"owner"`
+	Repo         string `json:"repo"`
+	CommitSHA    string `json:"commit_sha"`
+	SourceDigest string `json:"source_digest"`
+	CertHash     string `json:"cert_hash"`
+	SBOMHash     string `json:"sbom_hash"`
 }
 
 // ProofArtifact wraps the proof payload and public inputs verified on-chain.

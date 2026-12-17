@@ -18,12 +18,18 @@
 	}
 
 	handle /api/* {
+		request_body {
+			max_size 1MB
+		}
 		reverse_proxy gateway:8080
 	}
 
-	# Espone solo JSON-RPC verso Besu per la verifica client-side tramite viem
+	# Espone solo JSON-RPC read-only tramite rpc-proxy per la verifica client-side via viem
 	handle /rpc {
-		reverse_proxy besu-node-1:8545
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy rpc-proxy:8546
 	}
 
 	handle {

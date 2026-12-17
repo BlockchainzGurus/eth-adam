@@ -18,6 +18,7 @@ class ProofRequest(BaseModel):
     owner: str = Field(..., min_length=1, max_length=100)
     repo: str = Field(..., min_length=1, max_length=100)
     commit_sha: str = Field(..., pattern=r"^[0-9a-f]{40}$")
+    source_digest: str = Field(..., pattern=r"^[0-9a-f]{64}$")
     cert_hash: str = Field(..., pattern=r"^[0-9a-f]{64}$")
     sbom_hash: str = Field(..., pattern=r"^[0-9a-f]{64}$")
 
@@ -26,6 +27,7 @@ class ProofResponse(BaseModel):
     mode: str
     attestation: dict[str, Any]
     public_inputs_hex: str
+    data_hash_hex: str
     valid_locally: bool
 
 
@@ -38,9 +40,11 @@ async def healthz() -> dict[str, str]:
 @app.post("/prove", response_model=ProofResponse)
 async def generate_proof(req: ProofRequest) -> ProofResponse:
     mode = os.getenv("ZKTLS_MODE", "mock").lower()
-    binding_digest = hashlib.sha256(
-        f"{req.owner}/{req.repo}:{req.commit_sha}:{req.cert_hash}:{req.sbom_hash}".encode()
-    ).hexdigest()
+    binding_raw = (
+        f"{req.owner}/{req.repo}:{req.commit_sha}:"
+        f"{req.source_digest}:{req.cert_hash}:{req.sbom_hash}"
+    )
+    binding_digest = hashlib.sha256(binding_raw.encode()).hexdigest()
 
     if mode == "mock":
         # Modalita' sviluppo senza credenziali Primus:
@@ -51,9 +55,11 @@ async def generate_proof(req: ProofRequest) -> ProofResponse:
                 "mock": True,
                 "job_id": req.job_id,
                 "commit_sha": req.commit_sha,
+                "source_digest": req.source_digest,
                 "binding_digest": binding_digest,
             },
             public_inputs_hex="0x" + binding_digest,
+            data_hash_hex="0x" + binding_digest,
             valid_locally=True,
         )
 
@@ -76,6 +82,8 @@ async def generate_proof(req: ProofRequest) -> ProofResponse:
     wrapper = NodeWrapper()
     await wrapper.init(app_id, app_secret)
 
+    # Nota v1: zkTLS verso api.github.com attesta repository pubblici
+    # senza esporre PAT su terze parti.
     request_cfg = {
         "url": f"https://api.github.com/repos/{req.owner}/{req.repo}/commits/{req.commit_sha}",
         "header": {"Accept": "application/vnd.github+json", "User-Agent": "eth-adam-zktls"},
@@ -95,10 +103,14 @@ async def generate_proof(req: ProofRequest) -> ProofResponse:
     if not verified:
         raise HTTPException(status_code=502, detail="Verifica locale attestazione zkTLS fallita")
 
+    # Nota implementazione Primus: PrimusZKTLSAdapter.sol verifica
+    # keccak256(bytes(attestation.data)); popolare data_hash_hex con
+    # keccak256(attestation["data"]) e codificare proof come ABI Attestation.
     att_hash = hashlib.sha256(json.dumps(attestation, sort_keys=True).encode()).hexdigest()
     return ProofResponse(
         mode="primus",
         attestation=attestation,
         public_inputs_hex="0x" + att_hash,
+        data_hash_hex="0x" + att_hash,
         valid_locally=True,
     )

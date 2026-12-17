@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	apierr "eth-adam/services/pkg/errors"
 )
 
 func loadCAPool(certDir string) (*x509.CertPool, error) {
@@ -79,6 +81,38 @@ func EnvOrDefault(key, fallback string) string {
 	return fallback
 }
 
+func durationEnvOrDefault(key string, fallback time.Duration) time.Duration {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(raw)
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
+	return parsed
+}
+
+// RequireClientCN enforces a fail-closed mTLS CommonName allowlist on internal endpoints.
+func RequireClientCN(allowedCNs []string, next http.Handler) http.Handler {
+	allowed := make(map[string]struct{}, len(allowedCNs))
+	for _, cn := range allowedCNs {
+		allowed[cn] = struct{}{}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
+			apierr.WritePublic(w, http.StatusForbidden, "FORBIDDEN", "Certificato client mTLS richiesto.", nil)
+			return
+		}
+		cn := r.TLS.VerifiedChains[0][0].Subject.CommonName
+		if _, ok := allowed[cn]; !ok {
+			apierr.WritePublic(w, http.StatusForbidden, "FORBIDDEN", "Identità servizio non autorizzata.", nil)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // ServeService runs an HTTP/mTLS microservice with a shared /healthz route and graceful shutdown.
 func ServeService(serviceName, addr string, useMTLS bool, mux *http.ServeMux) error {
 	if mux == nil {
@@ -89,12 +123,15 @@ func ServeService(serviceName, addr string, useMTLS bool, mux *http.ServeMux) er
 		_, _ = fmt.Fprintf(w, `{"status":"ok","service":%q}`, serviceName)
 	})
 
+	readTimeout := durationEnvOrDefault("HTTP_READ_TIMEOUT", 30*time.Second)
+	writeTimeout := durationEnvOrDefault("HTTP_WRITE_TIMEOUT", 60*time.Second)
+
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       90 * time.Second,
 	}
 

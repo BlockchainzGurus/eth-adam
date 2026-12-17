@@ -11,26 +11,29 @@ contract CertificateRegistryTest is Test {
 
     address internal admin = address(0xA11CE);
     address internal oracle = address(0x02AC1E);
+    address internal revoker = address(0x2E70CE);
     address internal attacker = address(0xBAD);
 
     function setUp() public {
         mockVerifier = new MockZKVerifier();
-        registry = new CertificateRegistry(admin, oracle, address(mockVerifier));
+        registry = new CertificateRegistry(admin, oracle, revoker, address(mockVerifier));
     }
 
     function testRegisterAndValidate() public {
         bytes32 certHash = keccak256("cert-1");
         bytes32 sbomHash = keccak256("sbom-1");
         bytes32 commitHash = keccak256("commit-1");
+        bytes32 sourceDigest = keccak256("source-1");
         uint64 expiresAt = uint64(block.timestamp + 30 days);
 
         vm.prank(oracle);
-        registry.registerCertificate(certHash, sbomHash, commitHash, expiresAt, hex"01", hex"02");
+        registry.registerCertificate(certHash, sbomHash, commitHash, sourceDigest, expiresAt, hex"01", hex"02");
 
         assertTrue(registry.isValid(certHash));
         CertificateRegistry.CertificateRecord memory rec = registry.getCertificate(certHash);
         assertEq(rec.sbomHash, sbomHash);
         assertEq(rec.commitHash, commitHash);
+        assertEq(rec.sourceDigest, sourceDigest);
         assertFalse(rec.revoked);
     }
 
@@ -40,7 +43,9 @@ contract CertificateRegistryTest is Test {
 
         vm.prank(attacker);
         vm.expectRevert();
-        registry.registerCertificate(certHash, keccak256("s"), keccak256("c"), expiresAt, hex"01", hex"02");
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"01", hex"02"
+        );
     }
 
     function testExpiresAndRevokes() public {
@@ -48,7 +53,9 @@ contract CertificateRegistryTest is Test {
         uint64 expiresAt = uint64(block.timestamp + 7 days);
 
         vm.prank(oracle);
-        registry.registerCertificate(certHash, keccak256("s"), keccak256("c"), expiresAt, hex"01", hex"02");
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"01", hex"02"
+        );
         assertTrue(registry.isValid(certHash));
 
         vm.warp(expiresAt + 1);
@@ -60,18 +67,55 @@ contract CertificateRegistryTest is Test {
         uint64 expiresAt = uint64(block.timestamp + 7 days);
 
         vm.prank(oracle);
-        registry.registerCertificate(certHash, keccak256("s"), keccak256("c"), expiresAt, hex"01", hex"02");
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"01", hex"02"
+        );
         assertTrue(registry.isValid(certHash));
 
-        vm.prank(admin);
+        vm.prank(revoker);
         registry.revokeCertificate(certHash, "CVE-2026-0001");
         assertFalse(registry.isValid(certHash));
     }
 
-    function testFuzzRejectZeroHashes(bytes32 sbomHash, bytes32 commitHash) public {
+    function testOnlyRevokerCanRevoke() public {
+        bytes32 certHash = keccak256("cert-auth-revoke");
+        uint64 expiresAt = uint64(block.timestamp + 7 days);
+
+        vm.prank(oracle);
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"01", hex"02"
+        );
+
+        vm.prank(attacker);
+        vm.expectRevert();
+        registry.revokeCertificate(certHash, "unauthorized");
+    }
+
+    function testRejectZeroSourceDigestAndEmptyProof() public {
+        bytes32 certHash = keccak256("cert-zero-src");
+        uint64 expiresAt = uint64(block.timestamp + 7 days);
+
+        vm.prank(oracle);
+        vm.expectRevert(CertificateRegistry.ZeroHash.selector);
+        registry.registerCertificate(certHash, keccak256("s"), keccak256("c"), bytes32(0), expiresAt, hex"01", hex"02");
+
+        vm.prank(oracle);
+        vm.expectRevert(CertificateRegistry.InvalidZKProof.selector);
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"", hex"02"
+        );
+
+        vm.prank(oracle);
+        vm.expectRevert(CertificateRegistry.InvalidZKProof.selector);
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"01", hex""
+        );
+    }
+
+    function testFuzzRejectZeroHashes(bytes32 sbomHash, bytes32 commitHash, bytes32 sourceDigest) public {
         uint64 expiresAt = uint64(block.timestamp + 10 days);
         vm.prank(oracle);
         vm.expectRevert(CertificateRegistry.ZeroHash.selector);
-        registry.registerCertificate(bytes32(0), sbomHash, commitHash, expiresAt, hex"01", hex"02");
+        registry.registerCertificate(bytes32(0), sbomHash, commitHash, sourceDigest, expiresAt, hex"01", hex"02");
     }
 }

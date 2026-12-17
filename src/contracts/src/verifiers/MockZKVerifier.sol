@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {IZKVerifier} from "../interfaces/IZKVerifier.sol";
 
 /// @title MockZKVerifier
+/// @author eth-adam
 /// @notice DEV/TEST ONLY — NON usare in produzione.
 ///         Permette di testare CertificateRegistry su rete privata Besu quando ZKTLS_MODE=mock.
 contract MockZKVerifier is IZKVerifier {

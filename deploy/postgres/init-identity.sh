@@ -21,13 +21,17 @@ CREATE TABLE users (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX idx_users_lower_username ON users (lower(username));
+CREATE UNIQUE INDEX idx_users_lower_email ON users (lower(email));
+
 CREATE TABLE sessions (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     token_hash CHAR(64) NOT NULL UNIQUE CHECK (token_hash ~ '^[0-9a-f]{64}$'),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK (role IN ('DEVELOPER', 'REQUESTER')),
     expires_at TIMESTAMPTZ NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (expires_at > created_at)
 );
 
 CREATE INDEX idx_sessions_user_id ON sessions (user_id);
@@ -45,6 +49,8 @@ CREATE TABLE auth_audit_log (
 );
 
 CREATE INDEX idx_auth_audit_log_created_at ON auth_audit_log (created_at DESC);
+CREATE INDEX idx_auth_audit_log_user_created ON auth_audit_log (user_id, created_at DESC);
+CREATE INDEX idx_auth_audit_log_ip_created ON auth_audit_log (ip_hash, created_at DESC);
 
 CREATE ROLE :"app_user" LOGIN PASSWORD :'app_pass';
 GRANT CONNECT ON DATABASE eth_adam_identity TO :"app_user";

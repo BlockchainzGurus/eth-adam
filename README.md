@@ -25,16 +25,16 @@ Repository di progetto per il corso di **Software Security & Blockchain (SSBC)**
 
 ## 1. Panoramica
 
-**eth-adam** consente a un utente autenticato (`DEVELOPER` o `REQUESTER`) di sottoporre un repository GitHub (pubblico o privato tramite Personal Access Token fine-grained trattenuto esclusivamente in RAM) fissato a un commit SHA immutabile. Dopo una schermata obbligatoria di **conferma pre-analisi** sui metadati canonici risolti, il sistema esegue:
+**eth-adam** consente a un **`DEVELOPER`** autenticato di sottoporre un repository GitHub (pubblico o privato tramite Personal Access Token fine-grained trattenuto esclusivamente in RAM) fissato a un commit SHA immutabile, monitorare i propri job e revocare certificati; un **`REQUESTER`** autenticato può consultare certificati e SBOM sanitizzati (inclusi quelli di repository privati, privi di snippet o credenziali) e verificarli on-chain. Dopo una schermata obbligatoria di **conferma pre-analisi** sui metadati canonici risolti, il sistema esegue:
 
-1. **Snapshot Read-Only & SBOM**: clone *hardened* (niente hook/symlink/submodules, rimozione immediata di `.git` e PAT, calcolo `sourceDigestSHA256`) e generazione della **SBOM CycloneDX** con rilevamento *vendored code* basato su hash.
+1. **Snapshot Read-Only & SBOM**: clone *hardened* (niente hook/symlink/submodules, rimozione immediata di `.git` e PAT, calcolo `sourceDigestSHA256`) e generazione della **SBOM CycloneDX** con rilevamento *vendored code* basato su hash (warning informativo non bloccante se SAST/DAST/LLM danno `PASS`).
 2. **Pipeline di analisi ibrida `SAST-first → Shieldstral-guarded LLM` + DAST**:
-   - **SAST** (*language-agnostic*, Semgrep `--disable-nosem` + Bandit `--ignore-nosec`), **DAST** (**perimetro v1: webapp Python** Flask/FastAPI/ecc. in container sandbox effimero su rete isolata + OWASP ZAP) e **SBOM** partono in parallelo sullo snapshot *read-only*.
-   - Al termine della SAST, **LLM Analyzer** (*language-agnostic*) riceve slice di codice sottoposti ad AST stripping (Tree-sitter, senza commenti/stringhe) insieme alle evidenze strutturate `SASTFindings`.
+   - **SAST** (*language-agnostic*, Semgrep `--disable-nosem` + Bandit `--ignore-nosec`), **DAST** (**perimetro v1: webapp Python** Flask/FastAPI/ecc. nel sidecar isolato `dast-target` su `dast-sandbox-net` + OWASP ZAP) e **SBOM** partono in parallelo sullo snapshot *read-only*.
+   - Al termine della SAST, **LLM Analyzer** (*language-agnostic*) riceve file di codice sottoposti ad AST stripping (Tree-sitter, senza commenti/stringhe) insieme alle evidenze strutturate `SASTFindings`.
    - L'intero payload combinato (`UNTRUSTED_CODE` + `UNTRUSTED_SAST_EVIDENCE`) viene validato obbligatoriamente dal guardrail locale **Shieldstral-1.0-3B** (*fail-closed*) prima di interrogare Google Gemini API. L'attestazione dell'LLM può confermare o aggravare un rischio (`PASS -> FAIL`), ma **non può mai declassare né sovrascrivere un `FAIL` deterministico della SAST**.
-3. **ZK Proof & Off-Chain Oracle**: i report firmati (Ed25519) vengono verificati dall'Off-Chain Oracle e incapsulati in una prova **zkTLS** (`zktls-py-sdk`, astratta dietro `ZKProver` / `IZKVerifier` per futura migrazione a **zkVM**). SBOM e certificato vengono salvati con schema ibrido relazionale + `BYTEA` (`raw_json`) + `JSONB` su PostgreSQL 19.
-4. **Runtime Enforcement Monitor & Hyperledger Besu**: il Monitor applica gli invarianti di *Safety* e *Guarantee/Response* (verificati formalmente in **PRISM**) prima di autorizzare `CertificateRegistry.registerCertificate(...)` sulla blockchain privata Besu QBFT.
-5. **Verifica indipendente lato client**: la web app scarica certificato e SBOM, ricalcola localmente i digest SHA-256 e li confronta via **viem** direttamente contro lo stato on-chain (`isValid()`, `expiresAt`, `revoked`).
+3. **ZK Proof & Off-Chain Oracle**: i report firmati (Ed25519) vengono verificati dall'Off-Chain Oracle e incapsulati in una prova **zkTLS** (`zktls-py-sdk`, astratta dietro `ZKProver` / `IZKVerifier` per futura migrazione a **zkVM**). SBOM e `CertificateDocument` immutabile vengono salvati con schema ibrido relazionale + `BYTEA` (`raw_json`) + `JSONB` su PostgreSQL 19.
+4. **Runtime Enforcement Monitor & Hyperledger Besu**: il Monitor applica gli invarianti di *Safety* e *Guarantee/Response* (verificati formalmente in **PRISM**) prima di autorizzare `CertificateRegistry.registerCertificate(...)` (ancorando `certHash`, `sbomHash`, `commitHash` e `sourceDigest`) sulla blockchain privata Besu QBFT.
+5. **Verifica indipendente lato client**: la web app scarica `CertificateDocument` e SBOM, ricalcola localmente i digest SHA-256 e li confronta via **viem** direttamente contro Besu tramite `/rpc` (`rpc-proxy` read-only: `isValid()`, `sbomHash`, `commitHash`, `sourceDigest`).
 
 ---
 
@@ -44,9 +44,9 @@ Repository di progetto per il corso di **Software Security & Blockchain (SSBC)**
 | :--- | :--- | :--- |
 | **Blockchain** | **Hyperledger Besu 26.12** | Rete privata **QBFT a 4 nodi validatori** ($3f+1$) in Docker |
 | **Smart Contract** | **Foundry + Solidity `0.8.28` + OpenZeppelin v5** | `CertificateRegistry.sol` (`AccessControl`, `Pausable`, `isValid()`), `IZKVerifier`, `PrimusZKTLSAdapter.sol`, Solhint |
-| **Backend Microservizi** | **Go `1.27`** | 9 microservizi (`gateway`, `auth`, `verifier`, `sbom-gen`, `sast-analyzer`, `dast-analyzer`, `llm-analyzer`, `oracle`, `monitor`) con mTLS interno e immagini `distroless` |
+| **Backend Microservizi** | **Go `1.27`** | 11 microservizi (`gateway`, `rpc-proxy`, `auth`, `verifier`, `sbom-gen`, `sast-analyzer`, `dast-analyzer`, `dast-target`, `llm-analyzer`, `oracle`, `monitor`) con mTLS interno (`CN` allowlist) |
 | **Frontend Web** | **TypeScript 6 + Svelte 5 + SvelteKit 3 + Vite 8 + `viem`** | Containerizzato dietro Caddy HTTPS, cookie `HttpOnly; Secure; SameSite=Strict`, verifica hash on-chain client-side |
-| **Reverse Proxy & Reti** | **Caddy 2** | Terminazione HTTPS, CSP stretta, proxy `/api/*` e `/rpc` read-only Besu; **6 reti Docker `internal: true`** + `edge-net` + `egress-net` |
+| **Reverse Proxy & Reti** | **Caddy 2 + `rpc-proxy`** | Terminazione HTTPS, CSP stretta, body limits, `/api/*` (`gateway`) e `/rpc` (`rpc-proxy` JSON-RPC read-only); **6 reti Docker `internal: true`** + `edge-net` + `egress-net` |
 | **Database (x2 separati)** | **PostgreSQL `19`** | Due istanze fisicamente isolate (`identity-db` su `auth-net`, `certificate-db` su `cert-net`), schema ibrido relazionale + `BYTEA` + `JSONB` senza CAS esterno, `uuidv7()`, transazioni ACID, TLS 1.3 + SCRAM-SHA-256, ruoli least-privilege |
 | **Layer ZK** | **`zktls-py-sdk`** (Python `3.12` + Node `22`) | Servizio `zk-prover` dietro astrazione `ZKProver` / `IZKVerifier` (v1 `mock`/`primus`, estensibile a zkVM) |
 | **Analizzatori & AI** | **Syft/Trivy, Semgrep, Bandit, OWASP ZAP, Tree-sitter, Shieldstral-1.0-3B, Gemini API** | SAST/SBOM `--network=none`, DAST su `dast-sandbox-net`, Shieldstral nativo Metal (macOS) o container vLLM CUDA (Linux/WSL2) |
@@ -79,10 +79,10 @@ eth-adam/
 │       └── run-shieldstral-macos.sh # Avvio nativo Shieldstral-1.0-3B con accelerazione Metal
 ├── src/
 │   ├── contracts/                   # Progetto Foundry (Solidity 0.8.28 + test + deploy script)
-│   ├── services/                    # Modulo Go 1.27 (9 microservizi + go.Dockerfile + pkg + zk-prover)
+│   ├── services/                    # Modulo Go 1.27 (11 microservizi + go.Dockerfile + pkg + zk-prover)
 │   └── web/                         # Frontend Svelte 5 / SvelteKit 3 / Vite 8 + TypeScript 6 + viem
 └── docs/
-    ├── development/                 # Architettura (ADR-01/02), OpenAPI 3.2.1, contratti API, DB schema
+    ├── development/                 # Architettura (ADR-01/02), OpenAPI 3.1.0, contratti API, DB schema
     ├── formal/                      # Modello PRISM (.pm / .pctl)
     ├── iStar model/                 # Modelli i* / piStar
     ├── risk_assessment/             # Analisi rischi
@@ -129,7 +129,7 @@ L'override [deploy/docker-compose.dev.yml](deploy/docker-compose.dev.yml) insiem
 | :--- | :--- | :--- |
 | **`web`** (Svelte 5 / SvelteKit) | **HMR nativo (< 200 ms)** (`action: sync` + `vite dev`) | Rebuild automatico solo se cambia `src/web/package.json` |
 | **`zk-prover`** (Python FastAPI) | **Hot-reload nativo (< 1 s)** (`action: sync` + `uvicorn --reload`) | Rebuild automatico solo se cambia `requirements.txt` |
-| **9 microservizi Go** | **`action: rebuild` mirato per singolo servizio** | Mantengono `distroless` e `read_only: true`; ricompilazione rapida tramite cache BuildKit (`/go/pkg/mod`, `/root/.cache/go-build`) |
+| **11 microservizi Go** | **`action: rebuild` mirato per singolo servizio** | Immagini `distroless` / dedicate; ricompilazione rapida tramite cache BuildKit (`/go/pkg/mod`, `/root/.cache/go-build`) |
 | **Infra pesante** (`besu-node-1..4`, PostgreSQL x2, Caddy, Shieldstral) | **Sempre attivi (nessun restart)** | Non vengono ricompilati mentre lavori su backend o UI |
 
 ### Comandi di avvio in sviluppo
@@ -191,7 +191,7 @@ Gli hook in [.githooks/](.githooks/) vengono attivati da `setup.sh` (oppure manu
   3. `forge fmt --check` + `solhint` sui contratti Solidity
   4. `ruff` (`check` + `format --check`) + `bandit` su `zk-prover`
   5. `shellcheck` sugli script `.sh` e `.githooks/*`
-  6. `hadolint` sui 5 Dockerfile (`.hadolint.yaml`)
+  6. `hadolint` sui 6 Dockerfile (`.hadolint.yaml`)
   7. `docker compose config --quiet` sulle 6 combinazioni (`base`, `cuda`, `macos`, `dev`, `macos+dev`, `cuda+dev`)
   8. `svelte-check` su `src/web`
 - **[`pre-push`](.githooks/pre-push)**: esegue `go build ./...`, `go vet ./...`, `go test -race ./...`, `govulncheck ./...` (e `forge test` se `src/contracts/lib/forge-std` è presente).
@@ -204,7 +204,7 @@ Gli hook in [.githooks/](.githooks/) vengono attivati da `setup.sh` (oppure manu
 ### Specifiche tecniche & contratti per lo sviluppo parallelo
 - [Architettura Sicura, UML, ADR-01 (ZK) e ADR-02 (PostgreSQL 19)](docs/development/architecture.md)
 - [Contratti API (Pubbliche, mTLS interne e RPC Besu)](docs/development/api-contracts.md)
-- [Specifica OpenAPI 3.2.1 (`/api/v1/*`)](docs/development/openapi.yaml)
+- [Specifica OpenAPI 3.1.0 (`/api/v1/*`)](docs/development/openapi.yaml)
 - [Schemi PostgreSQL 19, Indici, `BYTEA`/`JSONB` e RBAC](docs/development/database.md)
 - [Verifica Formale PRISM](docs/formal/README.md) ([modello `.pm`](docs/formal/eth_adam_monitor.pm), [proprietà `.pctl`](docs/formal/properties.pctl))
 

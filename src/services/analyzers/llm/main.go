@@ -35,7 +35,8 @@ func main() {
 			return
 		}
 		// TODO: prima dell'assemblaggio, eseguire strip deterministico di commenti/stringhe via Tree-sitter
-		// sia su req.CodeSlice sia sugli snippet di req.SASTFindings (AC-INT-CODE-01).
+		// sia su req.CodeSlice / req.CodeFiles sia sugli snippet di req.SASTFindings (AC-INT-CODE-01),
+		// includendo il contesto informativo req.VendoredCodeDetected (AC-INT-SBOM-01).
 		assembledPayload := BuildGuardedPayload(req.CodeSlice, req.SASTFindings)
 
 		// Screening obbligatorio fail-closed dell'intero payload combinato tramite Shieldstral prima di chiamare Gemini.

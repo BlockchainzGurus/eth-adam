@@ -15,10 +15,9 @@ services:
     depends_on:
       - web
       - gateway
-      - besu-node-1
+      - rpc-proxy
     networks:
       - edge-net
-      - chain-net
 
   web:
     build:
@@ -61,7 +60,7 @@ services:
       - WEB_ORIGIN=${WEB_ORIGIN:-https://localhost:8443}
       - TLS_CERT_DIR=/etc/eth-adam/certs
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
+      - ./certs/gateway:/etc/eth-adam/certs:ro
     depends_on:
       - auth
       - verifier
@@ -71,6 +70,30 @@ services:
       - auth-net
       - verifier-net
       - oracle-net
+
+  rpc-proxy:
+    build:
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: rpc-proxy
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - SERVICE_ADDR=:8546
+      - SERVICE_NAME=rpc-proxy
+      - BESU_RPC_URL=${BESU_RPC_URL:-http://besu-node-1:8545}
+    depends_on:
+      - besu-node-1
+    networks:
+      - edge-net
+      - chain-net
 
   # ============================================================================
   # Authentication & Identity Domain (auth-net - internal)
@@ -93,11 +116,13 @@ services:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=auth
       - DATABASE_URL=postgres://${IDENTITY_DB_APP_USER:-auth_app}:${IDENTITY_DB_APP_PASS:-CHANGE_ME_IDENTITY_APP}@identity-db:5432/eth_adam_identity?sslmode=verify-full&sslrootcert=/etc/eth-adam/certs/ca.crt
-      - JWT_TTL=${JWT_TTL:-15m}
+      - SESSION_TTL=${SESSION_TTL:-15m}
+      - SESSION_SIGNING_KEY=${SESSION_SIGNING_KEY:-CHANGE_ME_SESSION_SIGNING_KEY}
+      - AUDIT_IP_SALT=${AUDIT_IP_SALT:-CHANGE_ME_AUDIT_IP_SALT}
       - HIBP_ENABLED=${HIBP_ENABLED:-true}
       - TLS_CERT_DIR=/etc/eth-adam/certs
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
+      - ./certs/auth:/etc/eth-adam/certs:ro
     depends_on:
       identity-db:
         condition: service_healthy
@@ -141,7 +166,7 @@ services:
       - ./postgres/docker-entrypoint-tls.sh:/usr/local/bin/docker-entrypoint-tls.sh:ro
       - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./postgres/init-identity.sh:/docker-entrypoint-initdb.d/01-init-identity.sh:ro
-      - ./certs:/etc/eth-adam/certs-ro:ro
+      - ./certs/identity-db:/etc/eth-adam/certs-ro:ro
       - identity-db-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
@@ -180,7 +205,7 @@ services:
       - ORACLE_URL=https://oracle:8443
       - TLS_CERT_DIR=/etc/eth-adam/certs
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
+      - ./certs/verifier:/etc/eth-adam/certs:ro
       - job-snapshots:/work/shared-snapshots
     networks:
       - verifier-net
@@ -204,9 +229,10 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=sbom-gen
+      - HTTP_WRITE_TIMEOUT=150s
       - TLS_CERT_DIR=/etc/eth-adam/certs
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
+      - ./certs/sbom-gen:/etc/eth-adam/certs:ro
       - job-snapshots:/work/shared-snapshots:ro
     networks:
       - verifier-net
@@ -226,14 +252,35 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=sast-analyzer
+      - HTTP_WRITE_TIMEOUT=210s
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - SIGNING_KEY_PATH=/etc/eth-adam/keys/sast.key
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
-      - ./keys:/etc/eth-adam/keys:ro
+      - ./certs/sast-analyzer:/etc/eth-adam/certs:ro
+      - ./keys/sast:/etc/eth-adam/keys:ro
       - job-snapshots:/work/shared-snapshots:ro
     networks:
       - verifier-net
+
+  dast-target:
+    build:
+      context: ../src/services
+      dockerfile: analyzers/dast-target/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    environment:
+      - SERVICE_ADDR=:8081
+      - SERVICE_NAME=dast-target
+    volumes:
+      - job-snapshots:/work/shared-snapshots:ro
+    networks:
+      - dast-sandbox-net
 
   dast-analyzer:
     build:
@@ -250,12 +297,17 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=dast-analyzer
+      - DAST_TARGET_URL=http://dast-target:8081
+      - DAST_TARGET_APP_URL=http://dast-target:8000
+      - HTTP_WRITE_TIMEOUT=330s
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - SIGNING_KEY_PATH=/etc/eth-adam/keys/dast.key
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
-      - ./keys:/etc/eth-adam/keys:ro
+      - ./certs/dast-analyzer:/etc/eth-adam/certs:ro
+      - ./keys/dast:/etc/eth-adam/keys:ro
       - job-snapshots:/work/shared-snapshots:ro
+    depends_on:
+      - dast-target
     networks:
       - verifier-net
       - dast-sandbox-net
@@ -277,6 +329,7 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=llm-analyzer
+      - HTTP_WRITE_TIMEOUT=150s
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - GUARDRAIL_BASE_URL=${GUARDRAIL_BASE_URL:-http://host.docker.internal:11435/v1}
@@ -285,8 +338,8 @@ services:
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - SIGNING_KEY_PATH=/etc/eth-adam/keys/llm.key
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
-      - ./keys:/etc/eth-adam/keys:ro
+      - ./certs/llm-analyzer:/etc/eth-adam/certs:ro
+      - ./keys/llm:/etc/eth-adam/keys:ro
       - job-snapshots:/work/shared-snapshots:ro
     networks:
       - verifier-net
@@ -333,15 +386,18 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=oracle
+      - HTTP_WRITE_TIMEOUT=120s
       - DATABASE_URL=postgres://${CERT_DB_APP_USER:-oracle_app}:${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}@certificate-db:5432/eth_adam_certs?sslmode=verify-full&sslrootcert=/etc/eth-adam/certs/ca.crt
       - ZK_PROVER_URL=http://zk-prover:8090
       - MONITOR_URL=https://monitor:8443
       - CERT_VALIDITY_DAYS=${CERT_VALIDITY_DAYS:-90}
+      - CONFIRMATION_TTL=${CONFIRMATION_TTL:-15m}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-300s}
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - KEYS_DIR=/etc/eth-adam/keys
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
-      - ./keys:/etc/eth-adam/keys:ro
+      - ./certs/oracle:/etc/eth-adam/certs:ro
+      - ./keys/pub:/etc/eth-adam/keys:ro
     depends_on:
       certificate-db:
         condition: service_healthy
@@ -350,7 +406,6 @@ services:
       monitor:
         condition: service_started
     networks:
-      - verifier-net
       - oracle-net
       - cert-net
 
@@ -390,7 +445,7 @@ services:
       - ./postgres/docker-entrypoint-tls.sh:/usr/local/bin/docker-entrypoint-tls.sh:ro
       - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./postgres/init-cert.sh:/docker-entrypoint-initdb.d/01-init-cert.sh:ro
-      - ./certs:/etc/eth-adam/certs-ro:ro
+      - ./certs/certificate-db:/etc/eth-adam/certs-ro:ro
       - cert-db-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
@@ -418,14 +473,17 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=monitor
+      - HTTP_WRITE_TIMEOUT=60s
       - BESU_RPC_URL=${BESU_RPC_URL:-http://besu-node-1:8545}
       - CERTIFICATE_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
+      - ORACLE_SIGNER_PRIVATE_KEY=${ORACLE_SIGNER_PRIVATE_KEY:-CHANGE_ME_ORACLE_ETH_KEY}
+      - REVOKER_SIGNER_PRIVATE_KEY=${REVOKER_SIGNER_PRIVATE_KEY:-CHANGE_ME_REVOKER_ETH_KEY}
       - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-300s}
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - KEYS_DIR=/etc/eth-adam/keys
     volumes:
-      - ./certs:/etc/eth-adam/certs:ro
-      - ./keys:/etc/eth-adam/keys:ro
+      - ./certs/monitor:/etc/eth-adam/certs:ro
+      - ./keys/pub:/etc/eth-adam/keys:ro
     depends_on:
       - besu-node-1
     networks:
@@ -445,8 +503,8 @@ services:
       - --rpc-http-enabled
       - --rpc-http-host=0.0.0.0
       - --rpc-http-port=8545
-      - --rpc-http-cors-origins=*
-      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - --rpc-http-cors-origins=none
+      - --rpc-http-api=ETH,NET,WEB3
       - --host-allowlist=*
       - --min-gas-price=0
     volumes:

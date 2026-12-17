@@ -38,3 +38,19 @@ func TestSignAndVerifyAttestation(t *testing.T) {
 		t.Fatal("expected tampered attestation to fail verification")
 	}
 }
+
+func TestCommitSHAToBytes32Hex(t *testing.T) {
+	sha := "0123456789abcdef0123456789abcdef01234567"
+	got, err := CommitSHAToBytes32Hex(sha)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "0x0000000000000000000000000123456789abcdef0123456789abcdef01234567"
+	if got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+
+	if _, err := CommitSHAToBytes32Hex("not-a-sha"); err == nil {
+		t.Fatal("expected error for invalid commit SHA")
+	}
+}

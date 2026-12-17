@@ -1,25 +1,28 @@
-openapi: 3.2.1
+openapi: 3.1.0
 info:
   title: eth-adam Public Gateway API
-  version: 0.1.0
+  version: 0.2.0
   summary: Public BFF API exposed through Caddy HTTPS reverse proxy to Gateway
   description: |
-    Contratto OpenAPI 3.2.1 delle API pubbliche di **eth-adam** (*Oracles for Software Bill of Materials on DLT*).
+    Contratto OpenAPI 3.1.0 delle API pubbliche di **eth-adam** (*Oracles for Software Bill of Materials on DLT*).
     Tutte le rotte `/api/v1/*` sono esposte dietro Caddy (`edge-net`) e inoltrate al microservizio `gateway` (`:8080`).
     L'autenticazione usa cookie firmati `__Host-session` (`HttpOnly; Secure; SameSite=Strict`).
-    La verifica indipendente di integrità e validità on-chain degli artefatti avviene direttamente dal browser via `/rpc` (Hyperledger Besu).
+
+    **Modello RBAC**:
+    - **`DEVELOPER`**: sottomette, conferma e annulla job di analisi (`/api/v1/jobs*`), consulta i propri job e revoca i propri certificati (`/revoke`).
+    - **`REQUESTER`**: può **solo** cercare/scaricare certificati e SBOM sanitizzati (inclusi quelli di repository privati, privi di codice sorgente/snippet/PAT) e verificarli autonomamente on-chain via `/rpc` (`rpc-proxy` read-only -> Hyperledger Besu).
 
 servers:
-  - url: https://localhost
-    description: Local Docker Compose edge via Caddy TLS
+  - url: https://localhost:8443
+    description: Local Docker Compose edge via Caddy HTTPS
 
 tags:
   - name: Auth
     description: Registrazione, login Argon2id, gestione sessione (DEVELOPER / REQUESTER)
   - name: Jobs
-    description: Sottomissione URL canonico GitHub, conferma pre-analisi (MC-CLU-CODE-01) e stato job
+    description: Sottomissione URL canonico GitHub, conferma pre-analisi (MC-CLU-CODE-01) e stato job (solo DEVELOPER)
   - name: Certificates
-    description: Download byte canonici certificato/SBOM (AC-EXT-SBOM-01, MC-CLU-CERT-01) e revoca
+    description: Consultazione metadati/certificati/SBOM sanitizzati (DEVELOPER | REQUESTER) e revoca (solo DEVELOPER proprietario)
   - name: Health
     description: Stato di disponibilità del Gateway
 
@@ -97,12 +100,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/logout:
     post:
       tags: [Auth]
       operationId: logoutUser
-      summary: Revoca la sessione attiva e invalida il cookie __Host-session
+      summary: Revoca la sessione attiva e invalida il cookie __Host-session (DEVELOPER | REQUESTER)
       security:
         - sessionCookie: []
       responses:
@@ -122,7 +127,7 @@ paths:
     get:
       tags: [Auth]
       operationId: getCurrentUser
-      summary: Restituisce profilo e ruolo dell'utente autenticato
+      summary: Restituisce profilo e ruolo dell'utente autenticato (DEVELOPER | REQUESTER)
       security:
         - sessionCookie: []
       responses:
@@ -139,8 +144,9 @@ paths:
     post:
       tags: [Jobs]
       operationId: prepareAnalysisJob
-      summary: Canonizza l'URL GitHub, risolve il commit SHA e crea il job in stato AWAITING_CONFIRMATION (MC-CLU-CODE-01)
+      summary: Canonizza l'URL GitHub, risolve il commit SHA e crea il job in stato AWAITING_CONFIRMATION (solo DEVELOPER, MC-CLU-CODE-01)
       description: |
+        Richiede ruolo `DEVELOPER` (`REQUESTER` riceve `403`).
         Se fornito, `githubToken` (fine-grained PAT) è usato esclusivamente in RAM durante la risoluzione metadati
         verso GitHub e **non viene mai salvato su database né scritto nei log**.
       security:
@@ -162,17 +168,24 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "502":
           $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/jobs/{jobId}/confirm:
     post:
       tags: [Jobs]
       operationId: confirmAnalysisJob
-      summary: Conferma il commit SHA pinnato e avvia clone sicuro, SBOM, SAST, DAST e LLM (MC-CLU-CODE-01)
+      summary: Conferma il commit SHA pinnato e avvia clone sicuro, SBOM, SAST, DAST e LLM (solo DEVELOPER proprietario, MC-CLU-CODE-01)
       description: |
+        Richiede ruolo `DEVELOPER` e ownership sul job.
         Per repository privati occorre inviare nuovamente `githubToken` in questo body perché il sistema
         non persiste credenziali tra la fase di prepare e quella di confirm (mantenute solo in RAM per il clone).
       security:
@@ -202,12 +215,18 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/jobs/{jobId}/cancel:
     post:
       tags: [Jobs]
       operationId: cancelAnalysisJob
-      summary: Annulla un job in attesa di conferma portandolo in stato REJECTED
+      summary: Annulla un job in attesa di conferma portandolo in stato REJECTED (solo DEVELOPER proprietario)
       security:
         - sessionCookie: []
       parameters:
@@ -232,24 +251,12 @@ paths:
     get:
       tags: [Jobs]
       operationId: listJobs
-      summary: Elenca i job sottomessi dall'utente autenticato con paginazione a cursore
+      summary: Elenca i job sottomessi dal DEVELOPER autenticato con paginazione a cursore
       security:
         - sessionCookie: []
       parameters:
-        - name: limit
-          in: query
-          description: Numero massimo di elementi restituiti
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: Cursore opaco della pagina successiva
-          schema:
-            type: string
-            maxLength: 128
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
         - name: state
           in: query
           description: Filtro opzionale per stato del job
@@ -266,12 +273,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/v1/jobs/{jobId}:
     get:
       tags: [Jobs]
       operationId: getJobStatus
-      summary: Restituisce stato completo del job, verdetti parziali degli analizzatori e riferimenti on-chain
+      summary: Restituisce stato completo del job, verdetti parziali degli analizzatori e riferimenti on-chain (solo DEVELOPER proprietario)
       security:
         - sessionCookie: []
       parameters:
@@ -279,6 +288,12 @@ paths:
       responses:
         "200":
           description: Dettaglio completo del job
+          headers:
+            Retry-After:
+              description: Intervallo consigliato in secondi per il polling finché il job non è in stato terminale
+              schema:
+                type: integer
+                minimum: 1
           content:
             application/json:
               schema:
@@ -290,18 +305,88 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/certificates:
+    get:
+      tags: [Certificates]
+      operationId: listCertificates
+      summary: Ricerca e lista paginata di certificati sanitizzati per repository (DEVELOPER | REQUESTER)
+      description: |
+        Accessibile a qualsiasi utente autenticato (`DEVELOPER` o `REQUESTER`), inclusi i certificati emessi
+        per repository privati (strettamente privi di codice sorgente, snippet o token).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: owner
+          in: query
+          description: Filtro opzionale su owner GitHub
+          schema:
+            type: string
+            maxLength: 100
+        - name: repo
+          in: query
+          description: Filtro opzionale su nome repository GitHub
+          schema:
+            type: string
+            maxLength: 100
+        - name: onlyValid
+          in: query
+          description: Se true, filtra i certificati non revocati e non scaduti su DB
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Lista paginata di certificati sanitizzati
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/certificates/by-commit/{commitSha}:
+    get:
+      tags: [Certificates]
+      operationId: getCertificatesByCommit
+      summary: Cerca i certificati ancorati corrispondenti a un commit SHA immutabile (DEVELOPER | REQUESTER)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CommitShaParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Elenco paginato dei certificati associati al commit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v1/certificates/{certHash}:
     get:
       tags: [Certificates]
       operationId: downloadCertificate
-      summary: Scarica i byte JSON canonici del SecurityCertificate per il ricalcolo SHA-256 client-side
+      summary: Scarica i byte JSON canonici immutabili del CertificateDocument per il ricalcolo SHA-256 client-side (DEVELOPER | REQUESTER)
+      description: |
+        Restituisce esattamente i byte salvati in `certificates.raw_json` (privi di campi dinamici o circolari
+        come `certHashSha256`, `revoked` o `zkProofPayload` e privi di codice sorgente/snippet) affinché il
+        browser (`viem`) calcoli `SHA-256` deterministico e lo verifichi contro `CertificateRegistry.sol`.
       security:
         - sessionCookie: []
       parameters:
         - $ref: "#/components/parameters/CertHashParam"
       responses:
         "200":
-          description: JSON canonico del certificato (digest verificabile lato client contro Besu via viem)
+          description: JSON canonico immutabile del CertificateDocument
           headers:
             X-Content-SHA256:
               description: Digest SHA-256 esadecimale (64 hex) dei byte canonici restituiti
@@ -310,7 +395,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SecurityCertificate"
+                $ref: "#/components/schemas/CertificateDocument"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/certificates/{certHash}/metadata:
+    get:
+      tags: [Certificates]
+      operationId: getCertificateMetadata
+      summary: Restituisce stato dinamico on-chain/DB del certificato (txHash, revoked, expiresAt, vendoredCodeDetected)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CertHashParam"
+      responses:
+        "200":
+          description: Metadati e stato corrente del certificato
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateSummary"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -322,7 +430,7 @@ paths:
     get:
       tags: [Certificates]
       operationId: downloadCertificateSBOM
-      summary: Scarica la SBOM CycloneDX JSON canonica associata al certificato
+      summary: Scarica la SBOM CycloneDX JSON canonica associata al certificato (DEVELOPER | REQUESTER)
       security:
         - sessionCookie: []
       parameters:
@@ -347,32 +455,11 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /api/v1/certificates/by-commit/{commitSha}:
-    get:
-      tags: [Certificates]
-      operationId: getCertificatesByCommit
-      summary: Cerca i certificati ancorati corrispondenti a un commit SHA immutabile
-      security:
-        - sessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/CommitShaParam"
-      responses:
-        "200":
-          description: Elenco dei certificati associati al commit
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CertificateListResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
   /api/v1/certificates/{certHash}/revoke:
     post:
       tags: [Certificates]
       operationId: revokeCertificate
-      summary: Revoca un certificato esistente propagando revokeCertificate() su Hyperledger Besu
+      summary: Revoca un certificato esistente propagando revokeCertificate() su Hyperledger Besu (solo DEVELOPER proprietario)
       security:
         - sessionCookie: []
       parameters:
@@ -424,7 +511,7 @@ components:
       name: certHash
       in: path
       required: true
-      description: Hash SHA-256 esadecimale (64 char lowercase) del certificato
+      description: Hash SHA-256 esadecimale (64 char lowercase) del CertificateDocument
       schema:
         $ref: "#/components/schemas/SHA256Hex"
     CommitShaParam:
@@ -434,6 +521,22 @@ components:
       description: Commit SHA Git a 40 caratteri esadecimali lowercase
       schema:
         $ref: "#/components/schemas/CommitSHA"
+    LimitParam:
+      name: limit
+      in: query
+      description: Numero massimo di elementi restituiti
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    CursorParam:
+      name: cursor
+      in: query
+      description: Cursore opaco della pagina successiva
+      schema:
+        type: string
+        maxLength: 128
 
   responses:
     BadRequest:
@@ -449,7 +552,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Forbidden:
-      description: Operazione non autorizzata o controllo CSRF / Fetch Metadata fallito
+      description: Ruolo insufficiente (`DEVELOPER` richiesto), ownership violata o controllo CSRF / Fetch Metadata fallito
       content:
         application/json:
           schema:
@@ -461,19 +564,13 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Conflict:
-      description: Conflitto (utente già esistente o stato del job non valido per la transizione)
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorResponse"
-    PreconditionFailed:
-      description: Violazione invariante di Safety nel Runtime Enforcement Monitor
+      description: Conflitto (utente già esistente, certificato già revocato o stato del job non valido)
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     UnprocessableEntity:
-      description: Validazione semantica fallita (es. password compromessa su HIBP)
+      description: Validazione semantica fallita (es. password compromessa su HIBP o repo privata senza PAT / commit inesistente)
       content:
         application/json:
           schema:
@@ -485,7 +582,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     BadGateway:
-      description: Errore upstream su servizio interno, GitHub o guardrail Shieldstral (fail-closed)
+      description: Errore upstream su servizio interno, GitHub, Besu o guardrail Shieldstral (fail-closed)
       content:
         application/json:
           schema:
@@ -536,6 +633,7 @@ components:
     HealthResponse:
       type: object
       required: [status, service]
+      additionalProperties: false
       properties:
         status:
           type: string
@@ -629,7 +727,16 @@ components:
 
     PrepareJobResponse:
       type: object
-      required: [jobId, canonicalRepoUrl, owner, repo, commitSha, commitMessage, committedAt, state]
+      required:
+        - jobId
+        - canonicalRepoUrl
+        - owner
+        - repo
+        - commitSha
+        - commitMessage
+        - committedAt
+        - confirmationExpiresAt
+        - state
       additionalProperties: false
       properties:
         jobId:
@@ -648,6 +755,9 @@ components:
         committedAt:
           type: string
           format: date-time
+        confirmationExpiresAt:
+          type: string
+          format: date-time
         state:
           type: string
           enum: [AWAITING_CONFIRMATION]
@@ -663,6 +773,10 @@ components:
           type: string
           maxLength: 256
           description: Da ripassare solo per repository privati (non viene persistito dopo prepare)
+        dastEntrypoint:
+          type: string
+          maxLength: 256
+          description: Comando/modulo opzionale per l'avvio della webapp Python target in dast-target (es. "uvicorn app:app --port 8000")
 
     AnalyzerSummary:
       type: object
@@ -679,10 +793,21 @@ components:
           type: string
           format: date-time
 
+    VendoredMatch:
+      type: object
+      required: [filePath, matchedLibrary, fileSha256]
+      additionalProperties: false
+      properties:
+        filePath:
+          type: string
+        matchedLibrary:
+          type: string
+        fileSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+
     JobSummary:
       type: object
       required: [jobId, canonicalRepoUrl, owner, repo, commitSha, state, createdAt]
-      additionalProperties: false
       properties:
         jobId:
           type: string
@@ -715,10 +840,27 @@ components:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
           properties:
+            commitMessage:
+              type: string
+            committedAt:
+              type: string
+              format: date-time
+            confirmationExpiresAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
             txHash:
               type: string
               pattern: "^0x[0-9a-f]{64}$"
             vendoredCodeDetected:
+              type: boolean
+            vendoredMatches:
+              type: array
+              items:
+                $ref: "#/components/schemas/VendoredMatch"
+            injectionDetected:
               type: boolean
             analyzers:
               type: array
@@ -726,6 +868,7 @@ components:
                 $ref: "#/components/schemas/AnalyzerSummary"
             rejectionReason:
               type: string
+      unevaluatedProperties: false
 
     JobListResponse:
       type: object
@@ -739,28 +882,94 @@ components:
         nextCursor:
           type: string
 
-    SecurityCertificate:
+    CertificateDocument:
+      type: object
+      description: Payload JSON canonico immutabile salvato in certificates.raw_json e hashato con SHA-256 (privo di campi mutabili e di codice sorgente)
+      required:
+        - schemaVersion
+        - jobId
+        - canonicalRepoUrl
+        - owner
+        - repo
+        - commitSha
+        - sourceDigestSha256
+        - sbomHashSha256
+        - vendoredCodeDetected
+        - overallVerdict
+        - analyzers
+        - issuedAt
+        - expiresAt
+      additionalProperties: false
+      properties:
+        schemaVersion:
+          type: string
+          example: "1.0.0"
+        jobId:
+          type: string
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        vendoredCodeDetected:
+          type: boolean
+        overallVerdict:
+          $ref: "#/components/schemas/Verdict"
+        analyzers:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/AnalyzerSummary"
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    CertificateSummary:
       type: object
       required:
         - certHashSha256
         - sbomHashSha256
+        - canonicalRepoUrl
+        - owner
+        - repo
         - commitSha
         - sourceDigestSha256
+        - vendoredCodeDetected
         - overallVerdict
         - issuedAt
         - expiresAt
         - revoked
-        - zkProofPayload
       additionalProperties: false
       properties:
         certHashSha256:
           $ref: "#/components/schemas/SHA256Hex"
         sbomHashSha256:
           $ref: "#/components/schemas/SHA256Hex"
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
         commitSha:
           $ref: "#/components/schemas/CommitSHA"
         sourceDigestSha256:
           $ref: "#/components/schemas/SHA256Hex"
+        vendoredCodeDetected:
+          type: boolean
         overallVerdict:
           $ref: "#/components/schemas/Verdict"
         issuedAt:
@@ -771,10 +980,17 @@ components:
           format: date-time
         revoked:
           type: boolean
-        zkProofPayload:
+        revokedAt:
           type: string
-          format: byte
-          description: Payload base64 della prova ZK verificata on-chain
+          format: date-time
+        revocationReason:
+          type: string
+        txHash:
+          type: string
+          pattern: "^0x[0-9a-f]{64}$"
+        revocationTxHash:
+          type: string
+          pattern: "^0x[0-9a-f]{64}$"
 
     CertificateListResponse:
       type: object
@@ -784,7 +1000,9 @@ components:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/SecurityCertificate"
+            $ref: "#/components/schemas/CertificateSummary"
+        nextCursor:
+          type: string
 
     RevokeCertificateRequest:
       type: object
@@ -798,13 +1016,23 @@ components:
 
     RevokeCertificateResponse:
       type: object
-      required: [certHashSha256, revoked, txHash]
+      required: [certHashSha256, revoked, revokedAt, revocationReason, txHash, revocationTxHash]
       additionalProperties: false
       properties:
         certHashSha256:
           $ref: "#/components/schemas/SHA256Hex"
         revoked:
           type: boolean
+        revokedAt:
+          type: string
+          format: date-time
+        revocationReason:
+          type: string
         txHash:
           type: string
           pattern: "^0x[0-9a-f]{64}$"
+          description: Hash transazione di registrazione originale
+        revocationTxHash:
+          type: string
+          pattern: "^0x[0-9a-f]{64}$"
+          description: Hash transazione di revoca su Hyperledger Besu

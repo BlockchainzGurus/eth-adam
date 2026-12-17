@@ -13,6 +13,7 @@ contract DeployScript is Script {
         uint256 deployerKey = vm.envUint("ORACLE_SIGNER_PRIVATE_KEY");
         address admin = vm.addr(deployerKey);
         address oracle = vm.envOr("ORACLE_ADDRESS", admin);
+        address revoker = vm.envOr("REVOKER_ADDRESS", admin);
         address primusAddress = vm.envOr("PRIMUS_ZKTLS_ADDRESS", address(0));
 
         vm.startBroadcast(deployerKey);
@@ -21,7 +22,7 @@ contract DeployScript is Script {
         } else {
             verifierAddr = address(new PrimusZKTLSAdapter(primusAddress));
         }
-        registry = new CertificateRegistry(admin, oracle, verifierAddr);
+        registry = new CertificateRegistry(admin, oracle, revoker, verifierAddr);
         vm.stopBroadcast();
     }
 }

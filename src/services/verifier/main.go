@@ -18,6 +18,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/jobs/resolve", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
+			UserID    string `json:"userId"`
 			RepoURL   string `json:"repoUrl"`
 			CommitSHA string `json:"commitSha"`
 			// Token PAT eventuale gestito solo in memoria e mai loggato o salvato su DB
@@ -38,11 +39,16 @@ func main() {
 				return
 			}
 		}
-		// TODO: fetch GitHub commit metadata / clone pinnato (-c core.hooksPath=/dev/null -c core.symlinks=false),
+		// TODO: verificare client CN == "gateway" (mtls.RequireClientCN), risolvere metadati commit su GitHub,
+		// creare il job su oracle (POST /v1/jobs) in stato AWAITING_CONFIRMATION (MC-CLU-CODE-01).
+		// Su POST /v1/jobs/{jobId}/confirm: clone pinnato in /work/shared-snapshots/<jobId>
+		// (-c core.hooksPath=/dev/null -c core.symlinks=false -c protocol.file.allow=never),
 		// rimozione .git & PAT, calcolo sourceDigestSHA256 e dispatch ibrido:
-		// 1) SBOM + SAST (language-agnostic) + DAST v1 (webapp Python) in parallelo sullo snapshot RO;
-		// 2) al termine della SAST, inoltra codice AST-stripped + SASTFindings all'LLM (con screening Shieldstral sull'intero payload).
+		// 1) SBOM + SAST (language-agnostic) + DAST v1 (webapp Python su dast-target) in parallelo su snapshot RO;
+		// 2) al termine della SAST, inoltra CodeFiles AST-stripped + SASTFindings all'LLM (con screening Shieldstral sull'intero payload);
+		// 3) inoltro finale a oracle (POST /v1/oracle/attest) e pulizia snapshot /work/shared-snapshots/<jobId>.
 		_ = req.GitHubToken
+		_ = req.UserID
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"canonicalRepoUrl": canonical,

@@ -188,6 +188,12 @@ jobs:
           dockerfile: src/services/analyzers/dast/Dockerfile
           config: .hadolint.yaml
 
+      - name: Lint DAST target Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/services/analyzers/dast-target/Dockerfile
+          config: .hadolint.yaml
+
       - name: Lint zk-prover Dockerfile
         uses: hadolint/hadolint-action@v3.1.0
         with:

@@ -10,12 +10,22 @@ import (
 	"time"
 
 	"eth-adam/services/pkg/schema"
+	"eth-adam/services/pkg/validate"
 )
 
 // SHA256Hex computes the lowercase hex SHA-256 digest of data.
 func SHA256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// CommitSHAToBytes32Hex converts a 40-char lowercase Git commit SHA into the
+// big-endian zero-left-padded 32-byte hex representation expected by CertificateRegistry.sol.
+func CommitSHAToBytes32Hex(commitSHA string) (string, error) {
+	if err := validate.CommitSHA(commitSHA); err != nil {
+		return "", err
+	}
+	return "0x000000000000000000000000" + commitSHA, nil
 }
 
 func canonicalAttestationPayload(a schema.AnalyzerAttestation) []byte {
