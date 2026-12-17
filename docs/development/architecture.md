@@ -2,7 +2,7 @@
 
 Documento di riferimento per la progettazione sicura e l'implementazione del sistema **eth-adam** (*Oracles for Software Bill of Materials on DLT*).
 Allinea i modelli i\* ([system-decomposition.lonestar.json](../iStar%20model/system-decomposition.lonestar.json)), i controlli selezionati nell'analisi DUAL-STRIDE ([03a_abuse_cases.tex](../latex/capitoli/03a_abuse_cases.tex), [03b_misuse_cases.tex](../latex/capitoli/03b_misuse_cases.tex)) e i criteri di valutazione del corso ([eval_criteria.md](./eval_criteria.md)).
-I contratti operativi per lo sviluppo in parallelo sono definiti in [api-contracts.md](./api-contracts.md), [openapi.yaml](./openapi.yaml), [openapi-internal.yaml](./openapi-internal.yaml) e [database.md](./database.md).
+I contratti operativi e la ripartizione delle attività per lo sviluppo in parallelo sono definiti in [api-contracts.md](./api-contracts.md), [openapi.yaml](./openapi.yaml), [openapi-internal.yaml](./openapi-internal.yaml), [database.md](./database.md) e [work-division.md](./work-division.md).
 
 ---
 
@@ -88,6 +88,7 @@ eth-adam/
 │   │   ├── openapi.yaml                    # Specifica OpenAPI 3.1.0 delle API pubbliche (/api/v1/*)
 │   │   ├── openapi-internal.yaml           # Specifica OpenAPI 3.1.0 delle API interne mTLS, sandbox e rpc-proxy
 │   │   ├── database.md                     # Schemi PostgreSQL 19 (relazionale + BYTEA + JSONB), indici e RBAC
+│   │   ├── work-division.md                # Piano dettagliato di suddivisione del lavoro (4 track) e milestone
 │   │   ├── eval_criteria.md
 │   │   └── steps.md
 │   ├── formal/
@@ -176,6 +177,8 @@ eth-adam/
 ```
 
 ### Ripartizione suggerita del lavoro (4 membri)
+
+La specifica operativa completa (stato attuale, task rimanenti, mock per sviluppo isolato, milestone di integrazione e *Definition of Done*) è in [work-division.md](./work-division.md):
 
 1. **Blockchain & ZK**: `deploy/besu/`, `src/contracts/` (Foundry, OpenZeppelin, Solhint/Remix, EthTrust SL v2) e `src/services/zk-prover/`.
 2. **Auth, Gateway, RPC Proxy & Frontend**: `deploy/proxy/`, `deploy/postgres/init-identity.sh`, `src/services/{auth,gateway,rpc-proxy}` e `src/web/` (Svelte 5 + verifica `viem`).

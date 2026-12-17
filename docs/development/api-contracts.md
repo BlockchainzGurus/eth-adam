@@ -6,6 +6,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 - Specifica formale delle API interne mTLS, sandbox & RPC (OpenAPI 3.1.0): [openapi-internal.yaml](./openapi-internal.yaml)
 - Schemi database PostgreSQL 19: [database.md](./database.md)
 - Architettura, UML e threat traceability: [architecture.md](./architecture.md)
+- Piano di suddivisione del lavoro e milestone (4 membri): [work-division.md](./work-division.md)
 
 ---
 

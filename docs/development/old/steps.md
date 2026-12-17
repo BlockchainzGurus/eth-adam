@@ -83,13 +83,13 @@ Guida operativa ai 7 passi metodologici per lo svolgimento del progetto, basata 
 
 ## Checklist operativa
 
-- [ ] Modello i\* **Early Requirement (ER)**
-- [ ] Modello i\* **Late Requirement (LR)**
-- [ ] Modello i\* **Architectural Design (AD)**
-- [ ] Modello **`AD+Asset`** con softgoal di dependability
-- [ ] **Tabella DUAI-STRIDE** popolata con asset, minacce, valori e impatti (min/max)
-- [ ] **Casi di Abuso / Uso Improprio** (resistenza, ambiguità, debolezze, sopravvivenza)
-- [ ] **Alberi di attacco** per attori attaccanti/maldestri in `AD+Asset`
-- [ ] Stima probabilità, calcolo rischio (min/max) e scelta strategia di gestione
-- [ ] Misure di controllo, valutazione fattibilità/costi, rischio residuo e calcolo **R.o.C.**
-- [ ] Selezione dei controlli ottimali e modello finale **`AD+Control`**
+- [X] Modello i\* **Early Requirement (ER)**
+- [X] Modello i\* **Late Requirement (LR)**
+- [X] Modello i\* **Architectural Design (AD)**
+- [X] Modello **`AD+Asset`** con softgoal di dependability
+- [X] **Tabella DUAI-STRIDE** popolata con asset, minacce, valori e impatti (min/max)
+- [X] **Casi di Abuso / Uso Improprio** (resistenza, ambiguità, debolezze, sopravvivenza)
+- [X] **Alberi di attacco** per attori attaccanti/maldestri in `AD+Asset`
+- [X] Stima probabilità, calcolo rischio (min/max) e scelta strategia di gestione
+- [X] Misure di controllo, valutazione fattibilità/costi, rischio residuo e calcolo **R.o.C.**
+- [X] Selezione dei controlli ottimali e modello finale **`AD+Control`**
