@@ -1,0 +1,2285 @@
+openapi: 3.1.0
+info:
+  title: eth-adam Internal Microservices & Sidecar API
+  version: 0.2.0
+  summary: Contratti OpenAPI 3.1.0 per il piano interno mTLS TLS 1.3, la sandbox DAST e il sidecar JSON-RPC read-only
+  description: |
+    Specifica formale OpenAPI 3.1.0 delle API interne di **eth-adam** (*Oracles for Software Bill of Materials on DLT*).
+    Copre tutti i canali interni definiti in `docs/development/api-contracts.md` e tipizzati in `src/services/pkg/schema/types.go`:
+
+    1. **Microservizi Go e Python in mTLS TLS 1.3** (`:8443` su reti Docker `internal: true`):
+       - `auth` (`auth-net`, caller CN ammesso: `gateway`)
+       - `verifier` (`verifier-net`, caller CN ammesso: `gateway`)
+       - `sbom-gen` (`verifier-net`, caller CN ammesso: `verifier`)
+       - `sast-analyzer` (`verifier-net`, caller CN ammesso: `verifier`)
+       - `dast-analyzer` (`verifier-net` + `dast-sandbox-net`, caller CN ammesso: `verifier`)
+       - `llm-analyzer` (`verifier-net`, caller CN ammesso: `verifier`)
+       - `zk-prover` (`oracle-net`, caller ammesso: `oracle` tramite mTLS + header `X-Internal-Token`)
+       - `oracle` (`oracle-net` + `cert-net`, caller CN ammessi: `verifier`, `gateway`)
+       - `monitor` (`oracle-net` + `chain-net`, caller CN ammesso: `oracle`)
+    2. **Sandbox DAST isolata senza `docker.sock`**:
+       - `dast-target` (`http://dast-target:8081` su `dast-sandbox-net`, caller ammesso: `dast-analyzer`, mutua esclusione `sandboxSlot`)
+    3. **Sidecar Blockchain Read-Only**:
+       - `rpc-proxy` (`http://rpc-proxy:8546` tra `edge-net` e `chain-net`, caller: `caddy`, whitelist stretta JSON-RPC 2.0 sola lettura)
+
+    Ogni operazione indica tramite `servers` il microservizio destinatario e tramite `x-allowed-client-cn` la lista dei `CommonName`
+    autorizzati da `mtls.RequireClientCN` (*Least Privilege* / *Complete Mediation*, `403 FORBIDDEN` fail-closed).
+
+servers:
+  - url: https://auth:8443
+    description: Auth Service (auth-net, mTLS TLS 1.3)
+  - url: https://verifier:8443
+    description: Verifier Interface & Repo Fetcher (verifier-net / oracle-net, mTLS TLS 1.3)
+  - url: https://sbom-gen:8443
+    description: SBOM Generator & Vendored Detector (verifier-net, mTLS TLS 1.3)
+  - url: https://sast-analyzer:8443
+    description: SAST Worker — Semgrep + Bandit (verifier-net, mTLS TLS 1.3)
+  - url: https://dast-analyzer:8443
+    description: DAST Worker — OWASP ZAP (verifier-net + dast-sandbox-net, mTLS TLS 1.3)
+  - url: http://dast-target:8081
+    description: DAST Target Python Sandbox (dast-sandbox-net internal, zero docker.sock)
+  - url: https://llm-analyzer:8443
+    description: LLM Analyzer — Tree-sitter + Shieldstral-1.0-3B + Gemini (verifier-net, mTLS TLS 1.3)
+  - url: https://zk-prover:8443
+    description: ZK Prover Service — zktls-py-sdk / ZKProver abstraction (oracle-net, mTLS + X-Internal-Token)
+  - url: https://oracle:8443
+    description: Off-Chain Oracle & Watchdog/Reaper (oracle-net + cert-net, mTLS TLS 1.3)
+  - url: https://monitor:8443
+    description: Runtime Enforcement Monitor (oracle-net + chain-net, mTLS TLS 1.3)
+  - url: http://rpc-proxy:8546
+    description: Besu JSON-RPC 2.0 Read-Only Proxy (edge-net + chain-net)
+
+tags:
+  - name: Health
+    description: Endpoint di liveness/readiness condiviso (`mtls.ServeService` e FastAPI `zk-prover`)
+  - name: AuthInternal
+    description: Gestione identità Argon2id, check HIBP, sessioni e audit log append-only (`auth:8443`)
+  - name: VerifierInternal
+    description: Risoluzione URL/commit GitHub con PAT in RAM, conferma e orchestrazione analisi (`verifier:8443`)
+  - name: SBOMInternal
+    description: Generazione CycloneDX 1.6 JSON e rilevamento hash vendored code (`sbom-gen:8443`)
+  - name: AnalyzersInternal
+    description: Motori di analisi diversificati SAST, DAST e Shieldstral-guarded LLM con firma Ed25519
+  - name: DASTSandboxInternal
+    description: Controllo ciclo di vita della webapp Python target in sandbox isolata (`dast-target:8081`)
+  - name: ZKProverInternal
+    description: Generazione e pre-verifica locale della prova Zero-Knowledge (`zk-prover:8443`)
+  - name: OracleInternal
+    description: Ciclo di vita job su `certificate-db`, aggregazione attestazioni Ed25519, query e revoca (`oracle:8443`)
+  - name: MonitorInternal
+    description: Runtime Enforcement Monitor per proprietà formali Safety/Guarantee e transazioni Besu (`monitor:8443`)
+  - name: RPCProxyInternal
+    description: Proxy JSON-RPC 2.0 in sola lettura verso Hyperledger Besu (`rpc-proxy:8546`)
+
+paths:
+  # ============================================================================
+  # Shared Healthcheck (all internal services)
+  # ============================================================================
+  /healthz:
+    get:
+      tags: [Health]
+      operationId: getInternalServiceHealth
+      summary: Verifica disponibilità di qualsiasi microservizio Go (`mtls.ServeService`) o di `zk-prover`
+      responses:
+        "200":
+          description: Microservizio attivo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalHealthResponse"
+
+  # ============================================================================
+  # 3.1 Auth Service (https://auth:8443, caller: gateway)
+  # ============================================================================
+  /v1/auth/register:
+    post:
+      tags: [AuthInternal]
+      operationId: internalRegisterUser
+      summary: Registra utente su Identity DB con check HIBP k-anonymity e hashing Argon2id
+      servers:
+        - url: https://auth:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalRegisterRequest"
+      responses:
+        "201":
+          description: Utente creato su `identity-db`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/auth/login:
+    post:
+      tags: [AuthInternal]
+      operationId: internalLoginUser
+      summary: Verifica credenziali Argon2id, scrive evento append-only su `auth_audit_log` ed emette token sessione
+      servers:
+        - url: https://auth:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalLoginRequest"
+      responses:
+        "200":
+          description: Autenticazione riuscita e sessione persistita
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalLoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/auth/logout:
+    post:
+      tags: [AuthInternal]
+      operationId: internalLogoutUser
+      summary: Invalida la sessione su `identity-db` e registra `LOGOUT` su `auth_audit_log`
+      servers:
+        - url: https://auth:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionTokenRequest"
+      responses:
+        "204":
+          description: Sessione rimossa
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/auth/verify-session:
+    post:
+      tags: [AuthInternal]
+      operationId: internalVerifySession
+      summary: Verifica validità sessione (`sessions.expires_at > NOW() AND users.active = TRUE`) e restituisce profilo/ruolo
+      servers:
+        - url: https://auth:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionTokenRequest"
+      responses:
+        "200":
+          description: Sessione valida
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifySessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  # ============================================================================
+  # 3.2 Verifier Service (https://verifier:8443, caller: gateway)
+  # ============================================================================
+  /v1/jobs/resolve:
+    post:
+      tags: [VerifierInternal]
+      operationId: internalResolveJob
+      summary: Risolve commit SHA su GitHub API (PAT solo in RAM) e crea il job `AWAITING_CONFIRMATION` tramite `oracle`
+      servers:
+        - url: https://verifier:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveJobRequest"
+      responses:
+        "200":
+          description: Metadati repository risolti e job creato in attesa di conferma (`MC-CLU-CODE-01`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrepareJobResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/jobs/{jobId}/confirm:
+    post:
+      tags: [VerifierInternal]
+      operationId: internalConfirmJob
+      summary: Verifica ownership/TTL conferma, clona snapshot pinnato e avvia pipeline asincrona SBOM+SAST+DAST -> LLM -> Oracle
+      servers:
+        - url: https://verifier:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/JobIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalConfirmJobRequest"
+      responses:
+        "202":
+          description: Pipeline asincrona avviata (`state = FETCHING`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/jobs/{jobId}/cancel:
+    post:
+      tags: [VerifierInternal]
+      operationId: internalCancelJob
+      summary: Annulla un job in `AWAITING_CONFIRMATION` aggiornandolo a `REJECTED` su `oracle`
+      servers:
+        - url: https://verifier:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/JobIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalCancelJobRequest"
+      responses:
+        "200":
+          description: Job annullato (`state = REJECTED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  # ============================================================================
+  # 3.3 SBOM Generator (https://sbom-gen:8443, caller: verifier)
+  # ============================================================================
+  /v1/sbom/generate:
+    post:
+      tags: [SBOMInternal]
+      operationId: internalGenerateSBOM
+      summary: Genera SBOM CycloneDX 1.6 JSON canonica su snapshot RO ed esegue rilevamento SHA-256 vendored code (`AC-INT-SBOM-01`)
+      servers:
+        - url: https://sbom-gen:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SnapshotTaskRequest"
+      responses:
+        "200":
+          description: SBOM CycloneDX canonica e match vendored code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SBOMGenerateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  # ============================================================================
+  # 3.4 - 3.6 Analyzers: SAST, DAST, dast-target, LLM
+  # ============================================================================
+  /v1/analyze/sast:
+    post:
+      tags: [AnalyzersInternal]
+      operationId: internalAnalyzeSAST
+      summary: Esegue Semgrep (`--disable-nosem`) e Bandit (`--ignore-nosec`) su snapshot RO e firma attestazione Ed25519 (`AC-INT-CERT-02`)
+      servers:
+        - url: https://sast-analyzer:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SnapshotTaskRequest"
+      responses:
+        "200":
+          description: Attestazione SAST firmata Ed25519 ed evidenze strutturate `SASTFinding`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SASTAnalysisResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  /v1/analyze/dast:
+    post:
+      tags: [AnalyzersInternal]
+      operationId: internalAnalyzeDAST
+      summary: Serializza l'accesso a `dast-target`, esegue scan OWASP ZAP contro la webapp Python target e firma attestazione Ed25519
+      servers:
+        - url: https://dast-analyzer:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DASTAnalysisRequest"
+      responses:
+        "200":
+          description: Attestazione DAST firmata Ed25519 e lista alert ZAP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DASTAnalysisResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/sandbox/start:
+    post:
+      tags: [DASTSandboxInternal]
+      operationId: startDASTTargetSandbox
+      summary: Acquisisce il mutex `sandboxSlot` e avvia la webapp Python target su `:8000` in `dast-sandbox-net` (zero `docker.sock`)
+      servers:
+        - url: http://dast-target:8081
+      x-allowed-caller: [dast-analyzer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SandboxStartRequest"
+      responses:
+        "200":
+          description: Target Python avviato e pronto per lo scan su `http://dast-target:8000`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxStatusResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  /v1/sandbox/stop:
+    post:
+      tags: [DASTSandboxInternal]
+      operationId: stopDASTTargetSandbox
+      summary: Termina il processo Python del `jobId` attivo, pulisce `/tmp` e rilascia `sandboxSlot`
+      servers:
+        - url: http://dast-target:8081
+      x-allowed-caller: [dast-analyzer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SandboxStopRequest"
+      responses:
+        "200":
+          description: Sandbox arrestata e ripulita
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxStatusResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/analyze/llm:
+    post:
+      tags: [AnalyzersInternal]
+      operationId: internalAnalyzeLLM
+      summary: Esegue AST strip Tree-sitter, screening fail-closed Shieldstral-1.0-3B, audit semantico Gemini e firma Ed25519 (`AC-INT-CODE-01`)
+      servers:
+        - url: https://llm-analyzer:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LLMAnalysisRequest"
+      responses:
+        "200":
+          description: Attestazione LLM firmata Ed25519 (o verdetto FAIL firmato in caso di prompt injection rilevata da Shieldstral)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMAnalysisResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  # ============================================================================
+  # 3.7 ZK Prover Service (https://zk-prover:8443, caller: oracle)
+  # ============================================================================
+  /prove:
+    post:
+      tags: [ZKProverInternal]
+      operationId: internalGenerateZKProof
+      summary: Genera e verifica localmente la prova Zero-Knowledge (`ZKTLS_MODE=mock|primus`) dietro l'astrazione `ZKProver`
+      servers:
+        - url: https://zk-prover:8443
+      security:
+        - internalMTLS: []
+          internalToken: []
+      x-allowed-client-cn: [oracle]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProofRequest"
+      responses:
+        "200":
+          description: Prova ZK generata e pre-verificata localmente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProofResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  # ============================================================================
+  # 3.8 Off-Chain Oracle (https://oracle:8443, callers: verifier, gateway)
+  # ============================================================================
+  /v1/jobs:
+    post:
+      tags: [OracleInternal]
+      operationId: internalCreateJob
+      summary: Persiste un nuovo job in stato `AWAITING_CONFIRMATION` su `certificate-db`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateJobRequest"
+      responses:
+        "201":
+          description: Job registrato su `certificate-db`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+    get:
+      tags: [OracleInternal]
+      operationId: internalListJobs
+      summary: Elenca i job di uno specifico `DEVELOPER` con paginazione a cursore su `certificate-db`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: userId
+          in: query
+          required: true
+          description: UUID del `DEVELOPER` autenticato
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+        - name: state
+          in: query
+          description: Filtro opzionale per stato del job
+          schema:
+            $ref: "#/components/schemas/JobState"
+      responses:
+        "200":
+          description: Lista paginata di job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/jobs/{jobId}:
+    get:
+      tags: [OracleInternal]
+      operationId: internalGetJob
+      summary: Legge stato e dettagli completi di un job da `certificate-db`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway, verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/JobIdParam"
+        - name: userId
+          in: query
+          required: false
+          description: Se passato dal `gateway`, impone verifica di ownership lato `oracle`
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Dettaglio completo del job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetail"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    patch:
+      tags: [OracleInternal]
+      operationId: internalUpdateJob
+      summary: Aggiorna stato, `sourceDigestSha256`, motivo di rifiuto o riepiloghi parziali del job su `certificate-db`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/JobIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateJobRequest"
+      responses:
+        "200":
+          description: Job aggiornato
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/oracle/attest:
+    post:
+      tags: [OracleInternal]
+      operationId: internalAttestAndAnchor
+      summary: Verifica firme Ed25519, costruisce `CertificateDocument`, ottiene prova ZK, salva in ACID su `certificate-db` e invoca `monitor`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OracleAttestRequest"
+      responses:
+        "200":
+          description: Esito finale dell'aggregazione e dell'ancoraggio (`CERTIFIED` oppure `REJECTED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OracleAttestResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/certificates:
+    get:
+      tags: [OracleInternal]
+      operationId: internalListCertificates
+      summary: Ricerca paginata di `CertificateSummary` sanitizzati su `certificate-db`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: owner
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: repo
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: onlyValid
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Lista paginata di certificati sanitizzati
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/certificates/by-commit/{commitSha}:
+    get:
+      tags: [OracleInternal]
+      operationId: internalGetCertificatesByCommit
+      summary: Elenca i certificati associati a un `commitSha` immutabile
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/CommitShaParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Lista paginata dei certificati per commit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/certificates/{certHash}:
+    get:
+      tags: [OracleInternal]
+      operationId: internalDownloadCertificateRaw
+      summary: Restituisce i byte JSON canonici immutabili salvati in `certificates.raw_json`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/CertHashParam"
+      responses:
+        "200":
+          description: Byte JSON canonici di `CertificateDocument`
+          headers:
+            X-Content-SHA256:
+              description: Digest SHA-256 esadecimale dei byte canonici restituiti
+              schema:
+                $ref: "#/components/schemas/SHA256Hex"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateDocument"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/certificates/{certHash}/metadata:
+    get:
+      tags: [OracleInternal]
+      operationId: internalGetCertificateMetadata
+      summary: Restituisce `CertificateSummary` con stato dinamico DB/on-chain (`revoked`, `txHash`, `revocationTxHash`)
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/CertHashParam"
+      responses:
+        "200":
+          description: Riepilogo dinamico del certificato
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/certificates/{certHash}/sbom:
+    get:
+      tags: [OracleInternal]
+      operationId: internalDownloadCertificateSBOMRaw
+      summary: Restituisce i byte JSON CycloneDX 1.6 canonici salvati in `sboms.raw_json`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/CertHashParam"
+      responses:
+        "200":
+          description: Byte JSON CycloneDX canonici della SBOM associata
+          headers:
+            X-Content-SHA256:
+              description: Digest SHA-256 esadecimale dei byte CycloneDX restituiti
+              schema:
+                $ref: "#/components/schemas/SHA256Hex"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/certificates/{certHash}/revoke:
+    post:
+      tags: [OracleInternal]
+      operationId: internalRevokeCertificate
+      summary: Verifica ownership `userId`, delega `revokeCertificate()` on-chain a `monitor` e aggiorna `certificate-db`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/CertHashParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalRevokeCertificateRequest"
+      responses:
+        "200":
+          description: Certificato revocato su Besu e `certificate-db`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokeCertificateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  # ============================================================================
+  # 3.9 Runtime Enforcement Monitor (https://monitor:8443, caller: oracle)
+  # ============================================================================
+  /v1/monitor/enforce:
+    post:
+      tags: [MonitorInternal]
+      operationId: internalMonitorEnforce
+      summary: Verifica gli invarianti formali di Safety/Guarantee e trasmette `registerCertificate` su Besu (`ORACLE_ROLE`)
+      servers:
+        - url: https://monitor:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [oracle]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MonitorEnforceRequest"
+      responses:
+        "200":
+          description: Proprietà di Safety soddisfatta e certificato ancorato su Hyperledger Besu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorEnforceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "412":
+          $ref: "#/components/responses/SafetyViolation"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  /v1/monitor/revoke:
+    post:
+      tags: [MonitorInternal]
+      operationId: internalMonitorRevoke
+      summary: Trasmette `revokeCertificate(certHash, reason)` su Hyperledger Besu tramite `REVOKER_ROLE`
+      servers:
+        - url: https://monitor:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [oracle]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MonitorRevokeRequest"
+      responses:
+        "200":
+          description: Revoca confermata su Hyperledger Besu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorRevokeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+
+  # ============================================================================
+  # 3.10 RPC Read-Only Proxy (http://rpc-proxy:8546, caller: caddy -> browser viem)
+  # ============================================================================
+  /rpc:
+    post:
+      tags: [RPCProxyInternal]
+      operationId: proxyReadOnlyJSONRPC
+      summary: Inoltra chiamate singole JSON-RPC 2.0 in sola lettura (max 16 KiB, zero batch) verso `besu-node-1:8545`
+      servers:
+        - url: http://rpc-proxy:8546
+      x-allowed-caller: [caddy]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JSONRPCReadOnlyRequest"
+      responses:
+        "200":
+          description: Risposta JSON-RPC 2.0 da Hyperledger Besu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JSONRPCResponse"
+        "400":
+          description: Payload malformato, batch array vietato o dimensione > 16 KiB (`-32600`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JSONRPCErrorResponse"
+        "403":
+          description: Metodo JSON-RPC non presente nella whitelist read-only (`-32601`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JSONRPCErrorResponse"
+        "502":
+          description: Nodo Hyperledger Besu upstream non raggiungibile (`-32603`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JSONRPCErrorResponse"
+
+components:
+  securitySchemes:
+    internalMTLS:
+      type: mutualTLS
+      description: |
+        TLS 1.3 mutuo obbligatorio (`ClientAuth: RequireAndVerifyClientCert`) firmato dalla CA interna `certs-ca/ca.crt`.
+        Ogni endpoint verifica inoltre che il `Subject.CommonName` del certificato client appartenga a `x-allowed-client-cn`
+        tramite `mtls.RequireClientCN`.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Segreto condiviso verificato in tempo costante (`hmac.compare_digest`) esclusivamente tra `oracle` e `zk-prover`.
+
+  parameters:
+    RequestIdHeader:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: UUIDv4 di correlazione generato dal `gateway` e propagato lungo la catena di microservizi
+      schema:
+        type: string
+        format: uuid
+    JobIdParam:
+      name: jobId
+      in: path
+      required: true
+      description: Identificativo univoco del job di analisi
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+    CertHashParam:
+      name: certHash
+      in: path
+      required: true
+      description: Digest SHA-256 esadecimale (64 char lowercase) del `CertificateDocument`
+      schema:
+        $ref: "#/components/schemas/SHA256Hex"
+    CommitShaParam:
+      name: commitSha
+      in: path
+      required: true
+      description: Commit SHA Git a 40 caratteri esadecimali lowercase
+      schema:
+        $ref: "#/components/schemas/CommitSHA"
+    LimitParam:
+      name: limit
+      in: query
+      description: Numero massimo di elementi restituiti
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    CursorParam:
+      name: cursor
+      in: query
+      description: Cursore opaco della pagina successiva
+      schema:
+        type: string
+        maxLength: 128
+
+  responses:
+    BadRequest:
+      description: Payload malformato, superato `http.MaxBytesReader` o input respinto da `pkg/validate`
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Credenziali non valide o sessione assente/scaduta/inattiva
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Certificato client mTLS assente, `CommonName` non autorizzato, `X-Internal-Token` errato o ownership violata
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Risorsa non trovata
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Conflitto di stato (`CONFLICT`, `JOB_STATE_CONFLICT` o `SANDBOX_BUSY` su `dast-target`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    SafetyViolation:
+      description: Il `Runtime Enforcement Monitor` ha bloccato l'ancoraggio su Besu per violazione di un invariante di Safety (`412 SAFETY_VIOLATION`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnprocessableEntity:
+      description: Validazione semantica fallita (`BREACHED_PASSWORD`, `PROMPT_INJECTION_DETECTED`, commit/repo privato inaccessibile)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalServerError:
+      description: Configurazione interna del servizio non valida (es. `ZKTLS_MODE` sconosciuto)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    BadGateway:
+      description: Errore upstream su dipendenza esterna/interna o guardrail Shieldstral non raggiungibile (*fail-closed* `GUARDRAIL_ERROR`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailable:
+      description: Servizio o slot concorrente temporaneamente non disponibile (DB, credenziali Primus mancanti, coda DAST esaurita)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    # --- Enumerazioni & Tipi Primitivi Condivisi (pkg/schema/types.go) ---
+    UserRole:
+      type: string
+      enum: [DEVELOPER, REQUESTER]
+
+    JobState:
+      type: string
+      enum:
+        - SUBMITTED
+        - AWAITING_CONFIRMATION
+        - FETCHING
+        - ANALYZING
+        - AGGREGATING
+        - PROVING
+        - MONITOR_CHECK
+        - CERTIFIED
+        - REJECTED
+        - EXPIRED
+        - REVOKED
+
+    AnalyzerKind:
+      type: string
+      enum: [SAST, DAST, LLM]
+
+    Verdict:
+      type: string
+      enum: [PASS, FAIL, ERROR]
+
+    CommitSHA:
+      type: string
+      pattern: "^[0-9a-f]{40}$"
+
+    SHA256Hex:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+
+    EVMHashHex:
+      type: string
+      pattern: "^0x[0-9a-f]{64}$"
+
+    SnapshotPath:
+      type: string
+      pattern: "^/work/shared-snapshots/[A-Za-z0-9_-]{8,64}$"
+
+    InternalHealthResponse:
+      type: object
+      required: [status, service]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+        mode:
+          type: string
+          enum: [mock, primus]
+          description: Presente solo su `zk-prover`
+
+    ErrorResponse:
+      type: object
+      required: [error, code]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+
+    # --- Auth Domain ---
+    InternalRegisterRequest:
+      type: object
+      required: [username, email, password, role]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: "^[A-Za-z0-9._-]+$"
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+        role:
+          $ref: "#/components/schemas/UserRole"
+
+    InternalLoginRequest:
+      type: object
+      required: [identifier, password, clientIpHash]
+      additionalProperties: false
+      properties:
+        identifier:
+          type: string
+          minLength: 3
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+        clientIpHash:
+          $ref: "#/components/schemas/SHA256Hex"
+
+    UserProfile:
+      type: object
+      required: [userId, username, email, role, active, createdAt]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/UserRole"
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    InternalLoginResponse:
+      type: object
+      required: [sessionToken, expiresAt, user]
+      additionalProperties: false
+      properties:
+        sessionToken:
+          type: string
+          minLength: 32
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: "#/components/schemas/UserProfile"
+
+    SessionTokenRequest:
+      type: object
+      required: [sessionToken]
+      additionalProperties: false
+      properties:
+        sessionToken:
+          type: string
+          minLength: 32
+
+    VerifySessionResponse:
+      type: object
+      required: [valid, user]
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+          const: true
+        user:
+          $ref: "#/components/schemas/UserProfile"
+
+    # --- Verifier & Job Lifecycle Domain ---
+    ResolveJobRequest:
+      type: object
+      required: [userId, repoUrl]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+        repoUrl:
+          type: string
+          format: uri
+          maxLength: 512
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        githubToken:
+          type: string
+          maxLength: 256
+          description: PAT GitHub fine-grained opzionale trattenuto esclusivamente in RAM
+
+    PrepareJobResponse:
+      type: object
+      required:
+        - jobId
+        - canonicalRepoUrl
+        - owner
+        - repo
+        - commitSha
+        - commitMessage
+        - committedAt
+        - confirmationExpiresAt
+        - state
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        commitMessage:
+          type: string
+        committedAt:
+          type: string
+          format: date-time
+        confirmationExpiresAt:
+          type: string
+          format: date-time
+        state:
+          type: string
+          const: AWAITING_CONFIRMATION
+
+    InternalConfirmJobRequest:
+      type: object
+      required: [userId, confirmedCommitSha]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+        confirmedCommitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        githubToken:
+          type: string
+          maxLength: 256
+          description: PAT opzionale solo in RAM per il clone di repository privati
+        dastEntrypoint:
+          type: string
+          maxLength: 256
+
+    InternalCancelJobRequest:
+      type: object
+      required: [userId]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+
+    CreateJobRequest:
+      type: object
+      required:
+        - jobId
+        - userId
+        - canonicalRepoUrl
+        - owner
+        - repo
+        - commitSha
+        - confirmationExpiresAt
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+        userId:
+          type: string
+          format: uuid
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+          maxLength: 100
+        repo:
+          type: string
+          maxLength: 100
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        commitMessage:
+          type: string
+        committedAt:
+          type: string
+          format: date-time
+        confirmationExpiresAt:
+          type: string
+          format: date-time
+
+    UpdateJobRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        state:
+          $ref: "#/components/schemas/JobState"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        rejectionReason:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+    AnalysisJob:
+      type: object
+      required:
+        - jobId
+        - canonicalRepoUrl
+        - owner
+        - repo
+        - commitSha
+        - state
+        - createdAt
+        - expiresAt
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+        userId:
+          type: string
+          format: uuid
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        commitMessage:
+          type: string
+        committedAt:
+          type: string
+          format: date-time
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        state:
+          $ref: "#/components/schemas/JobState"
+        confirmationExpiresAt:
+          type: string
+          format: date-time
+        rejectionReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    JobSummary:
+      type: object
+      required: [jobId, canonicalRepoUrl, owner, repo, commitSha, state, createdAt]
+      properties:
+        jobId:
+          type: string
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        state:
+          $ref: "#/components/schemas/JobState"
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    JobDetail:
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          properties:
+            commitMessage:
+              type: string
+            committedAt:
+              type: string
+              format: date-time
+            confirmationExpiresAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            txHash:
+              $ref: "#/components/schemas/EVMHashHex"
+            vendoredCodeDetected:
+              type: boolean
+            vendoredMatches:
+              type: array
+              items:
+                $ref: "#/components/schemas/VendoredMatch"
+            injectionDetected:
+              type: boolean
+            analyzers:
+              type: array
+              items:
+                $ref: "#/components/schemas/AnalyzerSummary"
+            rejectionReason:
+              type: string
+      unevaluatedProperties: false
+
+    JobListResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobSummary"
+        nextCursor:
+          type: string
+
+    # --- SBOM, Analyzers & DAST Sandbox Domain ---
+    SnapshotTaskRequest:
+      type: object
+      required: [jobId, snapshotPath, commitSha, sourceDigestSha256]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+        snapshotPath:
+          $ref: "#/components/schemas/SnapshotPath"
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+
+    VendoredMatch:
+      type: object
+      required: [filePath, matchedLibrary, fileSha256]
+      additionalProperties: false
+      properties:
+        filePath:
+          type: string
+        matchedLibrary:
+          type: string
+        fileSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+
+    SBOMDocument:
+      type: object
+      required: [sbomHashSha256, formatCycloneDx, commitSha, vendoredCodeDetected, rawJson]
+      additionalProperties: false
+      properties:
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        formatCycloneDx:
+          type: string
+          example: "1.6"
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        vendoredCodeDetected:
+          type: boolean
+        rawJson:
+          type: string
+          contentEncoding: base64
+          description: Byte JSON CycloneDX canonici codificati in base64 (`[]byte` in Go)
+
+    SBOMGenerateResponse:
+      type: object
+      required: [sbom]
+      additionalProperties: false
+      properties:
+        sbom:
+          $ref: "#/components/schemas/SBOMDocument"
+        vendoredMatches:
+          type: array
+          items:
+            $ref: "#/components/schemas/VendoredMatch"
+
+    AnalyzerAttestation:
+      type: object
+      required:
+        - jobId
+        - kind
+        - commitSha
+        - sourceDigest
+        - verdict
+        - reportHashSha256
+        - issuedAt
+        - signature
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+        kind:
+          $ref: "#/components/schemas/AnalyzerKind"
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigest:
+          $ref: "#/components/schemas/SHA256Hex"
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        reportHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        issuedAt:
+          type: string
+          format: date-time
+        signature:
+          type: string
+          contentEncoding: base64
+          description: Firma crittografica Ed25519 in base64 (`[]byte` in Go)
+
+    AnalyzerSummary:
+      type: object
+      required: [kind, verdict, reportHashSha256, issuedAt]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/AnalyzerKind"
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+        reportHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        issuedAt:
+          type: string
+          format: date-time
+
+    SASTFinding:
+      type: object
+      required: [tool, ruleId, severity, filePath, line, message]
+      additionalProperties: false
+      properties:
+        tool:
+          type: string
+          enum: [semgrep, bandit]
+        ruleId:
+          type: string
+        severity:
+          type: string
+        filePath:
+          type: string
+        line:
+          type: integer
+          minimum: 1
+        cwe:
+          type: string
+        message:
+          type: string
+        snippet:
+          type: string
+
+    SASTAnalysisResponse:
+      type: object
+      required: [attestation, findings, rawReportJson]
+      additionalProperties: false
+      properties:
+        attestation:
+          $ref: "#/components/schemas/AnalyzerAttestation"
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SASTFinding"
+        rawReportJson:
+          type: string
+          contentEncoding: base64
+
+    DASTAnalysisRequest:
+      type: object
+      required: [jobId, snapshotPath, commitSha, sourceDigestSha256, targetProfile]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+        snapshotPath:
+          $ref: "#/components/schemas/SnapshotPath"
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        targetProfile:
+          type: string
+          enum: [python-webapp]
+        dastEntrypoint:
+          type: string
+          maxLength: 256
+
+    DASTAlert:
+      type: object
+      required: [pluginId, alert, risk, url]
+      additionalProperties: true
+      properties:
+        pluginId:
+          type: string
+        alert:
+          type: string
+        risk:
+          type: string
+        cweid:
+          type: string
+        url:
+          type: string
+
+    DASTAnalysisResponse:
+      type: object
+      required: [attestation, alerts, rawReportJson]
+      additionalProperties: false
+      properties:
+        attestation:
+          $ref: "#/components/schemas/AnalyzerAttestation"
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/DASTAlert"
+        rawReportJson:
+          type: string
+          contentEncoding: base64
+
+    SandboxStartRequest:
+      type: object
+      required: [jobId, snapshotPath]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+        snapshotPath:
+          $ref: "#/components/schemas/SnapshotPath"
+        entrypoint:
+          type: string
+          maxLength: 256
+        port:
+          type: integer
+          default: 8000
+          const: 8000
+
+    SandboxStopRequest:
+      type: object
+      required: [jobId]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+
+    SandboxStatusResponse:
+      type: object
+      required: [jobId, status]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+        status:
+          type: string
+          enum: [running, stopped]
+        appUrl:
+          type: string
+          format: uri
+
+    CodeFile:
+      type: object
+      required: [path, language, content]
+      additionalProperties: false
+      properties:
+        path:
+          type: string
+        language:
+          type: string
+        content:
+          type: string
+
+    LLMAnalysisRequest:
+      type: object
+      required: [jobId, commitSha, sourceDigestSha256]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        vendoredCodeDetected:
+          type: boolean
+        codeSlice:
+          type: string
+          description: Campo opzionale mantenuto per compatibilità con fixture/test unitari
+        codeFiles:
+          type: array
+          items:
+            $ref: "#/components/schemas/CodeFile"
+        sastVerdict:
+          $ref: "#/components/schemas/Verdict"
+        sastFindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SASTFinding"
+
+    LLMAnalysisResponse:
+      type: object
+      required: [attestation, injectionDetected, guardrailScore]
+      additionalProperties: false
+      properties:
+        attestation:
+          $ref: "#/components/schemas/AnalyzerAttestation"
+        injectionDetected:
+          type: boolean
+        guardrailScore:
+          type: number
+          minimum: 0
+          maximum: 1
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        rawReportJson:
+          type: string
+          contentEncoding: base64
+
+    # --- ZK Prover Domain (snake_case Python/Pydantic wire format) ---
+    ProofRequest:
+      type: object
+      required: [job_id, owner, repo, commit_sha, source_digest, cert_hash, sbom_hash]
+      additionalProperties: false
+      properties:
+        job_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+        owner:
+          type: string
+          minLength: 1
+          maxLength: 100
+        repo:
+          type: string
+          minLength: 1
+          maxLength: 100
+        commit_sha:
+          $ref: "#/components/schemas/CommitSHA"
+        source_digest:
+          $ref: "#/components/schemas/SHA256Hex"
+        cert_hash:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbom_hash:
+          $ref: "#/components/schemas/SHA256Hex"
+
+    ProofResponse:
+      type: object
+      required: [mode, attestation, public_inputs_hex, data_hash_hex, valid_locally]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [mock, primus]
+        attestation:
+          type: object
+          additionalProperties: true
+        public_inputs_hex:
+          $ref: "#/components/schemas/EVMHashHex"
+        data_hash_hex:
+          $ref: "#/components/schemas/EVMHashHex"
+        valid_locally:
+          type: boolean
+
+    ProofArtifact:
+      type: object
+      required: [mode, proofBytes, publicInputs, validLocally]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [mock, primus]
+        proofBytes:
+          type: string
+          contentEncoding: base64
+        publicInputs:
+          type: string
+          contentEncoding: base64
+        validLocally:
+          type: boolean
+
+    # --- Oracle, Certificates & Runtime Enforcement Monitor Domain ---
+    OracleAttestRequest:
+      type: object
+      required: [job, sbom, attestations]
+      additionalProperties: false
+      properties:
+        job:
+          $ref: "#/components/schemas/AnalysisJob"
+        sbom:
+          $ref: "#/components/schemas/SBOMDocument"
+        attestations:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/AnalyzerAttestation"
+        vendoredMatches:
+          type: array
+          items:
+            $ref: "#/components/schemas/VendoredMatch"
+
+    OracleAttestResponse:
+      type: object
+      required: [jobId, state]
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+        state:
+          type: string
+          enum: [CERTIFIED, REJECTED]
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        txHash:
+          $ref: "#/components/schemas/EVMHashHex"
+        rejectionReason:
+          type: string
+
+    CertificateDocument:
+      type: object
+      required:
+        - schemaVersion
+        - jobId
+        - canonicalRepoUrl
+        - owner
+        - repo
+        - commitSha
+        - sourceDigestSha256
+        - sbomHashSha256
+        - vendoredCodeDetected
+        - overallVerdict
+        - analyzers
+        - issuedAt
+        - expiresAt
+      additionalProperties: false
+      properties:
+        schemaVersion:
+          type: string
+          example: "1.0.0"
+        jobId:
+          type: string
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        vendoredCodeDetected:
+          type: boolean
+        overallVerdict:
+          $ref: "#/components/schemas/Verdict"
+        analyzers:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/AnalyzerSummary"
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    CertificateSummary:
+      type: object
+      required:
+        - certHashSha256
+        - sbomHashSha256
+        - canonicalRepoUrl
+        - owner
+        - repo
+        - commitSha
+        - sourceDigestSha256
+        - vendoredCodeDetected
+        - overallVerdict
+        - issuedAt
+        - expiresAt
+        - revoked
+      additionalProperties: false
+      properties:
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        vendoredCodeDetected:
+          type: boolean
+        overallVerdict:
+          $ref: "#/components/schemas/Verdict"
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        revoked:
+          type: boolean
+        revokedAt:
+          type: string
+          format: date-time
+        revocationReason:
+          type: string
+        txHash:
+          $ref: "#/components/schemas/EVMHashHex"
+        revocationTxHash:
+          $ref: "#/components/schemas/EVMHashHex"
+
+    CertificateListResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CertificateSummary"
+        nextCursor:
+          type: string
+
+    InternalRevokeCertificateRequest:
+      type: object
+      required: [userId, reason]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+
+    RevokeCertificateResponse:
+      type: object
+      required: [certHashSha256, revoked, revokedAt, revocationReason, txHash, revocationTxHash]
+      additionalProperties: false
+      properties:
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        revoked:
+          type: boolean
+        revokedAt:
+          type: string
+          format: date-time
+        revocationReason:
+          type: string
+        txHash:
+          $ref: "#/components/schemas/EVMHashHex"
+        revocationTxHash:
+          $ref: "#/components/schemas/EVMHashHex"
+
+    MonitorEnforceRequest:
+      type: object
+      required: [job, certHashSha256, sbomHashSha256, certRawJson, attestations, proof]
+      additionalProperties: false
+      properties:
+        job:
+          $ref: "#/components/schemas/AnalysisJob"
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        certRawJson:
+          type: string
+          contentEncoding: base64
+          description: Byte JSON canonici di `CertificateDocument` su cui `monitor` ricalcola SHA-256
+        attestations:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/AnalyzerAttestation"
+        proof:
+          $ref: "#/components/schemas/ProofArtifact"
+
+    MonitorEnforceResponse:
+      type: object
+      required: [decision, certHashSha256, sbomHashSha256, txHash]
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          const: ALLOW_ANCHOR
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        txHash:
+          $ref: "#/components/schemas/EVMHashHex"
+
+    MonitorRevokeRequest:
+      type: object
+      required: [certHash, reason, revokedBy]
+      additionalProperties: false
+      properties:
+        certHash:
+          $ref: "#/components/schemas/SHA256Hex"
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+        revokedBy:
+          type: string
+          format: uuid
+
+    MonitorRevokeResponse:
+      type: object
+      required: [revoked, txHash]
+      additionalProperties: false
+      properties:
+        revoked:
+          type: boolean
+          const: true
+        txHash:
+          $ref: "#/components/schemas/EVMHashHex"
+
+    # --- JSON-RPC 2.0 Read-Only Proxy Domain ---
+    JSONRPCReadOnlyRequest:
+      type: object
+      required: [jsonrpc, method, id]
+      additionalProperties: false
+      properties:
+        jsonrpc:
+          type: string
+          const: "2.0"
+        method:
+          type: string
+          enum:
+            - eth_call
+            - eth_chainId
+            - eth_blockNumber
+            - eth_getBlockByNumber
+            - eth_getCode
+            - net_version
+            - web3_clientVersion
+        params:
+          type: array
+          items: {}
+        id:
+          type: [string, integer, "null"]
+
+    JSONRPCResponse:
+      type: object
+      required: [jsonrpc, id]
+      additionalProperties: false
+      properties:
+        jsonrpc:
+          type: string
+          const: "2.0"
+        result: {}
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: integer
+            message:
+              type: string
+            data: {}
+        id:
+          type: [string, integer, "null"]
+
+    JSONRPCErrorResponse:
+      type: object
+      required: [jsonrpc, error, id]
+      additionalProperties: false
+      properties:
+        jsonrpc:
+          type: string
+          const: "2.0"
+        error:
+          type: object
+          required: [code, message]
+          additionalProperties: false
+          properties:
+            code:
+              type: integer
+              enum: [-32600, -32601, -32603]
+            message:
+              type: string
+        id:
+          type: [string, integer, "null"]

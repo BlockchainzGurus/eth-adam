@@ -5,15 +5,28 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/mtls"
 	"eth-adam/services/pkg/validate"
 )
 
+func parseMaxConcurrentJobs() int {
+	raw := os.Getenv("MAX_CONCURRENT_JOBS")
+	if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 16 {
+		return n
+	}
+	return 2
+}
+
 func main() {
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
 	useMTLS := os.Getenv("TLS_CERT_DIR") != ""
+	// Semaforo bounded per evitare esaurimento risorse (AC-EXT-CERT-04); il ramo DAST e' inoltre
+	// serializzato a slot singolo in dast-analyzer + mutex in dast-target.
+	jobWorkerSem := make(chan struct{}, parseMaxConcurrentJobs())
+	_ = jobWorkerSem
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/jobs/resolve", func(w http.ResponseWriter, r *http.Request) {

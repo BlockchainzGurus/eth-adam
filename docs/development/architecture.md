@@ -2,7 +2,7 @@
 
 Documento di riferimento per la progettazione sicura e l'implementazione del sistema **eth-adam** (*Oracles for Software Bill of Materials on DLT*).
 Allinea i modelli i\* ([system-decomposition.lonestar.json](../iStar%20model/system-decomposition.lonestar.json)), i controlli selezionati nell'analisi DUAL-STRIDE ([03a_abuse_cases.tex](../latex/capitoli/03a_abuse_cases.tex), [03b_misuse_cases.tex](../latex/capitoli/03b_misuse_cases.tex)) e i criteri di valutazione del corso ([eval_criteria.md](./eval_criteria.md)).
-I contratti operativi per lo sviluppo in parallelo sono definiti in [api-contracts.md](./api-contracts.md), [openapi.yaml](./openapi.yaml) e [database.md](./database.md).
+I contratti operativi per lo sviluppo in parallelo sono definiti in [api-contracts.md](./api-contracts.md), [openapi.yaml](./openapi.yaml), [openapi-internal.yaml](./openapi-internal.yaml) e [database.md](./database.md).
 
 ---
 
@@ -42,7 +42,7 @@ Il sistema è progettato per funzionare in modo uniforme su **macOS (Apple Silic
 | **Database (x2 separati)** | **PostgreSQL** (`identity-db` + `certificate-db`) | `PostgreSQL 19` (`postgres:19`) | Due istanze isolate su `auth-net` e `cert-net` con schema ibrido (colonne relazionali + `BYTEA` `raw_json` + `JSONB`), `uuidv7()`, `UPDATE` a livello di colonna su `certificates`, senza CAS esterno ([ADR-02](#6-adr-02-persistenza-ibrida-postgresql-19-bytea--jsonb-vs-nosql--cas-esterno)). |
 | **SBOM & Vendored Check** | **Syft / Trivy + Go Hasher** | Latest pinned (digest) | Generazione CycloneDX JSON + confronto hash file sorgente contro catalogo librerie note (`vendoredCodeDetected` come avviso esplicito non bloccante se SAST/DAST/LLM danno `PASS`). |
 | **SAST** | **Semgrep + Bandit** | Latest pinned (digest) | Esecuzione *language-agnostic* con `--disable-nosem` e `--ignore-nosec`, container senza egress, firma crittografica del report + esportazione evidenze `SASTFinding`. |
-| **DAST** | **OWASP ZAP + `dast-target`** | Latest pinned (digest) | Perimetro v1: **webapp Python** avviata dal container fisso non-root `dast-target` su `dast-sandbox-net` (`internal: true`, zero `docker.sock`) + baseline/API scan + firma Ed25519 del report. |
+| **DAST** | **OWASP ZAP + `dast-target`** | Latest pinned (digest) | Perimetro v1: **webapp Python** avviata dal container fisso non-root `dast-target` su `dast-sandbox-net` (`internal: true`, zero `docker.sock`) + baseline/API scan + firma Ed25519 del report (poiché DAST è *fail-closed*, in v1 solo webapp Python possono raggiungere `CERTIFIED`). |
 | **LLM + Guardrail** | **Tree-sitter + Shieldstral-1.0-3B + Gemini API** | `Shieldstral 1.0 3B` | Audit *language-agnostic* **SAST-guided + audit semantico indipendente**: strip AST deterministico -> screening completo dell'intero payload (`codeSlice` + `SASTFindings`/snippet) via Shieldstral (*fail-closed*) -> Gemini structured JSON + firma Ed25519 (senza potere di override su SAST `FAIL`). |
 | **Verifica Formale** | **PRISM** | Latest | Catena di Markov (`.pm`, `.pctl`) allineata 1:1 agli stati del `RuntimeEnforcementMonitor` per verificare Safety e Guarantee/Response. |
 
@@ -85,7 +85,8 @@ eth-adam/
 │   ├── development/
 │   │   ├── architecture.md                 # Questo documento (architettura, struttura, UML, ADR)
 │   │   ├── api-contracts.md                # Contratti API pubbliche, mTLS interni e RPC Besu
-│   │   ├── openapi.yaml                    # Specifica OpenAPI 3.2.1 delle API pubbliche (/api/v1/*)
+│   │   ├── openapi.yaml                    # Specifica OpenAPI 3.1.0 delle API pubbliche (/api/v1/*)
+│   │   ├── openapi-internal.yaml           # Specifica OpenAPI 3.1.0 delle API interne mTLS, sandbox e rpc-proxy
 │   │   ├── database.md                     # Schemi PostgreSQL 19 (relazionale + BYTEA + JSONB), indici e RBAC
 │   │   ├── eval_criteria.md
 │   │   └── steps.md
@@ -271,7 +272,7 @@ flowchart TB
     LLM -->|"HTTPS codice AST-stripped (egress-net)"| Gemini
 
     Verifier -->|"mTLS su oracle-net (Job CRUD & Attestazioni)"| Oracle
-    Oracle -->|"HTTP interno (oracle-net)"| ZKProver
+    Oracle -->|"mTLS + X-Internal-Token (oracle-net)"| ZKProver
     ZKProver -->|"HTTPS (egress-net)"| Primus
     Oracle -->|"mTLS (enforce & revoke)"| Monitor
     Oracle -->|"TLS 1.3 + SCRAM-SHA-256"| CertDB
@@ -441,7 +442,7 @@ classDiagram
     }
 
     class RuntimeEnforcementMonitor {
-        +EnforceSafety(job AnalysisJob, atts AnalyzerAttestation[], proof ProofArtifact) bool
+        +EnforceSafety(req MonitorEnforceRequest) bool
         +EnforceGuarantee(job AnalysisJob, timeout Duration) JobState
         +RevokeOnChain(certHash string, reason string) string
     }
@@ -618,7 +619,7 @@ Poiché il professore ha proposto **zkVM** come alternativa a **zkTLS (`zktls-py
 
 ### Stato decisione
 
-- **Scelta v1 (attiva)**: **`zkTLS`** tramite `zktls-py-sdk` (off-chain in `src/services/zk-prover/`) e `@primuslabs/zktls-contracts` (`PrimusZKTLSAdapter.sol` dietro `IZKVerifier.sol` su Hyperledger Besu).
+- **Scelta v1 (attiva)**: **`zkTLS`** tramite `zktls-py-sdk` (off-chain in `src/services/zk-prover/`) e `@primuslabs/zktls-contracts` (`PrimusZKTLSAdapter.sol` dietro `IZKVerifier.sol` su Hyperledger Besu). Poiché `CertificateRegistry.sol` mantiene un singolo `zkVerifier` attivo alla volta, l'ambiente deve allineare `ZKTLS_MODE` e l'adapter on-chain (`PrimusZKTLSAdapter` con `ZKTLS_MODE=primus` per repository pubblici; `MockZKVerifier` con `ZKTLS_MODE=mock` per sviluppo locale offline e repository privati in v1).
 - **Evoluzione futura**: **`zkVM`** (Succinct SP1 / RISC Zero) implementabile sostituendo il solo modulo dietro `ZKProver` e deployando un nuovo adapter `IZKVerifier` (`ZKVMVerifierAdapter.sol`), senza impatti su Gateway, Auth, Analizzatori, Monitor o UI.
 - **Nota per il Threat Model**: poiché la v1 usa gli attestor esterni di Primus Labs, documentare esplicitamente nella sezione *Assunzioni di fiducia / Dipendenze esterne* (e nei relativi casi di abuso/sopravvivenza) la fiducia nell'attestor Primus e il comportamento *fail-closed* in caso di assenza di rete verso l'attestor.
 
@@ -649,14 +650,14 @@ La strategia di persistenza off-chain di `eth-adam` rifiuta sia un Content-Addre
 | :--- | :--- | :--- |
 | `AC-EXT-LOGIN-01` | Breached-password check at signup | `Auth Service` interroga API HIBP (k-anonymity su prefisso SHA-1 a 5 char) alla registrazione + policy lunghezza minima e hashing **Argon2id**. |
 | `AC-EXT-LOGIN-02` | Parameterized queries, input validation, custom error pages *(SQLi `CWE-89` su PostgreSQL 19)* | `pgx/v5` con query parametrizzate (`$1, $2`), [validate.go](../../src/services/pkg/validate/validate.go), `CHECK` constraint e error masking su `Gateway`. |
-| `AC-INT-LOGIN-01` | Short-lived signed tokens (`HttpOnly`/`Secure`) + immutable auth audit logging + chiave protetta | Cookie `HttpOnly; Secure; SameSite=Strict` a breve scadenza, chiave di firma isolata in `Auth Service`, `auth_audit_log` con permessi PostgreSQL solo `SELECT` e `INSERT` (append-only, senza `UPDATE`/`DELETE`). |
-| `AC-INT-CODE-01` | Strip comments/strings e passaggio code slice come untrusted data | Pipeline `LLM Analyzer`: parsing AST (**Tree-sitter**) per rimuovere commenti/docstring -> assemblaggio payload (`codeSlice` / `codeFiles` + `SASTFindings`) -> guardrail locale **Shieldstral-1.0-3B** sull'intero input combinato (*fail-closed*) -> prompt strutturato Gemini con delimitatori rigidi. |
+| `AC-INT-LOGIN-01` | Short-lived signed tokens (`HttpOnly`/`Secure`) + immutable auth audit logging + chiave protetta | Cookie `HttpOnly; Secure; SameSite=Strict` a breve scadenza, chiave di firma `SESSION_SIGNING_KEY` confinata nel solo container `auth` su `auth-net` (in luogo di TPM/enclave hardware host-specifico, per portabilità Docker cross-platform), `auth_audit_log` con permessi PostgreSQL solo `SELECT` e `INSERT` (append-only, senza `UPDATE`/`DELETE`). |
+| `AC-INT-CODE-01` | Strip comments/strings e passaggio code slice come untrusted data | Pipeline `LLM Analyzer`: parsing AST (**Tree-sitter**) per rimuovere commenti/docstring (`C1` selezionato per R.o.C.) -> assemblaggio payload (`codeSlice` / `codeFiles` + `SASTFindings`) -> guardrail locale **Shieldstral-1.0-3B** sull'intero input combinato (*fail-closed*, integrato come *defense-in-depth* locale `C2`) -> prompt strutturato Gemini con delimitatori rigidi. |
 | `AC-INT-CODE-02` | Commit SHA immutabile + `sourceDigest` ricalcolato dall'Oracle e ancorato on-chain; verifica client-side | Analisi pinnata a commit SHA esadecimale (zero branch refs), `sourceDigest` ancorato su `CertificateRegistry.sol` e verificato lato client da `verify.ts` via `/rpc` (`rpc-proxy` read-only). |
 | `AC-EXT-SBOM-01` | Client-side hash verification contro SBOM e attestazioni on-chain | Modulo `viem` nella web app **Svelte 5** ricalcola SHA-256 di `CertificateDocument` e `SBOM` scaricati e li confronta con `certHash`, `sbomHash`, `commitHash` e `sourceDigest` su Besu. |
 | `AC-INT-SBOM-01` | Hash-based vendored-code detection durante generazione SBOM | `sbom-gen` abbina Syft/Trivy a uno scanner SHA-256 sui file sorgente confrontato contro firme di librerie note; `vendoredCodeDetected` è tracciato nella SBOM, in `CertificateDocument` e nel contesto LLM (warning esplicito, non bloccante se SAST/DAST/LLM danno `PASS`). |
 | `AC-EXT-CERT-01` | `(SMART CONTRACT)` `onlyAttestor` role enforcement via OpenZeppelin `AccessControl` | `CertificateRegistry.sol` eredita `AccessControl` di OpenZeppelin v5.7.x imponendo `onlyRole(ORACLE_ROLE)` su `registerCertificate` e `onlyRole(REVOKER_ROLE)` su `revokeCertificate`. |
 | `AC-EXT-CERT-02` | mTLS + firme crittografiche analizzatori verificate da Off-Chain Oracle + `onlyOracle` | Certificati mTLS per-servizio con `RequireClientCN` (CA isolata in `certs-ca/`), chiavi Ed25519 isolate (`./keys/{sast,dast,llm}` vs `./keys/pub`), verifica firme in `oracle` + `monitor` e `ORACLE_ROLE` su `CertificateRegistry.sol`. |
-| `AC-EXT-CERT-04` | Anti-DDoS / protezione perimetrale | Rate limiting per-IP e per-sessione nel `gateway` (`429`), limiti `request_body { max_size }` e security headers su `Caddyfile`, e code/timeout controllati sul `Verifier`. |
+| `AC-EXT-CERT-04` | Anti-DDoS / protezione perimetrale | Rate limiting per-IP e per-sessione nel `gateway` (`429`), limiti `request_body { max_size }` e security headers su `Caddyfile`, e code/timeout controllati sul `Verifier` (controllo perimetrale riproducibile on-premise in Docker, affiancabile in produzione al risk transfer su CDN/WAF gestito selezionato in `C2`). |
 | `AC-INT-CERT-01` | Multi-analyzer diversity policy (SAST + DAST + LLM firmati) | `Off-Chain Oracle` e `Runtime Enforcement Monitor` impongono 3 attestazioni distinte con firma valida e `verdict == PASS` (approccio ibrido SAST-first -> LLM, ma l'LLM non può mai declassare un `FAIL` della SAST). |
 | `AC-INT-CERT-02` | Enforce `--disable-nosem` / `--ignore-nosec` nel profilo SAST | Flag hardcoded nell'entrypoint del container `SAST Worker` per impedire soppressioni inline nel codice sorgente. |
 | `MC-CLU-CODE-01` | Pre-analysis confirmation con URL canonico, owner, commit SHA e metadati | Schermata di conferma obbligatoria in Svelte 5 per il solo `DEVELOPER` prima dell'avvio dei worker; i worker accettano solo il job pinnato e confermato con `confirmation_expires_at` valido. |

@@ -3,14 +3,38 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="eth-adam zk-prover", version="0.1.0")
+_UNSET_PLACEHOLDER = "CHANGE_ME_ZK_PROVER_AUTH_KEY"
+
+
+def verify_oracle_caller(
+    x_internal_token: Annotated[str | None, Header(alias="X-Internal-Token")] = None,
+) -> None:
+    """Consente l'invocazione di /prove esclusivamente a Off-Chain Oracle su oracle-net."""
+    expected_key = os.getenv("ZK_PROVER_AUTH_KEY", "").strip()
+    require_auth = os.getenv("REQUIRE_INTERNAL_AUTH", "false").lower() in {"1", "true", "yes"}
+
+    if not expected_key or expected_key == _UNSET_PLACEHOLDER:
+        if require_auth:
+            raise HTTPException(
+                status_code=503,
+                detail="ZK_PROVER_AUTH_KEY non configurata in modalita' autenticata",
+            )
+        return
+
+    if not x_internal_token or not hmac.compare_digest(
+        x_internal_token.encode("utf-8"),
+        expected_key.encode("utf-8"),
+    ):
+        raise HTTPException(status_code=403, detail="Chiamante non autorizzato su zk-prover")
 
 
 class ProofRequest(BaseModel):
@@ -37,7 +61,11 @@ async def healthz() -> dict[str, str]:
     return {"status": "ok", "service": "zk-prover", "mode": mode}
 
 
-@app.post("/prove", response_model=ProofResponse)
+@app.post(
+    "/prove",
+    response_model=ProofResponse,
+    dependencies=[Depends(verify_oracle_caller)],
+)
 async def generate_proof(req: ProofRequest) -> ProofResponse:
     mode = os.getenv("ZKTLS_MODE", "mock").lower()
     binding_raw = (

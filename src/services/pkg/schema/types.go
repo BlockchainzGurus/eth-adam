@@ -193,3 +193,14 @@ type ProofArtifact struct {
 	PublicInputs []byte `json:"publicInputs"`
 	ValidLocally bool   `json:"validLocally"`
 }
+
+// MonitorEnforceRequest carries the complete bundle validated by the Runtime Enforcement Monitor
+// before anchoring certHash, sbomHash, commitHash, and sourceDigest on Hyperledger Besu.
+type MonitorEnforceRequest struct {
+	Job            AnalysisJob           `json:"job"`
+	CertHashSHA256 string                `json:"certHashSha256"`
+	SBOMHashSHA256 string                `json:"sbomHashSha256"`
+	CertRawJSON    []byte                `json:"certRawJson"`
+	Attestations   []AnalyzerAttestation `json:"attestations"`
+	Proof          ProofArtifact         `json:"proof"`
+}

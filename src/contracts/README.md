@@ -19,8 +19,8 @@ solhint 'src/**/*.sol'
 
 Prima della consegna finale verificare i contratti anche con **Remix Solidity Analyzer** e mirare alla conformità **EthTrust SL v2**.
 
-## Deploy su Besu QBFT locale
+## Deploy automatico su Besu QBFT (`contract-deployer`)
 
-```bash
-forge script script/Deploy.s.sol --rpc-url http://localhost:8545 --broadcast
-```
+Il deploy su Besu (`chain-net`, `internal: true`) è completamente automatizzato:
+1. `./deploy/scripts/setup.sh` pre-calcola l'indirizzo deterministico (`CREATE` a `nonce=1` di `ORACLE_SIGNER_PRIVATE_KEY`) e lo salva in `deploy/.env` (`CERTIFICATE_REGISTRY_ADDRESS`).
+2. All'avvio di Docker Compose, il container one-shot pre-compilato `contract-deployer` ([Dockerfile](./Dockerfile) + [entrypoint-deploy.sh](./entrypoint-deploy.sh)) attende l'attivazione del consenso QBFT, esegue in modalità `--offline` e `--gas-price 0` [script/Deploy.s.sol](./script/Deploy.s.sol) assegnando `ORACLE_ROLE` e `REVOKER_ROLE` alle chiavi separate del `monitor`, e scrive l'indirizzo verificato in `/work/contracts/registry.address`.

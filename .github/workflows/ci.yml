@@ -168,7 +168,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run shellcheck on shell scripts
-        run: shellcheck deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh .githooks/*
+        run: shellcheck deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh src/contracts/*.sh src/services/zk-prover/*.sh .githooks/*
+
+      - name: Lint contracts deployer Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/contracts/Dockerfile
+          config: .hadolint.yaml
 
       - name: Lint go.Dockerfile
         uses: hadolint/hadolint-action@v3.1.0

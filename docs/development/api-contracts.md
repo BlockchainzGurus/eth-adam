@@ -2,7 +2,8 @@
 
 Documento contrattuale di riferimento per lo sviluppo in parallelo dei microservizi Go, del prover Python/Node, degli smart contract Solidity e del frontend Svelte 5.
 
-- Specifica formale delle API pubbliche: [openapi.yaml](./openapi.yaml)
+- Specifica formale delle API pubbliche (OpenAPI 3.1.0): [openapi.yaml](./openapi.yaml)
+- Specifica formale delle API interne mTLS, sandbox & RPC (OpenAPI 3.1.0): [openapi-internal.yaml](./openapi-internal.yaml)
 - Schemi database PostgreSQL 19: [database.md](./database.md)
 - Architettura, UML e threat traceability: [architecture.md](./architecture.md)
 
@@ -33,6 +34,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 - **Verifica identità chiamante (Least Privilege)**: ogni servizio applica `mtls.RequireClientCN(allowedCNs, ...)` verificando che il `CommonName` del certificato client rientri tra i soli chiamanti autorizzati in matrice (fail-closed `403 FORBIDDEN`).
 - **Timeout HTTP configurabili**: [mtls.go](../../src/services/pkg/mtls/mtls.go) legge `HTTP_WRITE_TIMEOUT` (default `60s`) per supportare analisi lunghe (`sbom-gen`: `150s`, `sast-analyzer`: `210s`, `dast-analyzer`: `330s`, `llm-analyzer`: `150s`, `oracle`: `120s`).
 - **Correlazione**: `gateway` genera o propaga `X-Request-ID` (UUIDv4) verso tutti i microservizi.
+- **Healthcheck condiviso (`GET /healthz`)**: tutti i microservizi Go espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`); `zk-prover` espone `GET /healthz` su `:8443` (`{ "status": "ok", "service": "zk-prover", "mode": "mock|primus" }`).
 - **Sanitizzazione Input & Anti-SQLi (`CWE-89`)**: ogni body JSON viene decodificato con `http.MaxBytesReader`, validato tramite [validate.go](../../src/services/pkg/validate/validate.go) rifiutando byte nulli `\x00` e caratteri di controllo non ammessi, e salvato esclusivamente tramite query SQL parametrizzate (`pgx/v5`).
 
 ### 1.3 Tabella Codici Errore Standard
@@ -46,7 +48,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 | `401` | `UNAUTHORIZED` | Credenziali errate o cookie `__Host-session` assente/scaduto. |
 | `403` | `FORBIDDEN` | Ruolo insufficiente (`DEVELOPER` richiesto), ownership violata, CN mTLS errato o CSRF fallito. |
 | `404` | `NOT_FOUND` | Job, certificato o SBOM inesistente. |
-| `409` | `CONFLICT` / `JOB_STATE_CONFLICT` | Utente già esistente, certificato già revocato o transizione di stato non valida. |
+| `409` | `CONFLICT` / `JOB_STATE_CONFLICT` / `SANDBOX_BUSY` | Utente già esistente, certificato già revocato, transizione di stato non valida o sandbox `dast-target` occupata. |
 | `412` | `SAFETY_VIOLATION` | Il Runtime Enforcement Monitor ha bloccato l'ancoraggio su Besu (solo interno `monitor <-> oracle`). |
 | `422` | `BREACHED_PASSWORD` | Password presente nel dataset HIBP (`AC-EXT-LOGIN-01`) o repo privato senza PAT / commit inesistente. |
 | `422` | `PROMPT_INJECTION_DETECTED` | Shieldstral ha rilevato un tentativo di *prompt injection* (`score >= threshold`). |
@@ -123,7 +125,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
     {
       "sbom": {
         "sbomHashSha256": "<64-hex>",
-        "formatCyclonedx": "1.6",
+        "formatCycloneDx": "1.6",
         "commitSha": "<40-hex>",
         "vendoredCodeDetected": false,
         "rawJson": "<base64 canonical CycloneDX JSON>"
@@ -172,16 +174,18 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 ### 3.5 `dast-analyzer` (`:8443`, reti `verifier-net` + `dast-sandbox-net`, caller ammessi: `verifier`)
 - **Perimetro v1**: **webapp Python** eseguita dal sidecar dedicato `dast-target` su `dast-sandbox-net` (`internal: true`).
 - **Timeout**: `330s` (`HTTP_WRITE_TIMEOUT=330s`) | **Max Body**: `64 KiB`
+- **Serializzazione concorrenza**: `dast-analyzer` applica un semaforo FIFO a singolo slot (`serializeDAST`, `chan struct{}, 1`) oltre a `mtls.RequireClientCN(["verifier"])`, accodando eventuali job simultanei entro la scadenza del contesto HTTP (`503 SERVICE_UNAVAILABLE` se scade l'attesa).
 - **`POST /v1/analyze/dast`**
   - Request: `{ "jobId": "...", "snapshotPath": "/work/shared-snapshots/<jobId>", "commitSha": "<40-hex>", "sourceDigestSha256": "<64-hex>", "targetProfile": "python-webapp", "dastEntrypoint": "<opzionale>" }`
-  - Sequenza: chiama `dast-target POST /v1/sandbox/start`, attende `/healthz` su `http://dast-target:8000`, esegue scan OWASP ZAP, chiama sempre in `defer` `dast-target POST /v1/sandbox/stop` e firma `AnalyzerAttestation` Ed25519.
+  - Sequenza: acquisisce lo slot singolo -> chiama `dast-target POST /v1/sandbox/start`, attende `/healthz` su `http://dast-target:8000`, esegue scan OWASP ZAP, chiama sempre in `defer` `dast-target POST /v1/sandbox/stop` e firma `AnalyzerAttestation` Ed25519.
   - Response `200`: `{ "attestation": ..., "alerts": [...], "rawReportJson": "<base64>" }`.
   - Regola fail-closed: se il target Python non è avviabile o fallisce healthcheck in sandbox -> `verdict: "ERROR"` (blocca l'ancoraggio nel Runtime Enforcement Monitor).
 
 ### 3.5.1 `dast-target` (`:8081`, rete `dast-sandbox-net`, caller ammessi: `dast-analyzer`, zero `docker.sock`)
 - Container fisso non-root (`read_only: true`, `cap_drop: [ALL]`, `internal: true`) che monta `job-snapshots` in sola lettura (`/work/shared-snapshots:ro`).
+- **Esclusione mutua defense-in-depth (`sandboxSlot`)**: `dast-target` mantiene un `sync.Mutex` interno sull'`activeJobID`; qualsiasi tentativo concorrente di avviare o fermare la sandbox da un `jobId` diverso riceve HTTP **`409 SANDBOX_BUSY`**.
 - **`POST /v1/sandbox/start`**: `{ "jobId": "...", "snapshotPath": "/work/shared-snapshots/<jobId>", "entrypoint": "<opzionale>", "port": 8000 }`. Ordine discovery target Python: `entrypoint` esplicito -> file `.eth-adam.json` nel repo -> `app.py`/`main.py`/`wsgi.py`/`asgi.py` (con `requirements.txt` o `pyproject.toml`).
-- **`POST /v1/sandbox/stop`**: `{ "jobId": "..." }` -> termina il processo Python target e pulisce `/tmp` tra un job e l'altro.
+- **`POST /v1/sandbox/stop`**: `{ "jobId": "..." }` -> verifica ownership `jobId`, termina il processo Python target, pulisce `/tmp` e rilascia il lock.
 
 ### 3.6 `llm-analyzer` (`:8443`, rete `verifier-net`, caller ammessi: `verifier`)
 - **Timeout**: `150s` (`HTTP_WRITE_TIMEOUT=150s`) | **Max Body**: `512 KiB`
@@ -217,14 +221,15 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
     2. `BuildGuardedPayload` assembla `<UNTRUSTED_CODE>` + `<UNTRUSTED_SAST_EVIDENCE>`.
     3. **Shieldstral-1.0-3B locale** (`GUARDRAIL_BASE_URL`) valuta l'intero payload combinato: se errore -> HTTP `502 GUARDRAIL_ERROR`; se `score >= GUARDRAIL_INJECTION_THRESHOLD` -> attestazione firmata Ed25519 con `verdict: "FAIL"` e `injectionDetected: true`.
     4. Solo se Shieldstral dà semaforo verde, invoca **Gemini API** in structured JSON mode e firma `AnalyzerAttestation` (`kind: "LLM"`).
+  - Response `200`: `{ "attestation": AnalyzerAttestation, "injectionDetected": false, "guardrailScore": 0.04, "findings": [...], "rawReportJson": "<base64>" }`.
   - **Invariante non-override (`AC-INT-CERT-01`)**: `LLM` può confermare o aggravare il rischio (`PASS -> FAIL`), ma un `PASS` dell'LLM non può mai annullare un `FAIL` della SAST.
 
-### 3.7 `zk-prover` (`:8090`, rete `oracle-net`, caller ammessi: `oracle`)
-- **Implementazione corrente**: [app/main.py](../../src/services/zk-prover/app/main.py) (dietro astrazione `ZKProver`).
-- **Eccezione HTTP interno**: esposto solo su `oracle-net` (`internal: true`) verso il solo `oracle` (nessun traffico pubblico né multi-caller); in evoluzione futura può adottare TLS su Uvicorn.
-- **Perimetro v1 repository privati**: in modalità `primus`, `zkTLS` attesta i metadati commit su `api.github.com` per repository pubblici senza esporre PAT verso attestor terzi; per repository privati in v1 si utilizza `ZKTLS_MODE=mock` con `MockZKVerifier` (in attesa di `zkVM` locale self-hosted).
+### 3.7 `zk-prover` (`:8443`, rete `oracle-net`, caller ammessi: `oracle`)
+- **Implementazione corrente**: [app/main.py](../../src/services/zk-prover/app/main.py) + [entrypoint.sh](../../src/services/zk-prover/entrypoint.sh) (dietro astrazione `ZKProver`).
+- **Trasporto mTLS + Autenticazione chiamante (`X-Internal-Token`)**: espone HTTPS con verifica certificato client CA interna (`--ssl-cert-reqs 2`, certificati in `./certs/zk-prover/`) e verifica in tempo costante (`hmac.compare_digest`) l'header `X-Internal-Token` contro `ZK_PROVER_AUTH_KEY` (segreto iniettato esclusivamente in `oracle` e `zk-prover`), respingendo con `403 FORBIDDEN` qualsiasi altro servizio presente su `oracle-net` (es. `verifier` o `gateway`).
+- **Perimetro v1 repository privati e allineamento on-chain**: in modalità `primus`, `zkTLS` attesta i metadati commit su `api.github.com` per repository pubblici senza esporre PAT verso attestor terzi (`PrimusZKTLSAdapter.sol` attivo su Besu); per sviluppo locale offline e repository privati in v1 si utilizza `ZKTLS_MODE=mock` allineato a `MockZKVerifier.sol` su Besu (in attesa di `zkVM` locale self-hosted).
 - **Timeout**: `60s` (`primus`) / `5s` (`mock`)
-- **`POST /prove`** *(payload snake_case Python/Pydantic)*
+- **`POST /prove`** *(header `X-Internal-Token: <ZK_PROVER_AUTH_KEY>`, payload snake_case Python/Pydantic)*
   - Request (`ProofRequest`):
     ```json
     {
@@ -247,7 +252,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
       "valid_locally": true
     }
     ```
-  - Errori: `500` se `ZKTLS_MODE` non valido, `503` se `ZKTLS_MODE=primus` senza `PRIMUS_APP_ID`/`PRIMUS_APP_SECRET`, `502` se `verify_attestation` locale fallisce.
+  - Errori: `403` se `X-Internal-Token` assente/errato, `500` se `ZKTLS_MODE` non valido, `503` se `REQUIRE_INTERNAL_AUTH=true` senza `ZK_PROVER_AUTH_KEY` o se `ZKTLS_MODE=primus` senza `PRIMUS_APP_ID`/`PRIMUS_APP_SECRET`, `502` se `verify_attestation` locale fallisce.
 
 ### 3.8 `oracle` (`:8443`, reti `oracle-net` + `cert-net`, caller ammessi: `verifier`, `gateway`)
 - **Timeout**: `120s` (`HTTP_WRITE_TIMEOUT=120s`) | **Max Body**: `10 MiB` (contiene SBOM CycloneDX)
@@ -276,14 +281,17 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 
 ### 3.9 `monitor` (`:8443`, reti `oracle-net` + `chain-net`, caller ammessi: `oracle`)
 - **Timeout**: `60s` (`HTTP_WRITE_TIMEOUT=60s`) | **Max Body**: `512 KiB`
+- **Indirizzo contratto**: risolto automaticamente da `CERTIFICATE_REGISTRY_ADDRESS` (pre-calcolato deterministicamente a `nonce=1` da `setup.sh`) o dal file `/work/contracts/registry.address` scritto dal container one-shot `contract-deployer` su `chain-net`.
 - **`POST /v1/monitor/enforce`**
-  - Request: `{ "job": AnalysisJob, "attestations": AnalyzerAttestation[3], "proof": ProofArtifact }`
+  - Request ([MonitorEnforceRequest](../../src/services/pkg/schema/types.go)):
+    `{ "job": AnalysisJob, "certHashSha256": "<64-hex>", "sbomHashSha256": "<64-hex>", "certRawJson": "<base64 canonical CertificateDocument>", "attestations": AnalyzerAttestation[3], "proof": ProofArtifact }`
   - Esegue `EnforceSafety(...)` e `EnforceGuarantee(...)` ([enforcer.go](../../src/services/monitor/enforcer.go)):
-    - `job.State == MONITOR_CHECK`, `commitSha` valido, `sourceDigestSha256` presente, `now < expiresAt`
+    - `job.State == MONITOR_CHECK`, `commitSha` e `sourceDigestSha256` validi, `now < expiresAt`
+    - ricalcolo indipendente `SHA-256(certRawJson) == certHashSha256` e verifica di coerenza dei campi del `CertificateDocument` (`jobId`, `commitSha`, `sourceDigestSha256`, `sbomHashSha256`, `overallVerdict == PASS`)
     - esattamente 3 attestazioni distinte (`SAST`, `DAST`, `LLM`) con firme Ed25519 valide e **tutte `verdict == PASS`** (SAST `FAIL` non scavalcabile da LLM `PASS`)
     - `proof.validLocally == true` e payload non vuoti (`vendoredCodeDetected` non blocca se le 3 attestazioni sono `PASS`).
   - Se valido: invia tx `registerCertificate(certHash, sbomHash, commitHash, sourceDigest, expiresAt, proof, publicInputs)` su Besu usando `ORACLE_SIGNER_PRIVATE_KEY` (`ORACLE_ROLE`).
-  - Response `200`: `{ "decision": "ALLOW_ANCHOR", "txHash": "0x..." }`
+  - Response `200`: `{ "decision": "ALLOW_ANCHOR", "certHashSha256": "<64-hex>", "sbomHashSha256": "<64-hex>", "txHash": "0x..." }`
   - Response `412`: `{ "error": "...", "code": "SAFETY_VIOLATION" }`.
 - **`POST /v1/monitor/revoke`**
   - Request: `{ "certHash": "<64-hex>", "reason": "...", "revokedBy": "<uuid>" }`

@@ -12,8 +12,9 @@ contract DeployScript is Script {
     function run() external returns (CertificateRegistry registry, address verifierAddr) {
         uint256 deployerKey = vm.envUint("ORACLE_SIGNER_PRIVATE_KEY");
         address admin = vm.addr(deployerKey);
+        uint256 revokerKey = vm.envOr("REVOKER_SIGNER_PRIVATE_KEY", deployerKey);
         address oracle = vm.envOr("ORACLE_ADDRESS", admin);
-        address revoker = vm.envOr("REVOKER_ADDRESS", admin);
+        address revoker = vm.envOr("REVOKER_ADDRESS", vm.addr(revokerKey));
         address primusAddress = vm.envOr("PRIMUS_ZKTLS_ADDRESS", address(0));
 
         vm.startBroadcast(deployerKey);

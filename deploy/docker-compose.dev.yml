@@ -33,16 +33,7 @@ services:
     read_only: false
     environment:
       - PYTHONDONTWRITEBYTECODE=1
-    command:
-      - uvicorn
-      - app.main:app
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8090"
-      - --reload
-      - --reload-dir
-      - /app/app
+      - DEV_RELOAD=1
     develop:
       watch:
         - action: sync

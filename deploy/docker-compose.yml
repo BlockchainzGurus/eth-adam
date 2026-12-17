@@ -198,6 +198,7 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=verifier
+      - MAX_CONCURRENT_JOBS=${MAX_CONCURRENT_JOBS:-2}
       - SBOM_URL=https://sbom-gen:8443
       - SAST_URL=https://sast-analyzer:8443
       - DAST_URL=https://dast-analyzer:8443
@@ -364,7 +365,12 @@ services:
       - ZKTLS_MODE=${ZKTLS_MODE:-mock}
       - PRIMUS_APP_ID=${PRIMUS_APP_ID:-}
       - PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET:-}
-      - PORT=8090
+      - PORT=8443
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - REQUIRE_INTERNAL_AUTH=true
+      - ZK_PROVER_AUTH_KEY=${ZK_PROVER_AUTH_KEY:-CHANGE_ME_ZK_PROVER_AUTH_KEY}
+    volumes:
+      - ./certs/zk-prover:/etc/eth-adam/certs:ro
     networks:
       - oracle-net
       - egress-net
@@ -388,7 +394,8 @@ services:
       - SERVICE_NAME=oracle
       - HTTP_WRITE_TIMEOUT=120s
       - DATABASE_URL=postgres://${CERT_DB_APP_USER:-oracle_app}:${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}@certificate-db:5432/eth_adam_certs?sslmode=verify-full&sslrootcert=/etc/eth-adam/certs/ca.crt
-      - ZK_PROVER_URL=http://zk-prover:8090
+      - ZK_PROVER_URL=https://zk-prover:8443
+      - ZK_PROVER_AUTH_KEY=${ZK_PROVER_AUTH_KEY:-CHANGE_ME_ZK_PROVER_AUTH_KEY}
       - MONITOR_URL=https://monitor:8443
       - CERT_VALIDITY_DAYS=${CERT_VALIDITY_DAYS:-90}
       - CONFIRMATION_TTL=${CONFIRMATION_TTL:-15m}
@@ -456,6 +463,36 @@ services:
     networks:
       - cert-net
 
+  contract-deployer:
+    build:
+      context: ../src/contracts
+      dockerfile: Dockerfile
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /app/broadcast
+      - /app/cache
+    environment:
+      - BESU_RPC_URL=${BESU_RPC_URL:-http://besu-node-1:8545}
+      - CERTIFICATE_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
+      - ORACLE_SIGNER_PRIVATE_KEY=${ORACLE_SIGNER_PRIVATE_KEY:-CHANGE_ME_ORACLE_ETH_KEY}
+      - REVOKER_SIGNER_PRIVATE_KEY=${REVOKER_SIGNER_PRIVATE_KEY:-CHANGE_ME_REVOKER_ETH_KEY}
+      - REGISTRY_ADDRESS_FILE=/work/contracts/registry.address
+    volumes:
+      - contract-meta:/work/contracts
+    depends_on:
+      - besu-node-1
+      - besu-node-2
+      - besu-node-3
+      - besu-node-4
+    networks:
+      - chain-net
+
   monitor:
     build:
       context: ../src/services
@@ -476,6 +513,7 @@ services:
       - HTTP_WRITE_TIMEOUT=60s
       - BESU_RPC_URL=${BESU_RPC_URL:-http://besu-node-1:8545}
       - CERTIFICATE_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
+      - CERTIFICATE_REGISTRY_ADDRESS_FILE=/work/contracts/registry.address
       - ORACLE_SIGNER_PRIVATE_KEY=${ORACLE_SIGNER_PRIVATE_KEY:-CHANGE_ME_ORACLE_ETH_KEY}
       - REVOKER_SIGNER_PRIVATE_KEY=${REVOKER_SIGNER_PRIVATE_KEY:-CHANGE_ME_REVOKER_ETH_KEY}
       - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-300s}
@@ -484,8 +522,12 @@ services:
     volumes:
       - ./certs/monitor:/etc/eth-adam/certs:ro
       - ./keys/pub:/etc/eth-adam/keys:ro
+      - contract-meta:/work/contracts:ro
     depends_on:
-      - besu-node-1
+      besu-node-1:
+        condition: service_started
+      contract-deployer:
+        condition: service_completed_successfully
     networks:
       - oracle-net
       - chain-net
@@ -598,6 +640,7 @@ volumes:
   identity-db-data:
   cert-db-data:
   job-snapshots:
+  contract-meta:
   besu-node-1-data:
   besu-node-2-data:
   besu-node-3-data:
