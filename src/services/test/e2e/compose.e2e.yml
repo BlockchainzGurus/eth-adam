@@ -1,0 +1,65 @@
+# Override Compose per la dimostrazione E2E isolata (src/services/test/e2e/run.sh).
+# Usa `!override` su `volumes` per sostituire integralmente i bind mount di `deploy/`
+# con i file effimeri generati in ${E2E_WORK_DIR}.
+services:
+  besu-node-1:
+    volumes: !override
+      - ${E2E_WORK_DIR:?}/besu/genesis.json:/config/genesis.json:ro
+      - ${E2E_WORK_DIR:?}/besu/nodes/node-1:/opt/besu/node:ro
+      - besu-node-1-data:/opt/besu/data
+
+  besu-node-2:
+    volumes: !override
+      - ${E2E_WORK_DIR:?}/besu/genesis.json:/config/genesis.json:ro
+      - ${E2E_WORK_DIR:?}/besu/nodes/node-2:/opt/besu/node:ro
+      - besu-node-2-data:/opt/besu/data
+
+  besu-node-3:
+    volumes: !override
+      - ${E2E_WORK_DIR:?}/besu/genesis.json:/config/genesis.json:ro
+      - ${E2E_WORK_DIR:?}/besu/nodes/node-3:/opt/besu/node:ro
+      - besu-node-3-data:/opt/besu/data
+
+  besu-node-4:
+    volumes: !override
+      - ${E2E_WORK_DIR:?}/besu/genesis.json:/config/genesis.json:ro
+      - ${E2E_WORK_DIR:?}/besu/nodes/node-4:/opt/besu/node:ro
+      - besu-node-4-data:/opt/besu/data
+
+  zk-notary:
+    volumes: !override
+      - ${E2E_WORK_DIR:?}/certs/zk-notary:/etc/eth-adam/certs:ro
+      - ${E2E_WORK_DIR:?}/keys/pub:/etc/eth-adam/keys:ro
+
+  zk-prover:
+    volumes: !override
+      - ${E2E_WORK_DIR:?}/certs/zk-prover:/etc/eth-adam/certs:ro
+      - ${E2E_WORK_DIR:?}/keys/pub:/etc/eth-adam/keys:ro
+
+  e2e-oracle:
+    image: alpine:3.21.10
+    restart: "no"
+    user: "${E2E_UID:-65532}:${E2E_GID:-65532}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - E2E_KEYS_DIR=/etc/eth-adam/keys
+      - E2E_OUT_DIR=/work/out
+      - E2E_PROVER_URL=https://zk-prover:8443
+    volumes:
+      - ${E2E_WORK_DIR:?}/bin/e2e.test:/usr/local/bin/e2e.test:ro
+      - ${E2E_WORK_DIR:?}/certs/oracle:/etc/eth-adam/certs:ro
+      - ${E2E_WORK_DIR:?}/keys/priv:/etc/eth-adam/keys:ro
+      - ${E2E_WORK_DIR:?}/out:/work/out:rw
+    entrypoint:
+      - /usr/local/bin/e2e.test
+    networks:
+      oracle-net:
+        aliases:
+          - oracle

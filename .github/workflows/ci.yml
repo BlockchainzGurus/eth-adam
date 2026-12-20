@@ -221,7 +221,8 @@ jobs:
         run: |
           docker run --rm -v "${PWD}:/mnt" -w /mnt koalaman/shellcheck:v0.12.0 \
             deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh src/contracts/*.sh \
-            src/services/zk-circuit/scripts/*.sh .githooks/*
+            src/contracts/scripts/*.sh src/services/zk-circuit/scripts/*.sh \
+            src/services/test/e2e/*.sh .githooks/*
 
       - name: Lint di tutti i Dockerfile (hadolint v2.17.0, incluso src/services/zk.Dockerfile)
         run: |
