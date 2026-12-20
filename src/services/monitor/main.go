@@ -3,8 +3,10 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -34,6 +36,22 @@ func resolveRegistryAddress() string {
 		return addr
 	}
 	return zeroEVMAddress
+}
+
+// resolveRPCFallbackURL legge e valida BESU_RPC_FALLBACK_URL (opzionale): un valore malformato blocca l'avvio.
+func resolveRPCFallbackURL() (string, error) {
+	raw := strings.TrimSpace(os.Getenv("BESU_RPC_FALLBACK_URL"))
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", errors.New("BESU_RPC_FALLBACK_URL must be a valid http(s) URL")
+	}
+	return u.String(), nil
 }
 
 func guardOracleCaller(useMTLS bool, next http.HandlerFunc) http.Handler {
@@ -92,9 +110,23 @@ func handleRevoke(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
-	useMTLS := os.Getenv("TLS_CERT_DIR") != ""
+	useMTLS, err := mtls.RequireMTLSOrDevOverride()
+	if err != nil {
+		log.Fatalf("monitor: %v", err)
+	}
 	registryAddr := resolveRegistryAddress()
 	log.Printf("[monitor] CertificateRegistry target address: %s", registryAddr)
+
+	// TODO (Track che invia le tx): il monitor non invia ancora transazioni su main. Chi implementa
+	// registerCertificate/revokeCertificate deve ritentare su questo nodo secondario solo per errori di rete o
+	// timeout del primario, reinviando la STESSA transazione già firmata (stesso nonce): mai ri-firmare.
+	rpcFallbackURL, err := resolveRPCFallbackURL()
+	if err != nil {
+		log.Fatalf("monitor: invalid BESU_RPC_FALLBACK_URL: %v", err)
+	}
+	if rpcFallbackURL != "" {
+		log.Print("[monitor] Besu RPC fallback configured")
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/monitor/enforce", guardOracleCaller(useMTLS, handleEnforce))

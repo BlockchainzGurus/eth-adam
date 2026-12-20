@@ -3,7 +3,6 @@ package main
 import (
 	"log"
 	"net/http"
-	"os"
 
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/mtls"
@@ -11,7 +10,10 @@ import (
 
 func main() {
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
-	useMTLS := os.Getenv("TLS_CERT_DIR") != ""
+	useMTLS, err := mtls.RequireMTLSOrDevOverride()
+	if err != nil {
+		log.Fatalf("sbom-gen: %v", err)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/sbom/generate", func(w http.ResponseWriter, _ *http.Request) {

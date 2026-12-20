@@ -9,7 +9,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/dast-analyzer ./analyzers/dast
 
 # Base per runner DAST (OWASP ZAP / sandbox HTTP client)
-FROM ghcr.io/zaproxy/zaproxy:stable
+FROM ghcr.io/zaproxy/zaproxy:2.17.1
 USER root
 COPY --from=builder /out/dast-analyzer /usr/local/bin/dast-analyzer
 USER zap

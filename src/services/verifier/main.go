@@ -22,7 +22,10 @@ func parseMaxConcurrentJobs() int {
 
 func main() {
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
-	useMTLS := os.Getenv("TLS_CERT_DIR") != ""
+	useMTLS, err := mtls.RequireMTLSOrDevOverride()
+	if err != nil {
+		log.Fatalf("verifier: %v", err)
+	}
 	// Semaforo bounded per evitare esaurimento risorse (AC-EXT-CERT-04); il ramo DAST e' inoltre
 	// serializzato a slot singolo in dast-analyzer + mutex in dast-target.
 	jobWorkerSem := make(chan struct{}, parseMaxConcurrentJobs())
@@ -54,12 +57,23 @@ func main() {
 		}
 		// TODO: verificare client CN == "gateway" (mtls.RequireClientCN), risolvere metadati commit su GitHub,
 		// creare il job su oracle (POST /v1/jobs) in stato AWAITING_CONFIRMATION (MC-CLU-CODE-01).
-		// Su POST /v1/jobs/{jobId}/confirm: clone pinnato in /work/shared-snapshots/<jobId>
-		// (-c core.hooksPath=/dev/null -c core.symlinks=false -c protocol.file.allow=never),
-		// rimozione .git & PAT, calcolo sourceDigestSHA256 e dispatch ibrido:
-		// 1) SBOM + SAST (language-agnostic) + DAST v1 (webapp Python su dast-target) in parallelo su snapshot RO;
-		// 2) al termine della SAST, inoltra CodeFiles AST-stripped + SASTFindings all'LLM (con screening Shieldstral sull'intero payload);
-		// 3) inoltro finale a oracle (POST /v1/oracle/attest) e pulizia snapshot /work/shared-snapshots/<jobId>.
+		// Su POST /v1/jobs/{jobId}/confirm, in Go puro (nessun binario git: l'immagine e' distroless):
+		// 1) scaricare il tarball HTTPS del commit da GitHub (GET /repos/{owner}/{repo}/tarball/{commitSha}, stesse
+		//    credenziali del PAT per i repo privati) ed estrarlo con archive/tar + compress/gzip in
+		//    /work/shared-snapshots/<jobId>, con limiti anti zip-bomb (byte totali, numero file, profondita') e
+		//    anti path-traversal; mai estrarre symlink, hardlink, device o path assoluti/con "..";
+		// 2) scaricare l'albero Git (GET /repos/{owner}/{repo}/git/trees/{commitSha}?recursive=1): "truncated": true
+		//    -> ERROR fail-closed. Il tarball omette i file export-ignore e riscrive quelli export-subst, quindi
+		//    va confrontato con l'albero: crypto.VerifyGitTree(snapshotDir, entries) deve passare PRIMA che parta
+		//    qualsiasi analizzatore (file mancanti, in piu', alterati, symlink e submodule -> ERROR);
+		//    limite noto: i repo con conversioni di fine riga in .gitattributes possono essere rifiutati;
+		// 3) calcolare sourceDigestSHA256 con crypto.ComputeSourceDigest(snapshotDir) (stesso algoritmo di
+		//    scripts/compute-source-digest.sh, con cui il REQUESTER lo ricalcola da un clone fatto con
+		//    `git -c core.autocrlf=false clone`);
+		// 4) dispatch ibrido:
+		//    a) SBOM + SAST (language-agnostic) + DAST v1 (webapp Python su dast-target) in parallelo su snapshot RO;
+		//    b) al termine della SAST, inoltra CodeFiles AST-stripped + SASTFindings all'LLM (con screening Shieldstral sull'intero payload);
+		//    c) inoltro finale a oracle (POST /v1/oracle/attest) e pulizia snapshot /work/shared-snapshots/<jobId>.
 		_ = req.GitHubToken
 		_ = req.UserID
 		w.Header().Set("Content-Type", "application/json")
