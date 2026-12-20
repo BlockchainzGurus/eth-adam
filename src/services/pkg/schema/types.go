@@ -258,6 +258,16 @@ type ProofRequest struct {
 	SBOMHash     string `json:"sbom_hash"`
 }
 
+// ProofResponse is the wire payload returned by zk-prover POST /prove to oracle.
+type ProofResponse struct {
+	Mode            string         `json:"mode"`
+	Attestation     map[string]any `json:"attestation"`
+	ProofHex        string         `json:"proof_hex"`
+	PublicInputsHex string         `json:"public_inputs_hex"`
+	DataHashHex     string         `json:"data_hash_hex"`
+	ValidLocally    bool           `json:"valid_locally"`
+}
+
 // ProofArtifact wraps the proof payload and public inputs verified on-chain.
 type ProofArtifact struct {
 	Mode         string `json:"mode"`
