@@ -18,6 +18,7 @@ use std::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, VerifyingKey, pkcs8::DecodePublicKey};
 use hyper::StatusCode;
+use num_bigint::BigUint;
 use rustls::{ClientConfig, pki_types::ServerName as RustlsServerName};
 use serde_json::{Value, json};
 use tokio::{
@@ -699,27 +700,7 @@ fn split_bytes32_json(bytes: &[u8; 32]) -> [String; 2] {
 }
 
 fn le_bytes_to_decimal(bytes: &[u8; 32]) -> String {
-    let mut buf = *bytes;
-    buf.reverse();
-    let mut digits = Vec::new();
-    loop {
-        let mut rem = 0u16;
-        let mut any = false;
-        for byte in &mut buf {
-            let cur = (rem << 8) | (*byte as u16);
-            *byte = (cur / 10) as u8;
-            rem = cur % 10;
-            if *byte != 0 {
-                any = true;
-            }
-        }
-        digits.push(b'0' + rem as u8);
-        if !any {
-            break;
-        }
-    }
-    digits.reverse();
-    String::from_utf8(digits).unwrap_or_else(|_| "0".into())
+    BigUint::from_bytes_le(bytes).to_str_radix(10)
 }
 
 /// Calcola i 16 valori pubblici (512 byte big-endian) nell'ordine esatto di `NoirVerifierAdapter`.
@@ -766,223 +747,41 @@ fn compute_expected_public_inputs(
     Ok(out)
 }
 
-// ---------------------------------------------------------------------------
-// Decodifica punti Ed25519 su GF(2^255 - 19) senza dipendenze esterne
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct U256([u64; 4]);
-
-/// p = 2^255 - 19
-const P: U256 = U256([
-    0xffff_ffff_ffff_ffed,
-    0xffff_ffff_ffff_ffff,
-    0xffff_ffff_ffff_ffff,
-    0x7fff_ffff_ffff_ffff,
-]);
-/// p - 2 = 2^255 - 21
-const P_MINUS_2: U256 = U256([
-    0xffff_ffff_ffff_ffeb,
-    0xffff_ffff_ffff_ffff,
-    0xffff_ffff_ffff_ffff,
-    0x7fff_ffff_ffff_ffff,
-]);
-/// (p + 3) / 8 = 2^252 - 2
-const P_PLUS_3_DIV_8: U256 = U256([
-    0xffff_ffff_ffff_fffe,
-    0xffff_ffff_ffff_ffff,
-    0xffff_ffff_ffff_ffff,
-    0x0fff_ffff_ffff_ffff,
-]);
-/// (p - 1) / 4 = 2^253 - 5
-const P_MINUS_1_DIV_4: U256 = U256([
-    0xffff_ffff_ffff_fffb,
-    0xffff_ffff_ffff_ffff,
-    0xffff_ffff_ffff_ffff,
-    0x1fff_ffff_ffff_ffff,
-]);
-
-impl U256 {
-    const ZERO: Self = Self([0; 4]);
-    const ONE: Self = Self([1, 0, 0, 0]);
-
-    fn from_u64(v: u64) -> Self {
-        Self([v, 0, 0, 0])
-    }
-
-    fn from_le_bytes(b: [u8; 32]) -> Self {
-        Self([
-            u64::from_le_bytes(b[0..8].try_into().unwrap()),
-            u64::from_le_bytes(b[8..16].try_into().unwrap()),
-            u64::from_le_bytes(b[16..24].try_into().unwrap()),
-            u64::from_le_bytes(b[24..32].try_into().unwrap()),
-        ])
-    }
-
-    fn to_be_bytes(self) -> [u8; 32] {
-        let mut out = [0u8; 32];
-        out[0..8].copy_from_slice(&self.0[3].to_be_bytes());
-        out[8..16].copy_from_slice(&self.0[2].to_be_bytes());
-        out[16..24].copy_from_slice(&self.0[1].to_be_bytes());
-        out[24..32].copy_from_slice(&self.0[0].to_be_bytes());
-        out
-    }
-
-    fn is_zero(self) -> bool {
-        self.0 == [0; 4]
-    }
-
-    fn ge(self, other: Self) -> bool {
-        for i in (0..4).rev() {
-            if self.0[i] != other.0[i] {
-                return self.0[i] > other.0[i];
-            }
-        }
-        true
-    }
-}
-
-fn fp_sub_raw(a: U256, b: U256) -> U256 {
-    let mut out = [0u64; 4];
-    let mut borrow = 0u64;
-    for (i, slot) in out.iter_mut().enumerate() {
-        let (d1, b1) = a.0[i].overflowing_sub(b.0[i]);
-        let (d2, b2) = d1.overflowing_sub(borrow);
-        *slot = d2;
-        borrow = (b1 || b2) as u64;
-    }
-    U256(out)
-}
-
-fn fp_reduce_once(x: U256) -> U256 {
-    if x.ge(P) { fp_sub_raw(x, P) } else { x }
-}
-
-fn fp_add(a: U256, b: U256) -> U256 {
-    let mut out = [0u64; 4];
-    let mut carry = 0u128;
-    for (i, slot) in out.iter_mut().enumerate() {
-        let sum = a.0[i] as u128 + b.0[i] as u128 + carry;
-        *slot = sum as u64;
-        carry = sum >> 64;
-    }
-    let mut r = U256(out);
-    if carry != 0 {
-        r = fp_sub_raw(r, P);
-    }
-    fp_reduce_once(r)
-}
-
-fn fp_sub(a: U256, b: U256) -> U256 {
-    if a.ge(b) {
-        fp_sub_raw(a, b)
-    } else {
-        fp_sub_raw(P, fp_sub_raw(b, a))
-    }
-}
-
-fn fp_neg(a: U256) -> U256 {
-    if a.is_zero() {
-        U256::ZERO
-    } else {
-        fp_sub_raw(P, a)
-    }
-}
-
-fn fp_mul(a: U256, b: U256) -> U256 {
-    let mut t = [0u64; 8];
-    for i in 0..4 {
-        let mut carry = 0u128;
-        for j in 0..4 {
-            let prod = a.0[i] as u128 * b.0[j] as u128 + t[i + j] as u128 + carry;
-            t[i + j] = prod as u64;
-            carry = prod >> 64;
-        }
-        t[i + 4] = carry as u64;
-    }
-    // Riduzione mod 2^255 - 19: lo + 19 * hi
-    let lo = [t[0], t[1], t[2], t[3] & 0x7fff_ffff_ffff_ffff];
-    let hi = [
-        (t[3] >> 63) | (t[4] << 1),
-        (t[4] >> 63) | (t[5] << 1),
-        (t[5] >> 63) | (t[6] << 1),
-        (t[6] >> 63) | (t[7] << 1),
-    ];
-    let top = t[7] >> 63;
-
-    let mut out = [0u64; 4];
-    let mut carry = 0u128;
-    for i in 0..4 {
-        let sum = lo[i] as u128 + hi[i] as u128 * 19 + carry;
-        out[i] = sum as u64;
-        carry = sum >> 64;
-    }
-    let extra = (out[3] >> 63) as u128 + ((carry + top as u128 * 19) << 1);
-    out[3] &= 0x7fff_ffff_ffff_ffff;
-
-    let mut c = extra * 19;
-    for limb in &mut out {
-        let sum = *limb as u128 + c;
-        *limb = sum as u64;
-        c = sum >> 64;
-    }
-    let mut r = U256(out);
-    while r.ge(P) {
-        r = fp_sub_raw(r, P);
-    }
-    r
-}
-
-fn fp_pow(mut base: U256, exp: U256) -> U256 {
-    let mut res = U256::ONE;
-    for limb in exp.0 {
-        for bit in 0..64 {
-            if (limb >> bit) & 1 == 1 {
-                res = fp_mul(res, base);
-            }
-            base = fp_mul(base, base);
-        }
-    }
-    res
-}
-
-fn fp_inv(a: U256) -> U256 {
-    fp_pow(a, P_MINUS_2)
-}
-
 /// Decodifica un punto Ed25519 compresso (32 byte RFC 8032) in coordinate `(x, y)` big-endian.
+/// Il circuito ricontrolla che il punto corrisponda alla chiave: un errore qui fa solo fallire la prova.
 fn ed25519_decode_point(encoded: &[u8; 32]) -> Option<([u8; 32], [u8; 32])> {
-    let sign = ((encoded[31] >> 7) & 1) as u64;
-    let mut y_bytes = *encoded;
-    y_bytes[31] &= 0x7f;
-    let y = U256::from_le_bytes(y_bytes);
-    if y.ge(P) {
+    let p = (BigUint::from(1u8) << 255u32) - 19u32;
+    let sign = encoded[31] >> 7 == 1;
+    let mut y_le = *encoded;
+    y_le[31] &= 0x7f;
+    let y = BigUint::from_bytes_le(&y_le);
+    if y >= p {
         return None;
     }
-    let d = fp_mul(
-        fp_neg(U256::from_u64(121665)),
-        fp_inv(U256::from_u64(121666)),
-    );
-    let sqrt_m1 = fp_pow(U256::from_u64(2), P_MINUS_1_DIV_4);
+    let one = BigUint::from(1u8);
+    let inv = |a: &BigUint| a.modpow(&(&p - 2u32), &p);
+    // x^2 = (y^2 - 1) / (d y^2 + 1), con d = -121665 / 121666
+    let d = (&p - 121665u32) * inv(&BigUint::from(121666u32)) % &p;
+    let y2 = &y * &y % &p;
+    let xx = (&y2 + &p - &one) * inv(&((&d * &y2 + &one) % &p)) % &p;
+    let mut x = xx.modpow(&((&p + 3u32) >> 3), &p);
+    if &x * &x % &p != xx {
+        x = x * BigUint::from(2u8).modpow(&((&p - 1u32) >> 2), &p) % &p;
+    }
+    if &x * &x % &p != xx || (x.bits() == 0 && sign) {
+        return None;
+    }
+    if x.bit(0) != sign {
+        x = &p - x;
+    }
+    Some((be32(&x), be32(&y)))
+}
 
-    let y2 = fp_mul(y, y);
-    let num = fp_sub(y2, U256::ONE);
-    let den = fp_add(fp_mul(d, y2), U256::ONE);
-    let xx = fp_mul(num, fp_inv(den));
-    let mut x = fp_pow(xx, P_PLUS_3_DIV_8);
-    if fp_mul(x, x) != xx {
-        x = fp_mul(x, sqrt_m1);
-    }
-    if fp_mul(x, x) != xx {
-        return None;
-    }
-    if x.is_zero() && sign == 1 {
-        return None;
-    }
-    if (x.0[0] & 1) != sign {
-        x = fp_neg(x);
-    }
-    Some((x.to_be_bytes(), y.to_be_bytes()))
+fn be32(v: &BigUint) -> [u8; 32] {
+    let b = v.to_bytes_be();
+    let mut out = [0u8; 32];
+    out[32 - b.len()..].copy_from_slice(&b);
+    out
 }
 
 #[cfg(test)]

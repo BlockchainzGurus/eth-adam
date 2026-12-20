@@ -3409,6 +3409,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "num-bigint",
  "rustls",
  "serde_json",
  "sha2 0.10.9",
