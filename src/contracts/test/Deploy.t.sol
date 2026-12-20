@@ -4,7 +4,9 @@ pragma solidity ^0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {CertificateRegistry} from "../src/CertificateRegistry.sol";
+import {VK_HASH} from "../src/verifiers/HonkVerifier.sol";
 import {MockZKVerifier} from "../src/verifiers/MockZKVerifier.sol";
+import {NoirVerifierAdapter} from "../src/verifiers/NoirVerifierAdapter.sol";
 import {TLSNotaryZKTLSAdapter} from "../src/verifiers/TLSNotaryZKTLSAdapter.sol";
 import {DeployScript} from "../script/Deploy.s.sol";
 
@@ -18,6 +20,11 @@ contract DeployScriptTest is Test {
     address internal oracle;
     address internal revoker;
     address internal notary = address(0xB07A27);
+    bytes32[3] internal analyzerKeys = [
+        bytes32(0x1111111111111111111111111111111111111111111111111111111111111111),
+        bytes32(0x2222222222222222222222222222222222222222222222222222222222222222),
+        bytes32(0x3333333333333333333333333333333333333333333333333333333333333333)
+    ];
 
     bytes32 internal constant ADMIN_ROLE = 0x00;
 
@@ -83,16 +90,45 @@ contract DeployScriptTest is Test {
         assertEq(address(registry), vm.computeCreateAddress(admin, 1));
     }
 
+    function testDeployNoirModeUsesAnalyzerKeysAndDeterministicNonces() public {
+        (CertificateRegistry registry, address verifier) =
+            deployScript.deploy(adminKey, oracle, revoker, "noir", address(0), analyzerKeys);
+
+        assertEq(verifier, vm.computeCreateAddress(admin, 0));
+        assertEq(address(registry), vm.computeCreateAddress(admin, 1));
+        assertEq(address(registry.zkVerifier()), verifier);
+        NoirVerifierAdapter adapter = NoirVerifierAdapter(verifier);
+        assertEq(adapter.SAST_KEY(), analyzerKeys[0]);
+        assertEq(adapter.DAST_KEY(), analyzerKeys[1]);
+        assertEq(adapter.LLM_KEY(), analyzerKeys[2]);
+        assertEq(adapter.CIRCUIT_VK_HASH(), bytes32(VK_HASH));
+        assertEq(deployScript.expectedCircuitVkHash(), bytes32(VK_HASH));
+        _assertRoles(registry);
+    }
+
+    function testDeployRejectsNoirWithoutAllAnalyzerKeys() public {
+        // Overload retrocompatibile senza chiavi: rifiuta `noir` con ZeroAnalyzerKey.
+        vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
+        deployScript.deploy(adminKey, oracle, revoker, "noir", address(0));
+
+        for (uint256 i = 0; i < 3; ++i) {
+            bytes32[3] memory missingKey = analyzerKeys;
+            missingKey[i] = bytes32(0);
+            vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
+            deployScript.deploy(adminKey, oracle, revoker, "noir", address(0), missingKey);
+        }
+    }
+
     function testDeployRejectsTLSNotaryWithoutNotaryAddress() public {
         vm.expectRevert(DeployScript.ZeroNotaryAddress.selector);
         deployScript.deploy(adminKey, oracle, revoker, "tlsnotary", address(0));
     }
 
     function testDeployRejectsUnsupportedModesWithoutFallingBackToMock() public {
-        string[6] memory modes = ["", "MOCK", "Mock", "tlsnotary ", "production", "zkvm"];
+        string[8] memory modes = ["", "MOCK", "Mock", "tlsnotary ", "NOIR", "noir ", "production", "zkvm"];
         for (uint256 i = 0; i < modes.length; ++i) {
             vm.expectRevert(abi.encodeWithSelector(DeployScript.UnsupportedZKTLSMode.selector, modes[i]));
-            deployScript.deploy(adminKey, oracle, revoker, modes[i], notary);
+            deployScript.deploy(adminKey, oracle, revoker, modes[i], notary, analyzerKeys);
         }
     }
 
@@ -134,19 +170,49 @@ contract DeployScriptTest is Test {
         vm.expectRevert(abi.encodeWithSelector(DeployScript.UnsupportedZKTLSMode.selector, "devnet"));
         deployScript.run();
 
-        // ADMIN_ADDRESS non coerente con la chiave: errore.
+        // ADMIN_ADDRESS non coerente con la chiave: errore sia in run() sia in adminAddress().
         vm.setEnv("ZKTLS_MODE", "tlsnotary");
         vm.setEnv("ADMIN_ADDRESS", vm.toString(oracle));
         vm.expectRevert(abi.encodeWithSelector(DeployScript.AdminAddressMismatch.selector, oracle, admin));
         deployScript.run();
+        vm.expectRevert(abi.encodeWithSelector(DeployScript.AdminAddressMismatch.selector, oracle, admin));
+        deployScript.adminAddress();
 
-        // ADMIN_ADDRESS coerente: deploy riuscito; REVOKER_ADDRESS derivato dalla chiave.
+        // ADMIN_ADDRESS coerente: adminAddress() ritorna l'indirizzo atteso; REVOKER_ADDRESS derivato dalla chiave.
         vm.setEnv("ADMIN_ADDRESS", vm.toString(admin));
+        assertEq(deployScript.adminAddress(), admin);
         (CertificateRegistry registry, address verifier) = deployScript.run();
         assertEq(TLSNotaryZKTLSAdapter(verifier).NOTARY_SIGNER(), notary);
         _assertRoles(registry);
 
+        // Modalita' noir da ambiente: rifiuta chiavi mancanti, poi deploya e sincronizza.
+        vm.setEnv("ZKTLS_MODE", "noir");
+        vm.setEnv("ZK_SAST_PUBLIC_KEY", vm.toString(bytes32(0)));
+        vm.setEnv("ZK_DAST_PUBLIC_KEY", vm.toString(analyzerKeys[1]));
+        vm.setEnv("ZK_LLM_PUBLIC_KEY", vm.toString(analyzerKeys[2]));
+        vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
+        deployScript.run();
+
+        vm.setEnv("ZK_SAST_PUBLIC_KEY", vm.toString(analyzerKeys[0]));
+        (registry, verifier) = deployScript.run();
+        assertEq(NoirVerifierAdapter(verifier).SAST_KEY(), analyzerKeys[0]);
+        assertEq(NoirVerifierAdapter(verifier).DAST_KEY(), analyzerKeys[1]);
+        assertEq(NoirVerifierAdapter(verifier).LLM_KEY(), analyzerKeys[2]);
+        assertEq(NoirVerifierAdapter(verifier).CIRCUIT_VK_HASH(), bytes32(VK_HASH));
+        _assertRoles(registry);
+
+        bytes32[3] memory rotatedKeys = [bytes32(uint256(0xA1)), bytes32(uint256(0xB2)), bytes32(uint256(0xC3))];
+        vm.setEnv("ZK_SAST_PUBLIC_KEY", vm.toString(rotatedKeys[0]));
+        vm.setEnv("ZK_DAST_PUBLIC_KEY", vm.toString(rotatedKeys[1]));
+        vm.setEnv("ZK_LLM_PUBLIC_KEY", vm.toString(rotatedKeys[2]));
+        address syncedNoir = deployScript.syncVerifier(address(registry));
+        assertEq(address(registry.zkVerifier()), syncedNoir);
+        assertEq(NoirVerifierAdapter(syncedNoir).SAST_KEY(), rotatedKeys[0]);
+        assertEq(NoirVerifierAdapter(syncedNoir).DAST_KEY(), rotatedKeys[1]);
+        assertEq(NoirVerifierAdapter(syncedNoir).LLM_KEY(), rotatedKeys[2]);
+
         // ORACLE_ADDRESS vuoto: derivato da ORACLE_SIGNER_PRIVATE_KEY.
+        vm.setEnv("ZKTLS_MODE", "tlsnotary");
         vm.setEnv("ORACLE_ADDRESS", vm.toString(address(0)));
         vm.setEnv("ORACLE_SIGNER_PRIVATE_KEY", vm.toString(bytes32(oracleKey)));
         (registry,) = deployScript.run();
@@ -166,6 +232,16 @@ contract DeployScriptTest is Test {
         (CertificateRegistry registry, address mockVerifier) =
             deployScript.deploy(adminKey, oracle, revoker, "mock", address(0));
         assertTrue(_isMock(mockVerifier));
+
+        address noirVerifier = deployScript.sync(address(registry), adminKey, "noir", address(0), analyzerKeys);
+        assertEq(address(registry.zkVerifier()), noirVerifier);
+        assertTrue(noirVerifier != mockVerifier);
+        assertEq(NoirVerifierAdapter(noirVerifier).SAST_KEY(), analyzerKeys[0]);
+        assertEq(NoirVerifierAdapter(noirVerifier).CIRCUIT_VK_HASH(), bytes32(VK_HASH));
+
+        address backToMockFromNoir = deployScript.sync(address(registry), adminKey, "mock", address(0));
+        assertEq(address(registry.zkVerifier()), backToMockFromNoir);
+        assertTrue(_isMock(backToMockFromNoir));
 
         address adapterVerifier = deployScript.sync(address(registry), adminKey, "tlsnotary", notary);
         assertEq(address(registry.zkVerifier()), adapterVerifier);
@@ -194,6 +270,8 @@ contract DeployScriptTest is Test {
         deployScript.sync(address(registry), adminKey, "", notary);
         vm.expectRevert(DeployScript.ZeroNotaryAddress.selector);
         deployScript.sync(address(registry), adminKey, "tlsnotary", address(0));
+        vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
+        deployScript.sync(address(registry), adminKey, "noir", address(0));
 
         assertEq(address(registry.zkVerifier()), verifier);
     }
