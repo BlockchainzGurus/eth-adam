@@ -419,6 +419,18 @@ impl Identity {
             })
             .map_err(|e| ConfigError(format!("configurazione TLS client: {e}")))
     }
+
+    /// Client solo TLS 1.2 (per il listener del bundle `oracle:8444`) che presenta il certificato del servizio.
+    pub fn client_config_tls12(&self) -> Result<ClientConfig, ConfigError> {
+        ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS12])
+            .and_then(|builder| {
+                builder
+                    .with_root_certificates(self.roots()?)
+                    .with_client_auth_cert(self.chain.clone(), self.key.clone_key())
+            })
+            .map_err(|e| ConfigError(format!("configurazione TLS 1.2 client: {e}")))
+    }
 }
 
 impl From<ConfigError> for rustls::Error {

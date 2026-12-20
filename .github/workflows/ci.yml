@@ -200,6 +200,7 @@ jobs:
           python3 src/services/zk-circuit/scripts/test-cases.py
           ./src/services/zk-circuit/scripts/build.sh "${RUNNER_TEMP}/noir-out"
           cmp "${RUNNER_TEMP}/noir-out/HonkVerifier.sol" src/contracts/src/verifiers/HonkVerifier.sol
+          python3 -c 'import pathlib, sys; raw = pathlib.Path(sys.argv[1]).read_bytes(); actual = ("0x" + raw.hex()) if len(raw) == 32 else raw.decode("utf-8").strip().lower(); expected = pathlib.Path(sys.argv[2]).read_text("utf-8").strip().lower(); assert actual == expected, f"vk_hash diverso: ottenuto={actual}, atteso={expected}"; print(f"vk_hash ok: {actual}")' "${RUNNER_TEMP}/noir-out/vk_hash" src/services/zk-circuit/vk_hash
 
   infra-and-scripts:
     name: infra-and-scripts

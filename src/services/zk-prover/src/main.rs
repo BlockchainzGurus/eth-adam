@@ -9,7 +9,7 @@ use zk_common::{
     ApiError, ConfigError, HttpResponse, Identity, Peer, ProofRequest, env_var, json_response,
     parse_listen_addr, read_json, require_env, serve,
 };
-use zk_prover::{Prover, TlsNotary};
+use zk_prover::{Noir, NoirPaths, Prover, TlsNotary};
 
 const SERVICE: &str = "zk-prover";
 const MAX_PROOF_BODY: usize = 32 << 10;
@@ -40,17 +40,32 @@ async fn handle(
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let identity = Identity::load(Path::new(&require_env("TLS_CERT_DIR")?), SERVICE)?;
-    let prover = Prover::from_mode(&require_env("ZKTLS_MODE")?, || {
-        TlsNotary::new(
-            &identity,
-            &require_env("ZK_NOTARY_URL")?,
-            &require_env("ZK_NOTARY_ADDRESS")?,
-            &require_env("ORACLE_BUNDLE_URL")?,
-            &require_env("CHAIN_ID")?,
-        )
-    })?;
-    if let Prover::TlsNotary(Err(ConfigError(reason))) = &prover {
-        eprintln!("[{SERVICE}] /prove risponderà 503: {reason}");
+    let prover = Prover::from_mode_with_noir(
+        &require_env("ZKTLS_MODE")?,
+        || {
+            TlsNotary::new(
+                &identity,
+                &require_env("ZK_NOTARY_URL")?,
+                &require_env("ZK_NOTARY_ADDRESS")?,
+                &require_env("ORACLE_BUNDLE_URL")?,
+                &require_env("CHAIN_ID")?,
+            )
+        },
+        || {
+            Noir::new(
+                &identity,
+                &require_env("ORACLE_BUNDLE_URL")?,
+                &require_env("CHAIN_ID")?,
+                Path::new(&require_env("KEYS_DIR")?),
+                NoirPaths::production(),
+            )
+        },
+    )?;
+    match &prover {
+        Prover::TlsNotary(Err(ConfigError(reason))) | Prover::Noir(Err(ConfigError(reason))) => {
+            eprintln!("[{SERVICE}] /prove risponderà 503: {reason}");
+        }
+        _ => {}
     }
     let prover = Arc::new(prover);
 
