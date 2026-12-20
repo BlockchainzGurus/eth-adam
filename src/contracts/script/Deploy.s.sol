@@ -3,17 +3,36 @@ pragma solidity ^0.8.28;
 
 import {Script} from "forge-std/Script.sol";
 import {CertificateRegistry} from "../src/CertificateRegistry.sol";
-import {VK_HASH} from "../src/verifiers/HonkVerifier.sol";
+import {IZKVerifier} from "../src/interfaces/IZKVerifier.sol";
 import {MockZKVerifier} from "../src/verifiers/MockZKVerifier.sol";
-import {NoirVerifierAdapter} from "../src/verifiers/NoirVerifierAdapter.sol";
 import {TLSNotaryZKTLSAdapter} from "../src/verifiers/TLSNotaryZKTLSAdapter.sol";
+
+/// @title BootstrapVerifier
+/// @author eth-adam
+/// @notice Verifier segnaposto fail-closed deployato a nonce=0 durante il bootstrap di `ZKTLS_MODE=noir`.
+/// @dev Evita che le librerie esterne linkate da `HonkVerifier` consumino nonce dell'account `admin`
+///      spostando `CertificateRegistry` oltre nonce=1. Viene sostituito da `NoirVerifierAdapter` tramite
+///      `DeployNoirScript.syncVerifier` al termine del bootstrap.
+contract BootstrapVerifier is IZKVerifier {
+    /// @notice Identificatore pubblico che distingue questo contratto da `MockZKVerifier`.
+    bytes32 public constant BOOTSTRAP_TAG = keccak256("eth-adam:bootstrap:v1");
+
+    /// @inheritdoc IZKVerifier
+    /// @return Sempre `false` (fail-closed finche' non sostituito da `NoirVerifierAdapter`).
+    function verify(bytes calldata, bytes calldata) external pure override returns (bool) {
+        return false;
+    }
+}
 
 /// @title DeployScript
 /// @author eth-adam
 /// @notice Deploy deterministico su Hyperledger Besu QBFT:
-///         esattamente 1 verifier a nonce=0 (`MockZKVerifier`, `TLSNotaryZKTLSAdapter` o `NoirVerifierAdapter`)
+///         esattamente 1 verifier a nonce=0 (`MockZKVerifier`, `TLSNotaryZKTLSAdapter` o `BootstrapVerifier`)
 ///         seguito da `CertificateRegistry` a nonce=1.
-/// @dev Il broadcast usa `ADMIN_SIGNER_PRIVATE_KEY`: `admin` riceve `DEFAULT_ADMIN_ROLE` e `PAUSER_ROLE`,
+/// @dev Non importa `HonkVerifier` ne' `NoirVerifierAdapter`, cosi' lo script non linka librerie esterne e
+///      preserva l'invariante `nonce=0`/`nonce=1` in tutte le modalita'. Per `noir`, `entrypoint-deploy.sh`
+///      sostituisce subito il `BootstrapVerifier` tramite `DeployNoirScript.syncVerifier`.
+///      Il broadcast usa `ADMIN_SIGNER_PRIVATE_KEY`: `admin` riceve `DEFAULT_ADMIN_ROLE` e `PAUSER_ROLE`,
 ///      `oracle` solo `ORACLE_ROLE`, `revoker` solo `REVOKER_ROLE`. I tre indirizzi devono essere distinti.
 ///      `ZKTLS_MODE` ammette solo `mock`, `tlsnotary` o `noir`: qualunque altro valore (anche vuoto o assente)
 ///      interrompe lo script, senza ripiegare su `MockZKVerifier`.
@@ -22,6 +41,10 @@ contract DeployScript is Script {
     error UnsupportedZKTLSMode(string mode);
     /// @notice `ZKTLS_MODE=tlsnotary` senza `ZK_NOTARY_ADDRESS` valorizzato.
     error ZeroNotaryAddress();
+    /// @notice `ZKTLS_MODE=noir` senza tutte e 3 le chiavi pubbliche Ed25519 (stesso selettore di `NoirVerifierAdapter`).
+    error ZeroAnalyzerKey();
+    /// @notice `sync` invocato con `ZKTLS_MODE=noir`: usare `DeployNoirScript` per installare `NoirVerifierAdapter`.
+    error UseDeployNoirScript();
     /// @notice `ADMIN_ADDRESS` impostato ma diverso dall'indirizzo derivato da `ADMIN_SIGNER_PRIVATE_KEY`.
     error AdminAddressMismatch(address expected, address derived);
     /// @notice `oracle` coincide con `admin`: un `monitor` compromesso potrebbe cambiare `zkVerifier`.
@@ -40,12 +63,6 @@ contract DeployScript is Script {
     /// @return admin Indirizzo Ethereum corrispondente a `ADMIN_SIGNER_PRIVATE_KEY`.
     function adminAddress() external view returns (address admin) {
         (, admin) = _adminFromEnv();
-    }
-
-    /// @notice Restituisce l'hash atteso della verification key del circuito Noir compilato in `HonkVerifier`.
-    /// @return vkHash Valore di `VK_HASH` espresso come `bytes32`.
-    function expectedCircuitVkHash() external pure returns (bytes32 vkHash) {
-        return bytes32(VK_HASH);
     }
 
     /// @notice Entry point `forge script`: legge la configurazione dall'ambiente.
@@ -77,7 +94,9 @@ contract DeployScript is Script {
         return deploy(adminKey, oracle, revoker, mode, notary, [bytes32(0), bytes32(0), bytes32(0)]);
     }
 
-    /// @notice Deploy con parametri espliciti e chiavi Ed25519 per la modalita' `noir`.
+    /// @notice Deploy con parametri espliciti e validazione delle chiavi Ed25519 per la modalita' `noir`.
+    /// @dev In modalita' `noir` deploya `BootstrapVerifier` a nonce=0; `NoirVerifierAdapter` viene installato
+    ///      subito dopo tramite `DeployNoirScript.syncVerifier`.
     /// @param adminKey Chiave del deployer: `vm.addr(adminKey)` e' l'admin del registro.
     /// @param oracle Indirizzo che riceve solo `ORACLE_ROLE`.
     /// @param revoker Indirizzo che riceve solo `REVOKER_ROLE`.
@@ -103,16 +122,16 @@ contract DeployScript is Script {
         _validateMode(mode, notary, analyzerKeys);
 
         vm.startBroadcast(adminKey);
-        // Invariante nonce=0: esattamente un solo contratto verifier
-        verifierAddr = _deployVerifier(mode, notary, analyzerKeys);
+        // Invariante nonce=0: esattamente un solo contratto verifier (senza librerie linkate)
+        verifierAddr = _deployVerifier(mode, notary);
         // Invariante nonce=1: CertificateRegistry
         registry = new CertificateRegistry(admin, oracle, revoker, verifierAddr);
         vm.stopBroadcast();
     }
 
-    /// @notice Allinea il verifier di un registro gia' deployato alla configurazione `ZKTLS_MODE`.
+    /// @notice Allinea il verifier di un registro gia' deployato a `mock` o `tlsnotary`.
     /// @dev Entry point `forge script --sig 'syncVerifier(address)'`, chiamato da `entrypoint-deploy.sh` solo se
-    ///      il verifier attivo non corrisponde alla configurazione. Richiede `ADMIN_SIGNER_PRIVATE_KEY`.
+    ///      il verifier attivo non corrisponde alla configurazione. Per `noir` usare `DeployNoirScript.syncVerifier`.
     /// @param registryAddr Indirizzo del `CertificateRegistry` esistente.
     /// @return verifierAddr Il nuovo verifier impostato nel registro.
     function syncVerifier(address registryAddr) external returns (address verifierAddr) {
@@ -123,9 +142,10 @@ contract DeployScript is Script {
 
     /// @notice Sostituzione del verifier per `mock` o `tlsnotary` (retrocompatibile).
     /// @dev Deploya il nuovo verifier e invoca `setZKVerifier`: `adminKey` deve avere `DEFAULT_ADMIN_ROLE`.
+    ///      Rifiuta `noir` con `UseDeployNoirScript`.
     /// @param registryAddr Indirizzo del `CertificateRegistry` esistente.
     /// @param adminKey Chiave di un account con `DEFAULT_ADMIN_ROLE` sul registro.
-    /// @param mode `mock` oppure `tlsnotary` (`noir` senza chiavi fallisce con `ZeroAnalyzerKey`).
+    /// @param mode `mock` oppure `tlsnotary`.
     /// @param notary Indirizzo del firmatario del Notary (obbligatorio per `tlsnotary`).
     /// @return verifierAddr Il nuovo verifier impostato nel registro.
     function sync(address registryAddr, uint256 adminKey, string memory mode, address notary)
@@ -135,13 +155,15 @@ contract DeployScript is Script {
         return sync(registryAddr, adminKey, mode, notary, [bytes32(0), bytes32(0), bytes32(0)]);
     }
 
-    /// @notice Sostituzione del verifier con parametri espliciti e chiavi Ed25519 per la modalita' `noir`.
+    /// @notice Sostituzione del verifier per `mock` o `tlsnotary` con firma estesa.
     /// @dev Deploya il nuovo verifier e invoca `setZKVerifier`: `adminKey` deve avere `DEFAULT_ADMIN_ROLE`.
+    ///      Rifiuta `noir` con `UseDeployNoirScript` per evitare di installare `BootstrapVerifier` su un registro
+    ///      gia' esistente.
     /// @param registryAddr Indirizzo del `CertificateRegistry` esistente.
     /// @param adminKey Chiave di un account con `DEFAULT_ADMIN_ROLE` sul registro.
-    /// @param mode `mock`, `tlsnotary` oppure `noir`.
+    /// @param mode `mock` oppure `tlsnotary`.
     /// @param notary Indirizzo del firmatario del Notary (obbligatorio per `tlsnotary`).
-    /// @param analyzerKeys Chiavi pubbliche Ed25519 `[SAST, DAST, LLM]` (obbligatorie per `noir`).
+    /// @param analyzerKeys Chiavi pubbliche Ed25519 `[SAST, DAST, LLM]` (ignorate per `mock`/`tlsnotary`).
     /// @return verifierAddr Il nuovo verifier impostato nel registro.
     function sync(
         address registryAddr,
@@ -151,10 +173,11 @@ contract DeployScript is Script {
         bytes32[3] memory analyzerKeys
     ) public returns (address verifierAddr) {
         if (registryAddr.code.length == 0) revert RegistryNotDeployed(registryAddr);
+        if (keccak256(bytes(mode)) == keccak256("noir")) revert UseDeployNoirScript();
         _validateMode(mode, notary, analyzerKeys);
 
         vm.startBroadcast(adminKey);
-        verifierAddr = _deployVerifier(mode, notary, analyzerKeys);
+        verifierAddr = _deployVerifier(mode, notary);
         CertificateRegistry(registryAddr).setZKVerifier(verifierAddr);
         vm.stopBroadcast();
     }
@@ -194,7 +217,7 @@ contract DeployScript is Script {
             if (notary == address(0)) revert ZeroNotaryAddress();
         } else if (modeHash == keccak256("noir")) {
             if (analyzerKeys[0] == bytes32(0) || analyzerKeys[1] == bytes32(0) || analyzerKeys[2] == bytes32(0)) {
-                revert NoirVerifierAdapter.ZeroAnalyzerKey();
+                revert ZeroAnalyzerKey();
             }
         } else if (modeHash != keccak256("mock")) {
             revert UnsupportedZKTLSMode(mode);
@@ -202,16 +225,13 @@ contract DeployScript is Script {
     }
 
     /// @dev Deploya il verifier di `mode` (gia' validato da `_validateMode`); da chiamare dentro un broadcast.
-    function _deployVerifier(string memory mode, address notary, bytes32[3] memory analyzerKeys)
-        internal
-        returns (address)
-    {
+    function _deployVerifier(string memory mode, address notary) internal returns (address) {
         bytes32 modeHash = keccak256(bytes(mode));
         if (modeHash == keccak256("tlsnotary")) {
             return address(new TLSNotaryZKTLSAdapter(notary));
         }
         if (modeHash == keccak256("noir")) {
-            return address(new NoirVerifierAdapter(analyzerKeys[0], analyzerKeys[1], analyzerKeys[2]));
+            return address(new BootstrapVerifier());
         }
         return address(new MockZKVerifier());
     }
