@@ -371,7 +371,7 @@ Smart contract: [CertificateRegistry.sol](../../src/contracts/src/CertificateReg
 
 ### 4.3 Custom Errors & Eventi
 - **Eventi**: `CertificateRegistered`, `CertificateRevoked`, `ZKVerifierUpdated`.
-- **Custom Errors**: `ZeroAddress()`, `ZeroHash()`, `InvalidExpiration(uint64,uint256)`, `CertificateAlreadyExists(bytes32)`, `CertificateNotFound(bytes32)`, `CertificateAlreadyRevoked(bytes32)`, `InvalidZKProof()`.
+- **Custom Errors**: `ZeroAddress()`, `ZeroHash()`, `InvalidExpiration(uint64,uint256)`, `CertificateAlreadyExists(bytes32)`, `CertificateNotFound(bytes32)`, `CertificateAlreadyRevoked(bytes32)`, `InvalidZKProof()`, `InvalidVerifierContract(address)`, `InvalidCommitHash(bytes32)`, `EmptyRevocationReason()`.
 
 ### 4.4 Protocollo di Verifica Client-Side (`AC-EXT-SBOM-01`, `AC-INT-CODE-02`, `MC-CLU-CERT-01/02`)
 Implementato in [verify.ts](../../src/web/src/lib/blockchain/verify.ts):
