@@ -32,10 +32,10 @@ fi
 # Deriva chiavi secp256k1 e indirizzi Ethereum deterministici da seed fisso dev (chainId: 13370).
 # Usa esclusivamente stdlib Python 3 (secp256k1 + Keccak-256 originale con padding 0x01 + RLP CREATE nonce=1).
 derive_dev_material() {
-  python3 - "${DEV_SEED}" <<'PY'
+  python3 - "${1:-${DEV_SEED}}" "${2:-}" <<'PY'
 import hashlib, json, sys
 
-SEED = sys.argv[1]
+ARG = sys.argv[1]
 
 # Parametri curva secp256k1
 P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
@@ -141,7 +141,7 @@ def to_checksum_address(addr_bytes: bytes) -> str:
 def derive_keypair(label: str):
     ctr = 0
     while True:
-        digest = hashlib.sha256(f"{SEED}:{label}:{ctr}".encode("utf-8")).digest()
+        digest = hashlib.sha256(f"{ARG}:{label}:{ctr}".encode("utf-8")).digest()
         priv = int.from_bytes(digest, "big")
         if 1 <= priv < N:
             break
@@ -169,6 +169,25 @@ def compute_create_address(sender_hex: str, nonce: int) -> str:
     payload = b"\x94" + sender + nonce_rlp
     rlp_list = bytes([0xC0 + len(payload)]) + payload
     return to_checksum_address(keccak256(rlp_list)[12:])
+
+if ARG == "--revoker-addr-from-env-file":
+    import pathlib, re
+    content = pathlib.Path(sys.argv[2]).read_text()
+    m = re.search(r"^REVOKER_SIGNER_PRIVATE_KEY=(.*)$", content, re.MULTILINE)
+    if not m:
+        sys.exit(1)
+    raw = m.group(1).strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+        raw = raw[1:-1]
+    if len(raw) != 66 or not raw.startswith("0x"):
+        sys.exit(1)
+    priv = int(raw[2:], 16)
+    if not (1 <= priv < N):
+        sys.exit(1)
+    x, y = scalar_mul(priv, G)
+    pub_bytes = x.to_bytes(32, "big") + y.to_bytes(32, "big")
+    print(to_checksum_address(keccak256(pub_bytes)[12:]))
+    sys.exit(0)
 
 validators = [derive_keypair(f"besu-validator-{i}") for i in range(1, 5)]
 oracle = derive_keypair("oracle-signer")
@@ -251,7 +270,7 @@ def is_zero(addr):
     return addr is None or addr == "" or addr.lower() == ZERO_ADDR
 
 
-def sync_pair(content, label, key_var, addr_var, derived, key_placeholder):
+def sync_pair(content, label, key_var, addr_var, derived, key_placeholder, defer_custom_addr=False):
     """Allinea (chiave privata, indirizzo) alla coppia derivata dal seed di sviluppo.
 
     La coppia viene scritta solo se entrambi i valori sono vuoti, placeholder o già uguali
@@ -265,6 +284,8 @@ def sync_pair(content, label, key_var, addr_var, derived, key_placeholder):
     if key_ok and addr_ok:
         return put(put(content, key_var, derived["priv"]), addr_var, derived["addr"]), True
     key_missing = key is None or key == "" or key == key_placeholder
+    if defer_custom_addr and not key_missing and is_zero(addr) and re.fullmatch(r"0x[0-9a-fA-F]{64}", key):
+        return content, False
     if key_missing or is_zero(addr):
         notes.append(
             f"ATTENZIONE: {label} personalizzato ma incompleto ({key_var}/{addr_var}): "
@@ -285,11 +306,11 @@ if mode == "new":
     ):
         txt = txt.replace(placeholder, value)
 
-# Coppie (chiave privata, indirizzo): admin (solo contract-deployer), oracle, notary (solo zk-notary).
+# Coppie (chiave privata, indirizzo): admin (solo contract-deployer), oracle, revoker (solo monitor), notary (solo zk-notary).
 txt, admin_derived = sync_pair(txt, "admin", "ADMIN_SIGNER_PRIVATE_KEY", "ADMIN_ADDRESS", mat["admin"], "CHANGE_ME_ADMIN_ETH_KEY")
 txt, _ = sync_pair(txt, "oracle", "ORACLE_SIGNER_PRIVATE_KEY", "ORACLE_ADDRESS", mat["oracle"], "CHANGE_ME_ORACLE_ETH_KEY")
+txt, _ = sync_pair(txt, "revoker", "REVOKER_SIGNER_PRIVATE_KEY", "REVOKER_ADDRESS", mat["revoker"], "CHANGE_ME_REVOKER_ETH_KEY", defer_custom_addr=True)
 txt, _ = sync_pair(txt, "zk-notary", "ZK_NOTARY_PRIVATE_KEY", "ZK_NOTARY_ADDRESS", mat["zk_notary"], "CHANGE_ME_ZK_NOTARY_ETH_KEY")
-txt = ensure(txt, "REVOKER_SIGNER_PRIVATE_KEY", mat["revoker"]["priv"], "CHANGE_ME_REVOKER_ETH_KEY")
 txt = ensure(txt, "BESU_BOOTNODE_ENODE", mat["bootnode_enode"], "CHANGE_ME_BESU_BOOTNODE_ENODE")
 txt = ensure(txt, "ZK_NOTARY_URL", "https://zk-notary:8443")
 txt = ensure(txt, "BESU_RPC_FALLBACK_URL", "http://besu-node-2:8545")
@@ -337,6 +358,45 @@ p.write_text(txt)
 for note in notes:
     print(f"  [!] {note}")
 PY
+
+# Se REVOKER_SIGNER_PRIVATE_KEY e' personalizzata e REVOKER_ADDRESS e' assente o zero,
+# deriva REVOKER_ADDRESS dalla chiave personalizzata senza mai sovrascrivere la chiave privata.
+REVOKER_NEEDS_DERIVE="$(python3 - "${ENV_FILE}" <<'PY'
+import pathlib, re, sys
+ZERO_ADDR = "0x" + "0" * 40
+content = pathlib.Path(sys.argv[1]).read_text()
+def get(key):
+    m = re.search(rf"^{re.escape(key)}=(.*)$", content, re.MULTILINE)
+    if m is None:
+        return None
+    val = m.group(1).strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+        val = val[1:-1]
+    return val
+key = get("REVOKER_SIGNER_PRIVATE_KEY")
+addr = get("REVOKER_ADDRESS")
+if key and re.fullmatch(r"0x[0-9a-fA-F]{64}", key) and (addr is None or addr == "" or addr.lower() == ZERO_ADDR):
+    print("yes")
+PY
+)"
+if [[ "${REVOKER_NEEDS_DERIVE}" == "yes" ]]; then
+  DERIVED_REVOKER_ADDR="$(derive_dev_material --revoker-addr-from-env-file "${ENV_FILE}")"
+  python3 - "${ENV_FILE}" "${DERIVED_REVOKER_ADDR}" <<'PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+addr = sys.argv[2]
+txt = p.read_text()
+pattern = re.compile(r"^REVOKER_ADDRESS=.*$", re.MULTILINE)
+line = f"REVOKER_ADDRESS={addr}"
+if pattern.search(txt):
+    txt = pattern.sub(lambda _m: line, txt, count=1)
+else:
+    sep = "" if txt.endswith("\n") else "\n"
+    txt = f"{txt}{sep}{line}\n"
+p.write_text(txt)
+PY
+  echo "  [!] REVOKER_ADDRESS derivato dalla chiave personalizzata REVOKER_SIGNER_PRIVATE_KEY (chiave lasciata invariata)."
+fi
 chmod 600 "${ENV_FILE}"
 
 # 2. Genera CA interna (isolata in certs-ca/, mai montata nei container) e certificati mTLS per-servizio
@@ -409,6 +469,37 @@ for analyzer in sast dast llm; do
   chmod 644 "${PRIVATE_KEY}" "${PUBLIC_KEY}"
 done
 
+# Esporta in deploy/.env i 32 byte grezzi delle chiavi pubbliche Ed25519 (per ZKTLS_MODE=noir).
+# Ogni esecuzione riallinea sempre ZK_{SAST,DAST,LLM}_PUBLIC_KEY alle chiavi in deploy/keys/pub/.
+python3 - "${ENV_FILE}" "${KEYS_DIR}/pub" <<'PY'
+import pathlib, re, subprocess, sys
+
+SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+env_path = pathlib.Path(sys.argv[1])
+pub_dir = pathlib.Path(sys.argv[2])
+txt = env_path.read_text()
+
+for name in ("sast", "dast", "llm"):
+    pub_file = pub_dir / f"{name}.pub"
+    der = subprocess.check_output(
+        ["openssl", "pkey", "-pubin", "-in", str(pub_file), "-outform", "DER"]
+    )
+    if len(der) != 44 or not der.startswith(SPKI_PREFIX):
+        raise SystemExit(f"Errore: {pub_file} non e' una chiave pubblica Ed25519 SPKI valida (len={len(der)}).")
+    raw_hex = "0x" + der[-32:].hex()
+    key = f"ZK_{name.upper()}_PUBLIC_KEY"
+    line = f"{key}={raw_hex}"
+    pattern = re.compile(rf"^{re.escape(key)}=.*$", re.MULTILINE)
+    if pattern.search(txt):
+        txt = pattern.sub(lambda _m: line, txt, count=1)
+    else:
+        sep = "" if txt.endswith("\n") else "\n"
+        txt = f"{txt}{sep}{line}\n"
+
+env_path.write_text(txt)
+PY
+chmod 600 "${ENV_FILE}"
+
 # Pulizia dei file orfani di vecchie versioni dello script. Vengono toccati SOLO i file regolari
 # *.key / *.crt / *.pub / *.srl che stanno direttamente in deploy/certs/, deploy/keys/ e
 # deploy/keys/zk-notary/ (la chiave PKCS#8 del vecchio notary-server). Mai deploy/certs-ca/,
@@ -463,12 +554,15 @@ PY
 
 # 5. Stampa riepilogo indirizzi deterministici (senza esporre chiavi private)
 echo "[5/5] Riepilogo indirizzi deterministici (chainId 13370):"
-python3 - "${DEV_MATERIAL_JSON}" <<'PY'
-import json, sys
+python3 - "${DEV_MATERIAL_JSON}" "${ENV_FILE}" <<'PY'
+import json, pathlib, re, sys
 mat = json.loads(sys.argv[1])
+env_txt = pathlib.Path(sys.argv[2]).read_text()
+m = re.search(r"^REVOKER_ADDRESS=(.*)$", env_txt, re.MULTILINE)
+revoker_addr = m.group(1).strip().strip("\"'") if m else mat["revoker"]["addr"]
 print(f"  - ADMIN_ADDRESS                : {mat['admin']['addr']} (DEFAULT_ADMIN_ROLE, solo contract-deployer)")
 print(f"  - ORACLE_ADDRESS               : {mat['oracle']['addr']}")
-print(f"  - REVOKER_ADDRESS              : {mat['revoker']['addr']}")
+print(f"  - REVOKER_ADDRESS              : {revoker_addr} (solo monitor riceve la chiave)")
 print(f"  - ZK_NOTARY_ADDRESS            : {mat['zk_notary']['addr']} (solo zk-notary)")
 print(f"  - CERTIFICATE_REGISTRY_ADDRESS : {mat['registry_address']} (CREATE nonce=1 di ADMIN_ADDRESS)")
 print(f"  - BESU_BOOTNODE_ENODE          : {mat['bootnode_enode']}")

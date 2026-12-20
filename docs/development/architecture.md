@@ -36,7 +36,7 @@ Il sistema è progettato per funzionare in modo uniforme su **macOS (Apple Silic
 | **Librerie Solidity** | **OpenZeppelin + Verifier ZK** | `OZ v5.7.0`, `forge-std v1.18.0`, `IZKVerifier` | `AccessControl` (`ORACLE_ROLE` / `REVOKER_ROLE` / `PAUSER_ROLE` / `DEFAULT_ADMIN_ROLE`), `Pausable`, `isValid()`, `sourceDigest`, scadenza e revoca on-chain. |
 | **Backend Microservizi** | **Go (Golang)** | `Go 1.27` | **11 microservizi Go 1.27** (`gateway`, `auth`, `verifier`, `sbom-gen`, `sast-analyzer`, `dast-analyzer`, `dast-target`, `llm-analyzer`, `oracle`, `monitor`, `rpc-proxy`); `CGO_ENABLED=0`, immagini `gcr.io/distroless/static-debian12:nonroot`, mTLS nativo (`pkg/mtls` + `RequireClientCN`). Zero Python nel control plane. |
 | **Librerie Go chiave** | `go-ethereum`, `jackc/pgx/v5`, `google.golang.org/genai`, `golang.org/x/crypto` | `pgx/v5`, latest | Binding `abigen` per Besu, query SQL parametrizzate e transazioni ACID, client Gemini SDK ufficiale, hashing password **Argon2id**. |
-| **Layer ZK (astratto)** | **zkTLS** (`zk-prover` + `zk-notary`, workspace Rust in `src/services/`) / **zkVM** (estensione opzionale) | `Rust 1.95`, `tlsn v0.1.0-beta.1` (tag Git, non su crates.io) | Isolato su `oracle-net` (`internal: true`, zero `egress-net`), mTLS TLS 1.3 con `CN` obbligatorio (`oracle` -> `zk-prover` -> `zk-notary`), immagine `distroless/cc-debian12:nonroot` da `src/services/zk.Dockerfile`; on-chain `TLSNotaryZKTLSAdapter.sol` (firma ECDSA EIP-191 del notary) o `MockZKVerifier.sol` dietro `IZKVerifier`; dettagli in [ADR-01](#5-adr-01-zktls-mpc-tls-locale-tlsn-v010-beta1--adapter-ecdsa-on-chain--predisposizione-zkvm). |
+| **Layer ZK (astratto)** | **zkTLS** (`zk-prover` + `zk-notary`, workspace Rust in `src/services/`) / **Noir UltraHonk** (`NoirVerifierAdapter` + `HonkVerifier`) | `Rust 1.95`, `tlsn v0.1.0-beta.1` (tag Git, non su crates.io), Noir `v1.0.0` / `bb 6.0.0` | Isolato su `oracle-net` (`internal: true`, zero `egress-net`), mTLS TLS 1.3 con `CN` obbligatorio (`oracle` -> `zk-prover` -> `zk-notary`), immagine `distroless/cc-debian12:nonroot` da `src/services/zk.Dockerfile`; on-chain `TLSNotaryZKTLSAdapter.sol` (firma ECDSA EIP-191 del notary), `NoirVerifierAdapter.sol` (prova UltraHonk con `CIRCUIT_VK_HASH`, `ZK_{SAST,DAST,LLM}_PUBLIC_KEY`, `MAX_AGE = 24h`, `MAX_CLOCK_SKEW = 5m`) o `MockZKVerifier.sol` dietro `IZKVerifier`; dettagli in [ADR-01](#5-adr-01-zktls-mpc-tls-locale-tlsn-v010-beta1--adapter-ecdsa-on-chain--predisposizione-zkvm). |
 | **Web App Frontend** | **TypeScript + Svelte 5 / SvelteKit** | `TypeScript 6`, `Svelte 5.61.x`, `SvelteKit 3`, `Vite 8`, `viem` | Containerizzata dietro Caddy HTTPS; CSP stretta; cookie `HttpOnly; Secure; SameSite=Strict`; verifica hash indipendente lato client via `/rpc` (`rpc-proxy`). |
 | **Reverse Proxy & Reti** | **Caddy 2 + `rpc-proxy`** | `caddy:2.11.9-alpine` + Go distroless | Caddy termina HTTPS su `edge-net` (security header globali, `CSP` `default-src 'none'` solo su `/api/*` e `/rpc`, payload max_size, routing `/api/*` -> `gateway`, `/rpc` -> `rpc-proxy`, `/` -> `web`); la CSP dell'HTML con nonce la emette SvelteKit. `rpc-proxy` (`edge-net` + `chain-net`) filtra Besu in sola lettura con failover su `besu-node-2` (`BESU_RPC_FALLBACK_URL`). |
 | **Database (x2 separati)** | **PostgreSQL** (`identity-db` + `certificate-db`) | `PostgreSQL 19` (`postgres:19.0`) | Due istanze isolate su `auth-net` e `cert-net` con schema ibrido (colonne relazionali + `BYTEA` `raw_json` + `JSONB`), `uuidv7()`, `UPDATE` a livello di colonna su `certificates`, senza CAS esterno ([ADR-02](#6-adr-02-persistenza-ibrida-postgresql-19-bytea--jsonb-vs-nosql--cas-esterno)). |
@@ -127,13 +127,16 @@ eth-adam/
     │   │   │   └── IZKVerifier.sol         # Astrazione comune per TLSNotaryZKTLSAdapter (zkTLS) o futura zkVM
     │   │   ├── CertificateRegistry.sol     # Registro 90gg, onlyOracle, REVOKER_ROLE, isValid()
     │   │   └── verifiers/
+    │   │       ├── HonkVerifier.sol        # Verifier UltraHonk generato da Barretenberg (non modificare manualmente)
+    │   │       ├── NoirVerifierAdapter.sol # Verifica prove UltraHonk Noir con chiavi Ed25519 e finestra temporale (24h / 5m)
     │   │       ├── TLSNotaryZKTLSAdapter.sol # Verifica ECDSA EIP-191 della firma del notary sul digest vincolato al dominio (~60 righe)
     │   │       └── MockZKVerifier.sol      # Adapter mock per test/sviluppo locale (ZKTLS_MODE=mock)
     │   ├── script/
-    │   │   └── Deploy.s.sol                # Deploy su Besu QBFT con ADMIN_SIGNER_PRIVATE_KEY; ZKTLS_MODE solo mock|tlsnotary (fail-closed)
+    │   │   └── Deploy.s.sol                # Deploy su Besu QBFT con ADMIN_SIGNER_PRIVATE_KEY; ZKTLS_MODE solo mock|tlsnotary|noir (fail-closed)
     │   └── test/
     │       ├── CertificateRegistry.t.sol   # Unit + fuzz test Foundry
     │       ├── Deploy.t.sol                # Test dello script di deploy (ruoli, modalità ZKTLS, indirizzi)
+    │       ├── NoirVerifierAdapter.t.sol   # Unit test con prova reale UltraHonk (src/services/testdata/noir/proof.json)
     │       └── TLSNotaryZKTLSAdapter.t.sol # Unit + fuzz test del digest, della firma EIP-191 e dei vettori della fixture condivisa
     ├── services/
     │   ├── go.mod                          # Modulo Go 1.27 congelato (pgx/v5, x/crypto, go-webauthn, go-ethereum, genai)
@@ -295,7 +298,7 @@ flowchart TB
 >
 > **Nota sulle porte di `oracle`**: `:8443` resta 100% mTLS TLS 1.3 (`RequireAndVerifyClientCert`) per tutte le API interne. Il motore MPC-TLS di `tlsn` parla solo TLS 1.2, quindi `oracle` apre un secondo listener `:8444` (`ORACLE_BUNDLE_TLS12_ADDR`) su `oracle-net`, TLS 1.2 con il solo cipher `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, certificato client obbligatorio con `CN=zk-prover`, che serve **unicamente** `GET /v1/oracle/jobs/{jobId}/verification-bundle` con `Content-Length` esplicito. La rotta non esiste su `:8443`.
 >
-> **Nota sui segreti on-chain**: `ADMIN_SIGNER_PRIVATE_KEY` (`DEFAULT_ADMIN_ROLE`) è montata solo nel job `contract-deployer`; `monitor` riceve `ORACLE_SIGNER_PRIVATE_KEY` e `REVOKER_SIGNER_PRIVATE_KEY`, mai la chiave admin; `ZK_NOTARY_PRIVATE_KEY` arriva solo a `zk-notary`. Un `monitor` compromesso non può quindi cambiare `zkVerifier` né i ruoli del registro.
+> **Nota sui segreti on-chain**: `ADMIN_SIGNER_PRIVATE_KEY` (`DEFAULT_ADMIN_ROLE`) è montata solo nel job `contract-deployer` (derivata via `DeployScript.adminAddress()` senza passarla su riga di comando); `monitor` riceve `ORACLE_SIGNER_PRIVATE_KEY` e `REVOKER_SIGNER_PRIVATE_KEY`, mai la chiave admin; `contract-deployer` riceve solo `ORACLE_ADDRESS` e `REVOKER_ADDRESS` (dopo un `git pull` va rilanciato `./deploy/scripts/setup.sh`); `ZK_NOTARY_PRIVATE_KEY` arriva solo a `zk-notary`. Un `monitor` compromesso non può quindi cambiare `zkVerifier` né i ruoli del registro, e un `contract-deployer` compromesso non espone la chiave di revoca.
 
 ### 4.2 UML Class Diagram — Modello di Dominio, Interfacce & Smart Contract
 

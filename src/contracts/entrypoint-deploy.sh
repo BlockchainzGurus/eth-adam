@@ -1,11 +1,12 @@
 #!/usr/bin/env sh
 # Job one-shot `contract-deployer`: deploy idempotente di verifier + CertificateRegistry su Besu QBFT.
-# Fail-closed: ZKTLS_MODE ammette solo `mock` e `tlsnotary`; qualunque errore RPC interrompe lo script.
+# Fail-closed: ZKTLS_MODE ammette solo `mock`, `tlsnotary` o `noir`; qualunque errore RPC interrompe lo script.
 set -eu
 
 BESU_RPC_URL="${BESU_RPC_URL:-http://besu-node-1:8545}"
 REGISTRY_ADDRESS_FILE="${REGISTRY_ADDRESS_FILE:-/work/contracts/registry.address}"
 ZERO_ADDR="0x0000000000000000000000000000000000000000"
+ZERO_BYTES32="0x0000000000000000000000000000000000000000000000000000000000000000"
 DEFAULT_ADMIN_ROLE="0x0000000000000000000000000000000000000000000000000000000000000000"
 
 # Il container gira read_only (tmpfs solo su /tmp, /app/broadcast, /app/cache): build e cache di forge vanno su /tmp.
@@ -19,8 +20,10 @@ die() {
 }
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 is_address() { printf '%s' "$1" | grep -Eq '^0x[0-9a-fA-F]{40}$'; }
+is_bytes32() { printf '%s' "$1" | grep -Eq '^0x[0-9a-fA-F]{64}$'; }
 is_private_key() { printf '%s' "$1" | grep -Eq '^0x[0-9a-fA-F]{64}$'; }
 same_address() { [ "$(lower "$1")" = "$(lower "$2")" ]; }
+same_hex() { [ "$(lower "$1")" = "$(lower "$2")" ]; }
 
 # Valore di una variabile opzionale: vuoto se assente, placeholder CHANGE_ME* o indirizzo zero.
 # Un valore presente ma malformato e' un errore (mai ignorato).
@@ -30,6 +33,19 @@ optional_address() {
   esac
   is_address "$2" || die "$1 non e' un indirizzo Ethereum valido."
   if same_address "$2" "${ZERO_ADDR}"; then
+    return 0
+  fi
+  printf '%s' "$2"
+}
+
+# Valore bytes32 opzionale: vuoto se assente, placeholder CHANGE_ME* o 32 byte nulli.
+# Un valore presente ma malformato e' un errore (mai ignorato).
+optional_bytes32() {
+  case "$2" in
+    "" | CHANGE_ME*) return 0 ;;
+  esac
+  is_bytes32 "$2" || die "$1 non e' un valore esadecimale a 32 byte con prefisso 0x."
+  if same_hex "$2" "${ZERO_BYTES32}"; then
     return 0
   fi
   printf '%s' "$2"
@@ -56,6 +72,20 @@ export_or_unset() {
 probe_err="$(mktemp)"
 trap 'rm -f "${probe_err}"' EXIT
 
+# Invoca un getter view/pure di DeployScript offline (la chiave privata passa solo via env, mai su argv).
+script_return_value() {
+  sig="$1"
+  type_name="$2"
+  label="$3"
+  if ! raw="$(forge script script/Deploy.s.sol:DeployScript --sig "${sig}" --offline 2>"${probe_err}")"; then
+    die "esecuzione offline di ${label} fallita."
+  fi
+  printf '%s\n' "${raw}" | awk -v t="${type_name}" '
+    /^== Return ==$/ { in_ret = 1; next }
+    in_ret && $2 == t { print $3; exit }
+  '
+}
+
 # Esegue `cast <args> --rpc-url`: ogni errore e' fatale e non viene mai trattato come "valore assente".
 chain_read() {
   if ! out="$(cast "$@" --rpc-url "${BESU_RPC_URL}" 2>"${probe_err}")"; then
@@ -64,20 +94,27 @@ chain_read() {
   printf '%s' "${out}"
 }
 
-# Stampa NOTARY_SIGNER() del verifier, oppure `none` se il contratto non lo espone (revert di esecuzione,
-# come MockZKVerifier). Qualunque altro errore (rete, timeout, risposta malformata) e' fatale.
-notary_signer_of() {
-  if signer="$(cast call "$1" 'NOTARY_SIGNER()(address)' --rpc-url "${BESU_RPC_URL}" 2>"${probe_err}")"; then
-    is_address "${signer}" || die "risposta inattesa da NOTARY_SIGNER() su $1."
-    printf '%s' "${signer}"
+# Interroga un getter del verifier: restituisce `none` se il contratto reverte (es. funzione assente).
+# Qualunque altro errore (rete, timeout, risposta malformata) e' fatale.
+contract_getter_or_none() {
+  addr="$1"
+  sig="$2"
+  expected_type="$3"
+  if val="$(cast call "${addr}" "${sig}" --rpc-url "${BESU_RPC_URL}" 2>"${probe_err}")"; then
+    if [ "${expected_type}" = "address" ]; then
+      is_address "${val}" || die "risposta inattesa da ${sig} su ${addr}."
+    else
+      is_bytes32 "${val}" || die "risposta inattesa da ${sig} su ${addr}."
+    fi
+    printf '%s' "${val}"
   elif grep -qi 'revert' "${probe_err}"; then
     printf 'none'
   else
-    die "NOTARY_SIGNER() su $1 fallita senza revert: $(head -n 1 "${probe_err}")"
+    die "${sig} su ${addr} fallita senza revert: $(head -n 1 "${probe_err}")"
   fi
 }
 
-# Stampa `match` se il verifier attivo del registro corrisponde a ZKTLS_MODE / ZK_NOTARY_ADDRESS, altrimenti `mismatch`.
+# Stampa `match` se il verifier attivo del registro corrisponde a ZKTLS_MODE e ai relativi parametri, altrimenti `mismatch`.
 verifier_status() {
   active="$(chain_read call "${TARGET_ADDR}" 'zkVerifier()(address)')" || exit 1
   is_address "${active}" || die "zkVerifier() di ${TARGET_ADDR} ha restituito un valore inatteso."
@@ -86,12 +123,29 @@ verifier_status() {
     printf 'mismatch'
     return 0
   fi
-  active_signer="$(notary_signer_of "${active}")" || exit 1
   status="mismatch"
   if [ "${ZKTLS_MODE}" = "mock" ]; then
-    [ "${active_signer}" != "none" ] || status="match"
-  elif [ "${active_signer}" != "none" ] && same_address "${active_signer}" "${ZK_NOTARY_ADDRESS}"; then
-    status="match"
+    active_signer="$(contract_getter_or_none "${active}" 'NOTARY_SIGNER()(address)' address)" || exit 1
+    active_vk="$(contract_getter_or_none "${active}" 'CIRCUIT_VK_HASH()(bytes32)' bytes32)" || exit 1
+    if [ "${active_signer}" = "none" ] && [ "${active_vk}" = "none" ]; then
+      status="match"
+    fi
+  elif [ "${ZKTLS_MODE}" = "tlsnotary" ]; then
+    active_signer="$(contract_getter_or_none "${active}" 'NOTARY_SIGNER()(address)' address)" || exit 1
+    if [ "${active_signer}" != "none" ] && same_address "${active_signer}" "${ZK_NOTARY_ADDRESS}"; then
+      status="match"
+    fi
+  else
+    active_vk="$(contract_getter_or_none "${active}" 'CIRCUIT_VK_HASH()(bytes32)' bytes32)" || exit 1
+    active_sast="$(contract_getter_or_none "${active}" 'SAST_KEY()(bytes32)' bytes32)" || exit 1
+    active_dast="$(contract_getter_or_none "${active}" 'DAST_KEY()(bytes32)' bytes32)" || exit 1
+    active_llm="$(contract_getter_or_none "${active}" 'LLM_KEY()(bytes32)' bytes32)" || exit 1
+    if [ "${active_vk}" != "none" ] && same_hex "${active_vk}" "${EXPECTED_VK_HASH}" &&
+      [ "${active_sast}" != "none" ] && same_hex "${active_sast}" "${ZK_SAST_PUBLIC_KEY}" &&
+      [ "${active_dast}" != "none" ] && same_hex "${active_dast}" "${ZK_DAST_PUBLIC_KEY}" &&
+      [ "${active_llm}" != "none" ] && same_hex "${active_llm}" "${ZK_LLM_PUBLIC_KEY}"; then
+      status="match"
+    fi
   fi
   printf '%s' "${status}"
 }
@@ -104,17 +158,37 @@ is_private_key "${ADMIN_SIGNER_PRIVATE_KEY:-}" ||
 case "${ZKTLS_MODE:-}" in
   mock) ;;
   tlsnotary) ;;
-  *) die "ZKTLS_MODE='${ZKTLS_MODE:-}' non supportato: valori ammessi 'mock' o 'tlsnotary' (nessun fallback a mock)." ;;
+  noir) ;;
+  *) die "ZKTLS_MODE='${ZKTLS_MODE:-}' non supportato: valori ammessi 'mock', 'tlsnotary' o 'noir' (nessun fallback a mock)." ;;
 esac
 
 ZK_NOTARY_ADDRESS="$(optional_address ZK_NOTARY_ADDRESS "${ZK_NOTARY_ADDRESS:-}")"
+ZK_SAST_PUBLIC_KEY="$(optional_bytes32 ZK_SAST_PUBLIC_KEY "${ZK_SAST_PUBLIC_KEY:-}")"
+ZK_DAST_PUBLIC_KEY="$(optional_bytes32 ZK_DAST_PUBLIC_KEY "${ZK_DAST_PUBLIC_KEY:-}")"
+ZK_LLM_PUBLIC_KEY="$(optional_bytes32 ZK_LLM_PUBLIC_KEY "${ZK_LLM_PUBLIC_KEY:-}")"
+EXPECTED_VK_HASH=""
+
 if [ "${ZKTLS_MODE}" = "tlsnotary" ]; then
   [ -n "${ZK_NOTARY_ADDRESS}" ] || die "ZKTLS_MODE=tlsnotary richiede ZK_NOTARY_ADDRESS diverso da 0x0 (esegui ./deploy/scripts/setup.sh)."
+  ZK_SAST_PUBLIC_KEY=""
+  ZK_DAST_PUBLIC_KEY=""
+  ZK_LLM_PUBLIC_KEY=""
+elif [ "${ZKTLS_MODE}" = "noir" ]; then
+  [ -n "${ZK_SAST_PUBLIC_KEY}" ] || die "ZKTLS_MODE=noir richiede ZK_SAST_PUBLIC_KEY diversa da zero (esegui ./deploy/scripts/setup.sh)."
+  [ -n "${ZK_DAST_PUBLIC_KEY}" ] || die "ZKTLS_MODE=noir richiede ZK_DAST_PUBLIC_KEY diversa da zero (esegui ./deploy/scripts/setup.sh)."
+  [ -n "${ZK_LLM_PUBLIC_KEY}" ] || die "ZKTLS_MODE=noir richiede ZK_LLM_PUBLIC_KEY diversa da zero (esegui ./deploy/scripts/setup.sh)."
+  ZK_NOTARY_ADDRESS=""
 else
   log "ATTENZIONE: ZKTLS_MODE=mock usa MockZKVerifier (solo sviluppo/test, nessuna verifica crittografica)."
   ZK_NOTARY_ADDRESS=""
+  ZK_SAST_PUBLIC_KEY=""
+  ZK_DAST_PUBLIC_KEY=""
+  ZK_LLM_PUBLIC_KEY=""
 fi
 export_or_unset ZK_NOTARY_ADDRESS "${ZK_NOTARY_ADDRESS}"
+export_or_unset ZK_SAST_PUBLIC_KEY "${ZK_SAST_PUBLIC_KEY}"
+export_or_unset ZK_DAST_PUBLIC_KEY "${ZK_DAST_PUBLIC_KEY}"
+export_or_unset ZK_LLM_PUBLIC_KEY "${ZK_LLM_PUBLIC_KEY}"
 
 ADMIN_ADDRESS="$(optional_address ADMIN_ADDRESS "${ADMIN_ADDRESS:-}")"
 ORACLE_ADDRESS="$(optional_address ORACLE_ADDRESS "${ORACLE_ADDRESS:-}")"
@@ -133,10 +207,16 @@ export_or_unset REVOKER_ADDRESS "${REVOKER_ADDRESS}"
 export_or_unset ORACLE_SIGNER_PRIVATE_KEY "${ORACLE_SIGNER_PRIVATE_KEY}"
 export_or_unset REVOKER_SIGNER_PRIVATE_KEY "${REVOKER_SIGNER_PRIVATE_KEY}"
 
-ADMIN_ADDR="$(cast wallet address --private-key "${ADMIN_SIGNER_PRIVATE_KEY}")"
+# SEC-08: ADMIN_ADDR viene derivato via DeployScript.adminAddress() leggendo la chiave solo dall'ambiente (mai argv).
+ADMIN_ADDR="$(script_return_value 'adminAddress()' address 'adminAddress()')"
 is_address "${ADMIN_ADDR}" || die "impossibile derivare l'indirizzo da ADMIN_SIGNER_PRIVATE_KEY."
-if [ -n "${ADMIN_ADDRESS}" ] && ! same_address "${ADMIN_ADDRESS}" "${ADMIN_ADDR}"; then
+if [ -n "${ADMIN_ADDRESS:-}" ] && ! same_address "${ADMIN_ADDRESS}" "${ADMIN_ADDR}"; then
   die "ADMIN_ADDRESS (${ADMIN_ADDRESS}) non corrisponde a ADMIN_SIGNER_PRIVATE_KEY (${ADMIN_ADDR}): rilancia ./deploy/scripts/setup.sh."
+fi
+
+if [ "${ZKTLS_MODE}" = "noir" ]; then
+  EXPECTED_VK_HASH="$(script_return_value 'expectedCircuitVkHash()' bytes32 'expectedCircuitVkHash()')"
+  is_bytes32 "${EXPECTED_VK_HASH}" || die "impossibile derivare expectedCircuitVkHash() da DeployScript."
 fi
 
 CONFIGURED_REGISTRY="$(optional_address CERTIFICATE_REGISTRY_ADDRESS "${CERTIFICATE_REGISTRY_ADDRESS:-}")"
