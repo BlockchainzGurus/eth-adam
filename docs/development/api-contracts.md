@@ -71,20 +71,19 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 | `POST /api/v1/auth/login` | Pubblica | Verifica password, scrive `auth_audit_log`, imposta `__Host-session`. | `200`, `400`, `401`, `429`, `503` |
 | `POST /api/v1/auth/logout` | Cookie + CSRF (`ALL`) | Invalida sessione su Identity DB e azzera `__Host-session`. | `204`, `401`, `403` |
 | `GET /api/v1/auth/me` | Cookie (`ALL`) | Profilo, ruolo, `aal` (`AAL1\|AAL2`) e `hasPasskey` dell'utente autenticato. | `200`, `401` |
-| `POST /api/v1/auth/webauthn/register/begin` | Cookie + CSRF (`ALL`) | Inizia registrazione Passkey WebAuthn/FIDO2 (TPM/Secure Enclave). | `200`, `401`, `403` |
-| `POST /api/v1/auth/webauthn/register/finish` | Cookie + CSRF (`ALL`) | Completa registrazione Passkey ed eleva la sessione a `AAL2`. | `200`, `400`, `401`, `403` |
-| `POST /api/v1/auth/webauthn/login/begin` | Pubblica / Cookie (`ALL`) | Inizia login passwordless o step-up WebAuthn (`userVerification: required`). | `200`, `400`, `404` |
-| `POST /api/v1/auth/webauthn/login/finish` | Pubblica / Cookie (`ALL`) | Verifica asserzione TPM/Secure Enclave ed emette sessione `AAL2`. | `200`, `400`, `401` |
+| `POST /api/v1/auth/webauthn/register/begin` | Cookie + CSRF (`ALL`) | Inizia registrazione Passkey WebAuthn/FIDO2 (TPM/Secure Enclave). | `200`, `401`, `403`, `503` |
+| `POST /api/v1/auth/webauthn/register/finish` | Cookie + CSRF (`ALL`) | Completa registrazione Passkey, eleva la sessione a `AAL2` e imposta/aggiorna `__Host-session`. | `200`, `400`, `401`, `403`, `503` |
+| `POST /api/v1/auth/webauthn/login/begin` | Pubblica / Cookie (`ALL`) | Inizia login passwordless o step-up WebAuthn da sessione `AAL1` (`userVerification: required`). | `200`, `400`, `404`, `429`, `503` |
+| `POST /api/v1/auth/webauthn/login/finish` | Pubblica / Cookie (`ALL`) | Verifica asserzione TPM/Secure Enclave, emette/eleva sessione `AAL2` e imposta `__Host-session`. | `200`, `400`, `401`, `429`, `503` |
 | `GET /api/v1/notifications` | Cookie (`DEVELOPER`) | Elenca notifiche in-app di ri-verifica su aggiornamento analizzatori. | `200`, `401`, `403` |
 | `POST /api/v1/notifications/{notificationId}/read` | Cookie + CSRF (`DEVELOPER` owner) | Marca una notifica in-app come letta. | `200`, `401`, `403`, `404` |
 | `POST /api/v1/jobs/prepare` | Cookie + CSRF (`DEVELOPER`) | Canonizza `repoUrl`, risolve `commitSha` su GitHub (`githubToken` in RAM), crea job `AWAITING_CONFIRMATION` (`MC-CLU-CODE-01`). | `200`, `400`, `401`, `403`, `422`, `429`, `502`, `503` |
 | `POST /api/v1/jobs/{jobId}/confirm` | Cookie + CSRF (`DEVELOPER` owner) | Conferma `confirmedCommitSha` (+ `dastEntrypoint` opzionale) e avvia pipeline asincrona. | `202`, `400`, `401`, `403`, `404`, `409`, `429`, `502`, `503` |
 | `POST /api/v1/jobs/{jobId}/cancel` | Cookie + CSRF (`DEVELOPER` owner) | Annulla job in `AWAITING_CONFIRMATION` -> `REJECTED`. | `200`, `401`, `403`, `404`, `409` |
 | `GET /api/v1/jobs` | Cookie (`DEVELOPER`) | Elenco paginato a cursore dei job del `DEVELOPER` (`limit`, `cursor`, `state`). | `200`, `400`, `401`, `403` |
-| `GET /api/v1/jobs/{jobId}` | Cookie (`DEVELOPER` owner) | Stato corrente (`JobDetail`), verdetti analizzatori, `vendoredMatches`, `txHash`, `Retry-After`. | `200`, `401`, `403`, `404` |
+| `GET /api/v1/jobs/{jobId}` | Cookie (`DEVELOPER` owner) | Stato corrente (`JobDetail`), verdetti analizzatori, `sbomVerdict`, `unpinnedDependencies`, `cveFindings`, `vendoredMatches`, `txHash`, `Retry-After`. | `200`, `401`, `403`, `404` |
 | `GET /api/v1/certificates/lookup` | Cookie (`DEVELOPER \| REQUESTER`) | Lookup fuori banda ristretto tramite query obbligatorie `repoUrl` + `commitSha`. | `200`, `400`, `401`, `404` |
 | `GET /api/v1/certificates` | Cookie (`DEVELOPER`) | Elenco paginato certificati del Developer (enumerazione chiusa per `REQUESTER`). | `200`, `400`, `401`, `403` |
-| `GET /api/v1/certificates/by-commit/{commitSha}` | Cookie (`DEVELOPER \| REQUESTER`) | Ricerca paginata certificati associati a un commit SHA immutabile. | `200`, `400`, `401` |
 | `GET /api/v1/certificates/{certHash}` | Cookie (`DEVELOPER \| REQUESTER`) | Scarica byte JSON canonici immutabili del `CertificateDocument` + header `X-Content-SHA256`. | `200`, `400`, `401`, `404` |
 | `GET /api/v1/certificates/{certHash}/metadata` | Cookie (`DEVELOPER \| REQUESTER`) | Restituisce `CertificateSummary` con stato dinamico (`revoked`, `txHash`, `revocationTxHash`, `expiresAt`). | `200`, `400`, `401`, `404` |
 | `GET /api/v1/certificates/{certHash}/sbom` | Cookie (`DEVELOPER \| REQUESTER`) | Scarica byte JSON CycloneDX canonici della SBOM + header `X-Content-SHA256`. | `200`, `400`, `401`, `404` |
@@ -127,6 +126,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 
 ### 3.3 `sbom-gen` (`:8443`, rete `verifier-net`, caller ammessi: `verifier`)
 - **Timeout**: `150s` (`HTTP_WRITE_TIMEOUT=150s`) | **Max Body**: `64 KiB` | **Snapshot**: `/work/shared-snapshots/<jobId>` (`RO`)
+- **Pipeline a 3 passaggi**: (1) validazione pre-flight manifest/lockfile (`MC-CLU-SBOM-01` -> `unpinnedDependencies`); (2) generazione CycloneDX 1.6 canonico + rilevamento hash vendored code (`AC-INT-SBOM-01`); (3) scansione offline CVE con Trivy (`--skip-db-update --offline-scan` -> `cveFindings`).
 - **`POST /v1/sbom/generate`**
   - Request: `{ "jobId": "...", "snapshotPath": "/work/shared-snapshots/<jobId>", "commitSha": "<40-hex>", "sourceDigestSha256": "<64-hex>" }`
   - Response `200`:
@@ -136,7 +136,12 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
         "sbomHashSha256": "<64-hex>",
         "formatCycloneDx": "1.6",
         "commitSha": "<40-hex>",
+        "sbomVerdict": "PASS",
         "vendoredCodeDetected": false,
+        "unpinnedDependencies": [],
+        "cveFindings": [],
+        "engineVersion": "syft-1.x+trivy-0.x",
+        "rulesetHash": "<64-hex>",
         "rawJson": "<base64 canonical CycloneDX JSON>"
       },
       "vendoredMatches": [
@@ -144,7 +149,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
       ]
     }
     ```
-  - Regola sicurezza (`AC-INT-SBOM-01`): `vendoredCodeDetected == true` viene registrato nella SBOM, nel `CertificateDocument` e nei metadati/contesto LLM come avviso esplicito; **non blocca da solo la certificazione** se SAST, DAST e LLM risultano `PASS`.
+  - Regola sicurezza (`AC-INT-SBOM-01`, `MC-CLU-SBOM-01`): `vendoredCodeDetected == true` viene registrato nella SBOM, nel `CertificateDocument` e nei metadati/contesto LLM come avviso esplicito senza bloccare da solo la certificazione; dipendenze non pinnate prive di lockfile o CVE `HIGH`/`CRITICAL` producono invece `sbomVerdict: "FAIL"` (bloccante sia in `oracle` sia in `monitor`).
 
 ### 3.4 `sast-analyzer` (`:8443`, rete `verifier-net`, container analisi `--network=none`, caller ammessi: `verifier`)
 - **Timeout**: `210s` (`HTTP_WRITE_TIMEOUT=210s`) | **Max Body**: `64 KiB` | **Flag imposti (`AC-INT-CERT-02`)**: `semgrep --disable-nosem --json` e `bandit -r --ignore-nosec -f json`
@@ -156,6 +161,8 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
       "attestation": {
         "jobId": "...",
         "kind": "SAST",
+        "engineVersion": "semgrep-1.x+bandit-1.x",
+        "rulesetHash": "<64-hex>",
         "commitSha": "<40-hex>",
         "sourceDigest": "<64-hex>",
         "verdict": "PASS",
@@ -178,6 +185,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
       "rawReportJson": "<base64>"
     }
     ```
+  - *(Anche `dast-analyzer` e `llm-analyzer` includono `engineVersion` e `rulesetHash` nel payload canonico firmato Ed25519.)*
   - Regola fail-closed: presenza di finding `HIGH`/`CRITICAL` -> `verdict: "FAIL"`; errore esecuzione scanner -> `verdict: "ERROR"`.
 
 ### 3.5 `dast-analyzer` (`:8443`, reti `verifier-net` + `dast-sandbox-net`, caller ammessi: `verifier`)
@@ -234,38 +242,42 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
   - **Invariante non-override (`AC-INT-CERT-01`)**: `LLM` può confermare o aggravare il rischio (`PASS -> FAIL`), ma un `PASS` dell'LLM non può mai annullare un `FAIL` della SAST.
 
 ### 3.7 `zk-prover` & `zk-notary` (`:8443`, rete `oracle-net`, zero `egress-net`)
-- **Implementazione Fase 0**: [zk-prover/app/main.py](../../src/services/zk-prover/app/main.py) (caller: `oracle`) e stub [zk-notary/app/main.py](../../src/services/zk-notary/app/main.py) (caller: `zk-prover`), entrambi con mTLS (`--ssl-cert-reqs 2`) e `X-Internal-Token` (`hmac.compare_digest` contro `ZK_PROVER_AUTH_KEY`).
-- **Modalità**: `ZKTLS_MODE=mock` (sviluppo locale con `MockZKVerifier.sol`) | `ZKTLS_MODE=tlsnotary` (MPC-TLS 2PC locale verso `zk-notary` sui risultati di verifica cachati su `oracle-net`, con `TLSNotaryZKTLSAdapter.sol`, valido per repository pubblici e privati).
+- **Implementazione Fase 0**: [zk-prover/app/main.py](../../src/services/zk-prover/app/main.py) (caller: `oracle`) e stub [zk-notary/app/main.py](../../src/services/zk-notary/app/main.py) (caller: `zk-prover`), entrambi con mTLS (`--ssl-cert-reqs 2`) e `X-Internal-Token` (`hmac.compare_digest` contro `ZK_PROVER_AUTH_KEY`, usato tra `oracle -> zk-prover` e `zk-prover -> zk-notary`).
+- **Modalità**: `ZKTLS_MODE=mock` (sviluppo locale con `MockZKVerifier.sol`) | `ZKTLS_MODE=tlsnotary` (sessione MPC-TLS 2PC locale verso `zk-notary` sull'endpoint HTTPS read-only `GET /v1/oracle/jobs/{jobId}/verification-bundle` esposto da `oracle` su `oracle-net`, senza bucare `verifier-net`, con verifica on-chain tramite `TLSNotaryZKTLSAdapter.sol`, valido per repository pubblici e privati).
 - **`zk-prover` — `POST /prove`**: restituisce `ProofResponse` in `mock`; verifica `ZK_NOTARY_URL`/`ZK_NOTARY_ADDRESS` (`503` se mancanti) e restituisce `501` in `tlsnotary` (handshake da completare in Track 1).
-- **`zk-notary` — `POST /v1/notarize`**: stub Fase 0 (`501 Not Implemented`, implementazione MPC-TLS in Track 1).
+- **`zk-notary` — `GET /healthz`**: `{ "status": "ok", "service": "zk-notary", "mode": "stub", "notary_address": "0x..." }`.
+- **`zk-notary` — `POST /v1/notarize`**:
+  - Request: `{ "job_id": "...", "commit_sha": "<40-hex>", "source_digest": "<64-hex>", "cert_hash": "<64-hex>", "sbom_hash": "<64-hex>" }`
+  - Response `200` (`NotarizeResponse`, Track 1, compatibile con `TLSNotaryZKTLSAdapter.sol`): `{ "notary_address": "0x...", "transcript_commitment_hex": "0x<64-hex>", "signature_hex": "0x<130-hex>" }`
+  - Errori / Stub: `400`, `403`, `501` (stub Fase 0 — implementazione MPC-TLS in Track 1), `503`.
 
-### 3.8 `oracle` (`:8443`, reti `oracle-net` + `cert-net`, caller ammessi: `verifier`, `gateway`)
+### 3.8 `oracle` (`:8443`, reti `oracle-net` + `cert-net`, caller ammessi: `verifier`, `gateway`, `zk-prover`)
 - **Timeout**: `120s` (`HTTP_WRITE_TIMEOUT=120s`) | **Max Body**: `10 MiB` (contiene SBOM CycloneDX)
 - **Gestione ciclo di vita `jobs` su `certificate-db`** (unico servizio con accesso a `certificate-db`):
   - `POST /v1/jobs` (caller: `verifier`) -> inserisce job in `AWAITING_CONFIRMATION` con `confirmation_expires_at`.
   - `PATCH /v1/jobs/{jobId}` (caller: `verifier`) -> aggiorna `state`, `source_digest_sha256`, `rejection_reason`, `details` (riepiloghi parziali).
   - `GET /v1/jobs` (caller: `gateway`) -> lista paginata a cursore per `userId` (`limit`, `cursor`, `state`).
-  - `GET /v1/jobs/{jobId}` (caller: `gateway`, `verifier`) -> restituisce `JobDetail`.
+  - `GET /v1/jobs/{jobId}` (caller: `gateway`, `verifier`) -> restituisce `JobDetail` (inclusi `sbomVerdict`, `unpinnedDependencies`, `cveFindings`).
 - **`POST /v1/oracle/attest`** (caller: `verifier`)
   - Request: `{ "job": AnalysisJob, "sbom": SBOMDocument, "attestations": [SAST, DAST, LLM], "vendoredMatches": [...] }`
   - Responsabilità:
-    1. Verifica firme Ed25519 delle 3 attestazioni contro le chiavi pubbliche in `KEYS_DIR` (`./keys/pub`) e coerenza `jobId`, `commitSha`, `sourceDigest`.
-    2. Costruisce il `CertificateDocument` canonico **immutabile** (zero campi circolari o mutabili, zero snippet) e calcola `certHashSha256`.
+    1. Verifica firme Ed25519 delle 3 attestazioni (inclusi `engineVersion` e `rulesetHash` in `canonicalAttestationPayload`) contro le chiavi pubbliche in `KEYS_DIR` (`./keys/pub`), `sbom.sbomVerdict == PASS` e coerenza `jobId`, `commitSha`, `sourceDigest`.
+    2. Costruisce il `CertificateDocument` canonico **immutabile** (incluso `sbomVerdict`, `expiresAt = issuedAt + 90 giorni`, zero campi circolari o mutabili, zero snippet) e calcola `certHashSha256`.
     3. Invoca `zk-prover /prove`.
-    4. Persiste `analyzer_attestations` (append-only), `sboms` (`ON CONFLICT DO NOTHING`), `certificates` (`raw_json BYTEA` del `CertificateDocument` + `metadata JSONB` sanitizzato) e aggiornamento `jobs` su `certificate-db` in una singola transazione ACID.
+    4. Persiste `analyzer_attestations` (append-only, con `engine_version` e `ruleset_hash`), `sboms` (`sbom_verdict`, `ON CONFLICT DO NOTHING`), `certificates` (`raw_json BYTEA` del `CertificateDocument` + `metadata JSONB` sanitizzato) e aggiornamento `jobs` su `certificate-db` in una singola transazione ACID.
     5. Invia bundle completo a `monitor /v1/monitor/enforce` e salva `tx_hash` + `state = 'CERTIFIED'` (oppure `REJECTED`).
   - Response `200`: `{ "jobId": "...", "state": "CERTIFIED", "certHashSha256": "...", "sbomHashSha256": "...", "txHash": "0x..." }`.
 - **Endpoint lettura & revoca** (caller: `gateway`):
-  - `GET /v1/certificates` -> lista paginata `CertificateSummary` filtrabile per `owner`, `repo`, `onlyValid`.
-  - `GET /v1/certificates/by-commit/{commitSha}` -> lista paginata `CertificateSummary`.
+  - `GET /v1/certificates` -> lista paginata `CertificateSummary` del `DEVELOPER` autenticato (query `userId` **obbligatoria**, filtrabile per `owner`, `repo`, `onlyValid`).
+  - `GET /v1/certificates/lookup?repoUrl=...&commitSha=...` -> lookup ristretto fuori banda.
   - `GET /v1/certificates/{certHash}` -> byte JSON canonici di `CertificateDocument` (`certificates.raw_json`).
-  - `GET /v1/certificates/{certHash}/metadata` -> `CertificateSummary` (stato corrente DB/chain).
+  - `GET /v1/certificates/{certHash}/metadata` -> `CertificateSummary` (stato corrente DB/chain, inclusi `needsReverification` e `reverificationReason`).
   - `GET /v1/certificates/{certHash}/sbom` -> byte JSON CycloneDX canonici (`sboms.raw_json`).
   - `POST /v1/certificates/{certHash}/revoke` -> verifica ownership `userId` sul job associato -> chiama `monitor /v1/monitor/revoke` -> aggiorna su `certificate-db` `certificates` (`revoked = true`, `revoked_at`, `revocation_reason`, `revocation_tx_hash`, `revoked_by`) e `jobs.state = 'REVOKED'`.
 - **Background Watchdog / Reaper**: `oracle` esegue un ticker periodico su `certificate-db` per transizionare in `REJECTED` i job rimasti in `AWAITING_CONFIRMATION` oltre `CONFIRMATION_TTL`, applicare `EnforceGuarantee` (`MONITOR_ANALYSIS_TIMEOUT`) sui job non terminali scaduti e marcare `CERTIFIED -> EXPIRED` quando `NOW() >= expires_at` (durata massima **90 giorni**).
 - **Endpoint aggiuntivi `oracle` (Fase 0)**:
   - `POST /v1/oracle/analyzers/sync` (caller: `verifier`): riceve `[{ kind, engineVersion, rulesetHash }]` raccolti dai 4 analizzatori su `verifier-net`, aggiorna `analyzer_versions`, marca off-chain `certificates.needs_reverification = TRUE` + `reverification_reason` sui certificati attivi senza alterare `raw_json` né revocare on-chain, e inserisce righe in `developer_notifications`.
-  - `GET /v1/certificates/lookup?repoUrl=...&commitSha=...` (caller: `gateway`): lookup ristretto fuori banda.
+  - `GET /v1/oracle/jobs/{jobId}/verification-bundle` (caller: `zk-prover`): endpoint read-only (`VerificationBundleResponse`: `jobId`, `canonicalRepoUrl`, `owner`, `repo`, `commitSha`, `sourceDigestSha256`, `certHashSha256`, `sbomHashSha256`, `sbomVerdict`, `overallVerdict`, `attestations[3]`) usato in Track 1 come target HTTPS interno MPC-TLS 2PC su `oracle-net`.
   - `GET /v1/notifications` e `POST /v1/notifications/{notificationId}/read` (caller: `gateway`): lettura e acknowledgement notifiche in-app del Developer.
 
 ### 3.9 `monitor` (`:8443`, reti `oracle-net` + `chain-net`, caller ammessi: `oracle`)
@@ -273,12 +285,13 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 - **Indirizzo contratto**: risolto automaticamente da `CERTIFICATE_REGISTRY_ADDRESS` (pre-calcolato deterministicamente a `nonce=1` da `setup.sh`) o dal file `/work/contracts/registry.address` scritto dal container one-shot `contract-deployer` su `chain-net`.
 - **`POST /v1/monitor/enforce`**
   - Request ([MonitorEnforceRequest](../../src/services/pkg/schema/types.go)):
-    `{ "job": AnalysisJob, "certHashSha256": "<64-hex>", "sbomHashSha256": "<64-hex>", "certRawJson": "<base64 canonical CertificateDocument>", "attestations": AnalyzerAttestation[3], "proof": ProofArtifact }`
+    `{ "job": AnalysisJob, "certHashSha256": "<64-hex>", "sbomHashSha256": "<64-hex>", "sbomVerdict": "PASS", "certRawJson": "<base64 canonical CertificateDocument>", "attestations": AnalyzerAttestation[3], "proof": ProofArtifact }`
   - Esegue `EnforceSafety(...)` e `EnforceGuarantee(...)` ([enforcer.go](../../src/services/monitor/enforcer.go)):
-    - `job.State == MONITOR_CHECK`, `commitSha` e `sourceDigestSha256` validi, `now < expiresAt`
-    - ricalcolo indipendente `SHA-256(certRawJson) == certHashSha256` e verifica di coerenza dei campi del `CertificateDocument` (`jobId`, `commitSha`, `sourceDigestSha256`, `sbomHashSha256`, `overallVerdict == PASS`)
-    - esattamente 3 attestazioni distinte (`SAST`, `DAST`, `LLM`) con firme Ed25519 valide e **tutte `verdict == PASS`** (SAST `FAIL` non scavalcabile da LLM `PASS`)
-    - `proof.validLocally == true` e payload non vuoti (`vendoredCodeDetected` non blocca se le 3 attestazioni sono `PASS`).
+    - `job.State == MONITOR_CHECK`, `commitSha` e `sourceDigestSha256` validi, `now < expiresAt`, `doc.ExpiresAt.After(doc.IssuedAt)` e durata **`doc.ExpiresAt.Sub(doc.IssuedAt) <= 90 giorni`**
+    - **`sbomVerdict == PASS`** sia sul bundle `MonitorEnforceRequest` sia nel `CertificateDocument`
+    - ricalcolo indipendente `SHA-256(certRawJson) == certHashSha256` e verifica di coerenza dei campi del `CertificateDocument` (`jobId`, `commitSha`, `sourceDigestSha256`, `sbomHashSha256`, `sbomVerdict == PASS`, `overallVerdict == PASS`)
+    - esattamente 3 attestazioni distinte (`SAST`, `DAST`, `LLM`) con firme Ed25519 valide (inclusi `engineVersion` e `rulesetHash`) e **tutte `verdict == PASS`** (SAST `FAIL` non scavalcabile da LLM `PASS`)
+    - `proof.validLocally == true` e payload non vuoti (`vendoredCodeDetected` non blocca se `sbomVerdict` e le 3 attestazioni sono `PASS`).
   - Se valido: invia tx `registerCertificate(certHash, sbomHash, commitHash, sourceDigest, expiresAt, proof, publicInputs)` su Besu usando `ORACLE_SIGNER_PRIVATE_KEY` (`ORACLE_ROLE`).
   - Response `200`: `{ "decision": "ALLOW_ANCHOR", "certHashSha256": "<64-hex>", "sbomHashSha256": "<64-hex>", "txHash": "0x..." }`
   - Response `412`: `{ "error": "...", "code": "SAFETY_VIOLATION" }`.

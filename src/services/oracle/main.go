@@ -43,6 +43,12 @@ func main() {
 	mux.Handle("GET /v1/jobs/{jobId}", guardCallers(useMTLS, []string{"gateway", "verifier"},
 		notImplementedHandler("Lettura dettaglio job in fase di completamento.")))
 
+	// Sincronizzazione versioni analizzatori e bundle read-only per MPC-TLS (zk-prover)
+	mux.Handle("POST /v1/oracle/analyzers/sync", guardCallers(useMTLS, []string{"verifier"},
+		notImplementedHandler("Sincronizzazione versioni analizzatori e notifiche in fase di completamento.")))
+	mux.Handle("GET /v1/oracle/jobs/{jobId}/verification-bundle", guardCallers(useMTLS, []string{"zk-prover"},
+		notImplementedHandler("Lettura bundle di verifica per zk-prover in fase di completamento.")))
+
 	// Attestazione finale e ancoraggio tramite zk-prover + monitor
 	mux.Handle("POST /v1/oracle/attest", guardCallers(useMTLS, []string{"verifier"}, func(w http.ResponseWriter, _ *http.Request) {
 		// TODO:
@@ -57,8 +63,8 @@ func main() {
 	// Lettura pubblica (per utenti autenticati DEVELOPER/REQUESTER) e revoca (solo DEVELOPER proprietario)
 	mux.Handle("GET /v1/certificates", guardCallers(useMTLS, []string{"gateway"},
 		notImplementedHandler("Ricerca certificati in fase di completamento.")))
-	mux.Handle("GET /v1/certificates/by-commit/{commitSha}", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Ricerca certificati per commit in fase di completamento.")))
+	mux.Handle("GET /v1/certificates/lookup", guardCallers(useMTLS, []string{"gateway"},
+		notImplementedHandler("Lookup fuori banda certificato per repoUrl e commitSha in fase di completamento.")))
 	mux.Handle("GET /v1/certificates/{certHash}", guardCallers(useMTLS, []string{"gateway"},
 		notImplementedHandler("Download CertificateDocument canonico in fase di completamento.")))
 	mux.Handle("GET /v1/certificates/{certHash}/metadata", guardCallers(useMTLS, []string{"gateway"},
@@ -67,6 +73,12 @@ func main() {
 		notImplementedHandler("Download SBOM CycloneDX canonica in fase di completamento.")))
 	mux.Handle("POST /v1/certificates/{certHash}/revoke", guardCallers(useMTLS, []string{"gateway"},
 		notImplementedHandler("Revoca certificato via monitor + DB in fase di completamento.")))
+
+	// Notifiche in-app ri-verifica (solo DEVELOPER proprietario tramite gateway)
+	mux.Handle("GET /v1/notifications", guardCallers(useMTLS, []string{"gateway"},
+		notImplementedHandler("Lista notifiche in-app in fase di completamento.")))
+	mux.Handle("POST /v1/notifications/{notificationId}/read", guardCallers(useMTLS, []string{"gateway"},
+		notImplementedHandler("Conferma lettura notifica in-app in fase di completamento.")))
 
 	if err := mtls.ServeService("oracle", addr, useMTLS, mux); err != nil {
 		log.Fatalf("oracle exited: %v", err)

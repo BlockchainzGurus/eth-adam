@@ -68,6 +68,8 @@ CREATE TABLE analyzer_attestations (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     job_id VARCHAR(64) NOT NULL REFERENCES jobs(job_id) ON DELETE RESTRICT,
     kind TEXT NOT NULL CHECK (kind IN ('SAST', 'DAST', 'LLM')),
+    engine_version VARCHAR(128) NOT NULL CHECK (char_length(engine_version) >= 1),
+    ruleset_hash CHAR(64) NOT NULL CHECK (ruleset_hash ~ '^[0-9a-f]{64}$'),
     commit_sha CHAR(40) NOT NULL CHECK (commit_sha ~ '^[0-9a-f]{40}$'),
     source_digest_sha256 CHAR(64) NOT NULL CHECK (source_digest_sha256 ~ '^[0-9a-f]{64}$'),
     verdict TEXT NOT NULL CHECK (verdict IN ('PASS', 'FAIL', 'ERROR')),

@@ -15,7 +15,8 @@ info:
        - `dast-analyzer` (`verifier-net` + `dast-sandbox-net`, caller CN ammesso: `verifier`)
        - `llm-analyzer` (`verifier-net`, caller CN ammesso: `verifier`)
        - `zk-prover` (`oracle-net`, caller ammesso: `oracle` tramite mTLS + header `X-Internal-Token`)
-       - `oracle` (`oracle-net` + `cert-net`, caller CN ammessi: `verifier`, `gateway`)
+       - `zk-notary` (`oracle-net`, caller ammesso: `zk-prover` tramite mTLS + header `X-Internal-Token`)
+       - `oracle` (`oracle-net` + `cert-net`, caller CN ammessi: `verifier`, `gateway`, `zk-prover`)
        - `monitor` (`oracle-net` + `chain-net`, caller CN ammesso: `oracle`)
     2. **Sandbox DAST isolata senza `docker.sock`**:
        - `dast-target` (`http://dast-target:8081` su `dast-sandbox-net`, caller ammesso: `dast-analyzer`, mutua esclusione `sandboxSlot`)
@@ -41,7 +42,9 @@ servers:
   - url: https://llm-analyzer:8443
     description: LLM Analyzer — Tree-sitter + Shieldstral-1.0-3B + Gemini (verifier-net, mTLS TLS 1.3)
   - url: https://zk-prover:8443
-    description: ZK Prover Service — zktls-py-sdk / ZKProver abstraction (oracle-net, mTLS + X-Internal-Token)
+    description: ZK Prover Service — TLSNotary MPC-TLS client / ZKProver abstraction (oracle-net, mTLS + X-Internal-Token)
+  - url: https://zk-notary:8443
+    description: Local ZK Notary — TLSNotary MPC-TLS 2PC (oracle-net, mTLS + X-Internal-Token)
   - url: https://oracle:8443
     description: Off-Chain Oracle & Watchdog/Reaper (oracle-net + cert-net, mTLS TLS 1.3)
   - url: https://monitor:8443
@@ -238,29 +241,26 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [userId]
-              additionalProperties: false
-              properties:
-                userId:
-                  type: string
-                  format: uuid
+              $ref: "#/components/schemas/WebAuthnRegisterBeginRequest"
       responses:
         "200":
-          description: Opzioni `PublicKeyCredentialCreationOptions`
+          description: Identificativo cerimonia e opzioni `PublicKeyCredentialCreationOptions`
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: "#/components/schemas/WebAuthnRegisterBeginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/auth/webauthn/register/finish:
     post:
       tags: [AuthInternal]
       operationId: internalFinishWebAuthnRegister
-      summary: Completa registrazione Passkey ed eleva `sessions.aal` a `AAL2`
+      summary: Completa registrazione Passkey, registra evento su `auth_audit_log` ed eleva `sessions.aal` a `AAL2`
       servers:
         - url: https://auth:8443
       security:
@@ -273,19 +273,22 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: true
+              $ref: "#/components/schemas/WebAuthnRegisterFinishRequest"
       responses:
         "200":
-          description: Credenziale registrata e sessione AAL2
+          description: Credenziale registrata e sessione elevata in-place ad `AAL2`
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/VerifySessionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/auth/webauthn/login/begin:
     post:
@@ -304,24 +307,28 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: true
+              $ref: "#/components/schemas/WebAuthnLoginBeginRequest"
       responses:
         "200":
-          description: Opzioni `PublicKeyCredentialRequestOptions`
+          description: Identificativo cerimonia e opzioni `PublicKeyCredentialRequestOptions`
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: "#/components/schemas/WebAuthnLoginBeginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/auth/webauthn/login/finish:
     post:
       tags: [AuthInternal]
       operationId: internalFinishWebAuthnLogin
-      summary: Verifica asserzione WebAuthn ed emette/eleva sessione `AAL2`
+      summary: Verifica asserzione WebAuthn, registra evento su `auth_audit_log` ed emette/eleva sessione `AAL2`
       servers:
         - url: https://auth:8443
       security:
@@ -334,8 +341,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: true
+              $ref: "#/components/schemas/WebAuthnLoginFinishRequest"
       responses:
         "200":
           description: Autenticazione AAL2 completata
@@ -343,10 +349,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InternalLoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   # ============================================================================
   # 3.2 Verifier Service (https://verifier:8443, caller: gateway)
@@ -722,14 +732,53 @@ paths:
                 sbom_hash:
                   $ref: "#/components/schemas/SHA256Hex"
       responses:
+        "200":
+          description: Presentazione zkTLS firmata dal Notary MPC-TLS locale (compatibile con `TLSNotaryZKTLSAdapter.sol`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotarizeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
         "501":
           description: Stub Fase 0 — implementazione MPC-TLS in Track 1
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   # ============================================================================
-  # 3.8 Off-Chain Oracle (https://oracle:8443, callers: verifier, gateway)
+  # 3.8 Off-Chain Oracle (https://oracle:8443, callers: verifier, gateway, zk-prover)
   # ============================================================================
+  /v1/oracle/jobs/{jobId}/verification-bundle:
+    get:
+      tags: [OracleInternal]
+      operationId: internalGetVerificationBundle
+      summary: Restituisce in sola lettura il bundle di verifica cachato (attestazioni Ed25519 + hash) usato da `zk-prover` come target HTTPS MPC-TLS 2PC su `oracle-net` senza bucare `verifier-net`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [zk-prover]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/JobIdParam"
+      responses:
+        "200":
+          description: Bundle di verifica del job pronto per la notarizzazione MPC-TLS
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationBundleResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /v1/oracle/analyzers/sync:
     post:
       tags: [OracleInternal]
@@ -1064,7 +1113,7 @@ paths:
     get:
       tags: [OracleInternal]
       operationId: internalListCertificates
-      summary: Ricerca paginata di `CertificateSummary` sanitizzati su `certificate-db`
+      summary: Ricerca paginata di `CertificateSummary` sanitizzati dei repository del `DEVELOPER` autenticato
       servers:
         - url: https://oracle:8443
       security:
@@ -1072,6 +1121,13 @@ paths:
       x-allowed-client-cn: [gateway]
       parameters:
         - $ref: "#/components/parameters/RequestIdHeader"
+        - name: userId
+          in: query
+          required: true
+          description: UUID del `DEVELOPER` autenticato (limita i risultati ai suoi repository)
+          schema:
+            type: string
+            format: uuid
         - name: owner
           in: query
           schema:
@@ -1092,33 +1148,6 @@ paths:
       responses:
         "200":
           description: Lista paginata di certificati sanitizzati
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CertificateListResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /v1/certificates/by-commit/{commitSha}:
-    get:
-      tags: [OracleInternal]
-      operationId: internalGetCertificatesByCommit
-      summary: Elenca i certificati associati a un `commitSha` immutabile
-      servers:
-        - url: https://oracle:8443
-      security:
-        - internalMTLS: []
-      x-allowed-client-cn: [gateway]
-      parameters:
-        - $ref: "#/components/parameters/RequestIdHeader"
-        - $ref: "#/components/parameters/CommitShaParam"
-        - $ref: "#/components/parameters/LimitParam"
-        - $ref: "#/components/parameters/CursorParam"
-      responses:
-        "200":
-          description: Lista paginata dei certificati per commit
           content:
             application/json:
               schema:
@@ -1381,7 +1410,7 @@ components:
       type: apiKey
       in: header
       name: X-Internal-Token
-      description: Segreto condiviso verificato in tempo costante (`hmac.compare_digest`) esclusivamente tra `oracle` e `zk-prover`.
+      description: Segreto condiviso verificato in tempo costante (`hmac.compare_digest`) utilizzato tra `oracle -> zk-prover` e `zk-prover -> zk-notary`.
 
   parameters:
     RequestIdHeader:
@@ -1407,13 +1436,6 @@ components:
       description: Digest SHA-256 esadecimale (64 char lowercase) del `CertificateDocument`
       schema:
         $ref: "#/components/schemas/SHA256Hex"
-    CommitShaParam:
-      name: commitSha
-      in: path
-      required: true
-      description: Commit SHA Git a 40 caratteri esadecimali lowercase
-      schema:
-        $ref: "#/components/schemas/CommitSHA"
     LimitParam:
       name: limit
       in: query
@@ -1601,6 +1623,10 @@ components:
           type: string
           enum: [mock, tlsnotary, stub]
           description: Presente su `zk-prover` (`mock|tlsnotary`) e `zk-notary` (`stub`)
+        notary_address:
+          type: string
+          pattern: "^0x[0-9a-fA-F]{40}$"
+          description: Presente su `zk-notary` (indirizzo ECDSA/secp256k1 del Notary MPC-TLS)
         engineVersion:
           type: string
           description: Presente sui 4 motori di analisi
@@ -1718,6 +1744,107 @@ components:
           $ref: "#/components/schemas/AuthAssuranceLevel"
         hasPasskey:
           type: boolean
+
+    WebAuthnRegisterBeginRequest:
+      type: object
+      required: [userId]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+
+    WebAuthnRegisterBeginResponse:
+      type: object
+      required: [ceremonyId, options]
+      additionalProperties: false
+      properties:
+        ceremonyId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        options:
+          type: object
+          additionalProperties: true
+          description: Payload `PublicKeyCredentialCreationOptions`
+
+    WebAuthnRegisterFinishRequest:
+      type: object
+      required: [userId, sessionToken, ceremonyId, credential, clientIpHash]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+        sessionToken:
+          type: string
+          minLength: 32
+          description: Sessione corrente da elevare in-place (`UPDATE sessions SET aal = 'AAL2'`)
+        ceremonyId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        credential:
+          type: object
+          additionalProperties: true
+          description: Risposta WebAuthn `PublicKeyCredential`
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+        clientIpHash:
+          $ref: "#/components/schemas/SHA256Hex"
+
+    WebAuthnLoginBeginRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        identifier:
+          type: string
+          minLength: 3
+          maxLength: 254
+        sessionToken:
+          type: string
+          minLength: 32
+          description: Sessione `AAL1` opzionale per step-up in-place verso `AAL2`
+
+    WebAuthnLoginBeginResponse:
+      type: object
+      required: [ceremonyId, options]
+      additionalProperties: false
+      properties:
+        ceremonyId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        options:
+          type: object
+          additionalProperties: true
+          description: Payload `PublicKeyCredentialRequestOptions`
+
+    WebAuthnLoginFinishRequest:
+      type: object
+      required: [ceremonyId, credential, clientIpHash]
+      additionalProperties: false
+      properties:
+        ceremonyId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sessionToken:
+          type: string
+          minLength: 32
+          description: Sessione `AAL1` opzionale per step-up in-place (`UPDATE sessions SET aal = 'AAL2'`)
+        credential:
+          type: object
+          additionalProperties: true
+          description: Asserzione WebAuthn `PublicKeyCredential`
+        clientIpHash:
+          $ref: "#/components/schemas/SHA256Hex"
 
     # --- Verifier & Job Lifecycle Domain ---
     ResolveJobRequest:
@@ -1960,6 +2087,16 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/VendoredMatch"
+            sbomVerdict:
+              $ref: "#/components/schemas/Verdict"
+            unpinnedDependencies:
+              type: array
+              items:
+                $ref: "#/components/schemas/UnpinnedDependency"
+            cveFindings:
+              type: array
+              items:
+                $ref: "#/components/schemas/CVEFinding"
             injectionDetected:
               type: boolean
             analyzers:
@@ -2367,6 +2504,66 @@ components:
           contentEncoding: base64
         validLocally:
           type: boolean
+
+    NotarizeResponse:
+      type: object
+      required: [notary_address, transcript_commitment_hex, signature_hex]
+      additionalProperties: false
+      properties:
+        notary_address:
+          type: string
+          pattern: "^0x[0-9a-fA-F]{40}$"
+        transcript_commitment_hex:
+          $ref: "#/components/schemas/EVMHashHex"
+        signature_hex:
+          type: string
+          pattern: "^0x[0-9a-f]{130}$"
+          description: Firma ECDSA/secp256k1 (65 byte, r||s||v) compatibile con `TLSNotaryZKTLSAdapter.sol`
+
+    VerificationBundleResponse:
+      type: object
+      required:
+        - jobId
+        - canonicalRepoUrl
+        - owner
+        - repo
+        - commitSha
+        - sourceDigestSha256
+        - certHashSha256
+        - sbomHashSha256
+        - sbomVerdict
+        - overallVerdict
+        - attestations
+      additionalProperties: false
+      properties:
+        jobId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+        canonicalRepoUrl:
+          type: string
+          format: uri
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        sbomVerdict:
+          $ref: "#/components/schemas/Verdict"
+        overallVerdict:
+          $ref: "#/components/schemas/Verdict"
+        attestations:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/AnalyzerAttestation"
 
     # --- Oracle, Certificates & Runtime Enforcement Monitor Domain ---
     OracleAttestRequest:

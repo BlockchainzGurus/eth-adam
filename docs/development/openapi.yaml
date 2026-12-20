@@ -162,6 +162,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/webauthn/register/finish:
     post:
@@ -180,6 +182,11 @@ paths:
       responses:
         "200":
           description: Passkey registrata e sessione aggiornata ad AAL2
+          headers:
+            Set-Cookie:
+              description: Cookie di sessione firmato (`__Host-session=...; Path=/; HttpOnly; Secure; SameSite=Strict`)
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -190,12 +197,17 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/webauthn/login/begin:
     post:
       tags: [Auth]
       operationId: beginWebAuthnLogin
       summary: Avvia login passwordless o step-up WebAuthn AAL2 (`userVerification=required`)
+      security:
+        - {}
+        - sessionCookie: []
       requestBody:
         required: false
         content:
@@ -219,12 +231,19 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/auth/webauthn/login/finish:
     post:
       tags: [Auth]
       operationId: finishWebAuthnLogin
       summary: Verifica l'asserzione WebAuthn ed emette una sessione AAL2
+      security:
+        - {}
+        - sessionCookie: []
       requestBody:
         required: true
         content:
@@ -235,6 +254,11 @@ paths:
       responses:
         "200":
           description: Autenticazione AAL2 riuscita
+          headers:
+            Set-Cookie:
+              description: Cookie di sessione firmato (`__Host-session=...; Path=/; HttpOnly; Secure; SameSite=Strict`)
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -243,6 +267,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/notifications:
     get:
@@ -543,29 +571,6 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
-  /api/v1/certificates/by-commit/{commitSha}:
-    get:
-      tags: [Certificates]
-      operationId: getCertificatesByCommit
-      summary: Cerca i certificati ancorati corrispondenti a un commit SHA immutabile (DEVELOPER | REQUESTER)
-      security:
-        - sessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/CommitShaParam"
-        - $ref: "#/components/parameters/LimitParam"
-        - $ref: "#/components/parameters/CursorParam"
-      responses:
-        "200":
-          description: Elenco paginato dei certificati associati al commit
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CertificateListResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
   /api/v1/certificates/{certHash}:
     get:
       tags: [Certificates]
@@ -709,13 +714,6 @@ components:
       description: Hash SHA-256 esadecimale (64 char lowercase) del CertificateDocument
       schema:
         $ref: "#/components/schemas/SHA256Hex"
-    CommitShaParam:
-      name: commitSha
-      in: path
-      required: true
-      description: Commit SHA Git a 40 caratteri esadecimali lowercase
-      schema:
-        $ref: "#/components/schemas/CommitSHA"
     LimitParam:
       name: limit
       in: query
@@ -894,6 +892,7 @@ components:
       properties:
         userId:
           type: string
+          format: uuid
         username:
           type: string
         email:
@@ -1052,6 +1051,36 @@ components:
         fileSha256:
           $ref: "#/components/schemas/SHA256Hex"
 
+    UnpinnedDependency:
+      type: object
+      required: [manifestPath, package, specifier]
+      additionalProperties: false
+      properties:
+        manifestPath:
+          type: string
+        package:
+          type: string
+        specifier:
+          type: string
+
+    CVEFinding:
+      type: object
+      required: [vulnerabilityId, packageName, installedVersion, severity]
+      additionalProperties: false
+      properties:
+        vulnerabilityId:
+          type: string
+        packageName:
+          type: string
+        installedVersion:
+          type: string
+        fixedVersion:
+          type: string
+        severity:
+          type: string
+        title:
+          type: string
+
     JobSummary:
       type: object
       required: [jobId, canonicalRepoUrl, owner, repo, commitSha, state, createdAt]
@@ -1107,6 +1136,16 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/VendoredMatch"
+            sbomVerdict:
+              $ref: "#/components/schemas/Verdict"
+            unpinnedDependencies:
+              type: array
+              items:
+                $ref: "#/components/schemas/UnpinnedDependency"
+            cveFindings:
+              type: array
+              items:
+                $ref: "#/components/schemas/CVEFinding"
             injectionDetected:
               type: boolean
             analyzers:

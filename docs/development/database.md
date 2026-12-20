@@ -105,6 +105,8 @@ erDiagram
         uuid id PK
         varchar64 job_id FK
         text kind
+        varchar128 engine_version
+        char64 ruleset_hash
         char40 commit_sha
         char64 source_digest_sha256
         text verdict
@@ -244,7 +246,11 @@ Definita in [init-cert.sh](../../deploy/postgres/init-cert.sh).
 Invariata rispetto al contratto base: `id`, `job_id`, `user_id`, `canonical_repo_url`, `owner`, `repo`, `commit_sha`, `commit_message`, `committed_at`, `source_digest_sha256`, `state` (11 stati PRISM), `confirmation_expires_at`, `expires_at` (`issued_at + 90 days`), `rejection_reason`, `details JSONB`, `created_at`, `updated_at` (trigger `trg_jobs_set_updated_at`).
 
 ### 4.2 Tabella `analyzer_attestations` *(Append-Only — Firme Ed25519)*
-- `id`, `job_id` FK, `kind` (`SAST`|`DAST`|`LLM`), `commit_sha`, `source_digest_sha256`, `verdict`, `report_hash_sha256`, `issued_at`, `signature BYTEA`, `created_at`, `UNIQUE (job_id, kind)`.
+- `id`, `job_id` FK, `kind` (`SAST`|`DAST`|`LLM`)
+- **`engine_version`**: `VARCHAR(128) NOT NULL`, `CHECK (char_length(engine_version) >= 1)`
+- **`ruleset_hash`**: `CHAR(64) NOT NULL`, `CHECK (ruleset_hash ~ '^[0-9a-f]{64}$')`
+- `commit_sha`, `source_digest_sha256`, `verdict`, `report_hash_sha256`, `issued_at`, `signature BYTEA`, `created_at`, `UNIQUE (job_id, kind)`
+- `engine_version` e `ruleset_hash` sono obbligatori per riverificare in modo deterministico la firma Ed25519 di `canonicalAttestationPayload` ([attestation.go](../../src/services/pkg/crypto/attestation.go)) e per individuare i certificati emessi con versioni/regole superate.
 
 ### 4.3 Tabella `analyzer_versions` *(Notifiche aggiornamento analizzatori i\*)*
 - `analyzer_kind`: `TEXT PRIMARY KEY`, `CHECK (analyzer_kind IN ('SBOM', 'SAST', 'DAST', 'LLM'))`
