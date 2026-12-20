@@ -208,15 +208,15 @@ def copy_workspace(src: Path, dst: Path) -> None:
 def generate_cases(
     bundle: dict,
     keys_map: dict[str, bytes],
-) -> list[tuple[str, bool, str]]:
-    """Restituisce lista di (nome, atteso_accettato, contenuto_prover_toml)."""
+) -> list[tuple[str, bool, str | None, str]]:
+    """Restituisce lista di (nome, atteso_accettato, vincolo_atteso, contenuto_prover_toml)."""
     base_keys = [keys_map[k] for k in KINDS]
     base_kps = [ed_decode(keys_map[k]) for k in KINDS]
     base_sigs = fixture_sigs(bundle)
     oldest = min(iso_to_unix(a["issuedAt"]) for a in bundle["attestations"])
     newest = max(iso_to_unix(a["issuedAt"]) for a in bundle["attestations"])
 
-    cases: list[tuple[str, bool, str]] = []
+    cases: list[tuple[str, bool, str | None, str]] = []
 
     def add(
         name: str,
@@ -227,9 +227,12 @@ def generate_cases(
         kps: list[tuple[int, int]] = base_kps,
         old: int = oldest,
         new: int = newest,
+        expected_constraint: str | None = None,
     ) -> None:
+        if not expect_ok and not expected_constraint:
+            raise ValueError(f"caso negativo senza vincolo atteso: {name}")
         cases.append(
-            (name, expect_ok, build_prover_toml(b, sigs, keys_raw, kps, old, new))
+            (name, expect_ok, expected_constraint, build_prover_toml(b, sigs, keys_raw, kps, old, new))
         )
 
     # 1. Accettati
@@ -259,31 +262,33 @@ def generate_cases(
     ]
     add("ok_max", True, b=b_max, sigs=max_sigs, keys_raw=max_keys, kps=max_kps)
 
-    # 2. Rifiutati
-    def mutated_bundle(name: str, fn) -> None:
+    # 2. Rifiutati (ogni caso specifica il vincolo esatto atteso in "Failed constraint")
+    def mutated_bundle(name: str, fn, expected_constraint: str = "ed25519_verify") -> None:
         c = copy.deepcopy(bundle)
         fn(c)
-        add(name, False, b=c)
+        add(name, False, b=c, expected_constraint=expected_constraint)
 
     mutated_bundle("bad_job", lambda c: c.update(jobId="job_fixture-0002"))
     mutated_bundle("bad_commit", lambda c: c.update(commitSha="0" * 40))
     mutated_bundle("bad_source", lambda c: c.update(sourceDigestSha256="0" * 64))
     mutated_bundle("bad_engine", lambda c: c["attestations"][1].update(engineVersion="zap-fixturf"))
     mutated_bundle("bad_report", lambda c: c["attestations"][2].update(reportHashSha256="0" * 64))
+    # +1s resta dentro [oldest, newest], cosi' il rifiuto dipende dalla firma e non dalla finestra temporale.
     mutated_bundle(
         "bad_date",
-        lambda c: c["attestations"][0].update(issuedAt="2026-12-21T10:00:00.123456789Z"),
+        lambda c: c["attestations"][0].update(issuedAt="2026-12-20T10:00:01.123456789Z"),
+        expected_constraint="ed25519_verify",
     )
 
     # bad_sig: scalare alterato
     sigs_bad = copy.deepcopy(base_sigs)
     sigs_bad[0]["s"] = (sigs_bad[0]["s"] + 1) % L
-    add("bad_sig", False, sigs=sigs_bad)
+    add("bad_sig", False, sigs=sigs_bad, expected_constraint="ed25519_verify")
 
     # bad_swap: firme SAST e DAST scambiate
     sigs_swap = copy.deepcopy(base_sigs)
     sigs_swap[0], sigs_swap[1] = sigs_swap[1], sigs_swap[0]
-    add("bad_swap", False, sigs=sigs_swap)
+    add("bad_swap", False, sigs=sigs_swap, expected_constraint="ed25519_verify")
 
     # bad_fail: firma Ed25519 autentica su verdetto FAIL con chiave dichiarata nei valori pubblici
     fail_seed, fail_pk = ed_keygen()
@@ -302,6 +307,7 @@ def generate_cases(
         sigs=sigs_fail,
         keys_raw=[base_keys[0], base_keys[1], fail_pk],
         kps=[base_kps[0], base_kps[1], fail_pt],
+        expected_constraint="ed25519_verify",
     )
 
     # bad_newline: campo firmato Ed25519 contenente '\n' con firma autentica e chiave pubblica
@@ -321,6 +327,7 @@ def generate_cases(
         sigs=sigs_nl,
         keys_raw=[nl_pk, base_keys[1], base_keys[2]],
         kps=[nl_pt, base_kps[1], base_kps[2]],
+        expected_constraint="s[i] >= 0x20",
     )
 
     # bad_forged: firma costruita scegliendo S e h senza chiave privata ([8S]B == [8]R + [8h]A)
@@ -332,18 +339,30 @@ def generate_cases(
     assert ed_mul(8 * s_forge, BASEPOINT) == ed_add(ed_mul(8, r_forge), ed_mul(8 * h_forge, a_pt))
     sigs_forged = copy.deepcopy(base_sigs)
     sigs_forged[0] = {"rx": to_be32(r_forge[0]), "ry": to_be32(r_forge[1]), "s": s_forge}
-    add("bad_forged", False, sigs=sigs_forged)
+    add("bad_forged", False, sigs=sigs_forged, expected_constraint="ed25519_verify")
 
     # bad_key: firma di altra chiave ma chiave vera dichiarata nei valori pubblici
-    add("bad_key", False, sigs=sigs_other, keys_raw=base_keys, kps=kps_other)
+    add(
+        "bad_key",
+        False,
+        sigs=sigs_other,
+        keys_raw=base_keys,
+        kps=kps_other,
+        expected_constraint="compress(key)",
+    )
 
     # bad_keysign: coordinata x opposta (p - x)
     x0, y0 = base_kps[0]
-    add("bad_keysign", False, kps=[(P - x0, y0), base_kps[1], base_kps[2]])
+    add(
+        "bad_keysign",
+        False,
+        kps=[(P - x0, y0), base_kps[1], base_kps[2]],
+        expected_constraint="compress(key)",
+    )
 
     # bad_oldest / bad_newest
-    add("bad_oldest", False, old=oldest + 1)
-    add("bad_newest", False, new=newest - 1)
+    add("bad_oldest", False, old=oldest + 1, expected_constraint="oldest <= t")
+    add("bad_newest", False, new=newest - 1, expected_constraint="oldest <= t")
 
     return cases
 
@@ -368,7 +387,7 @@ def main() -> int:
         copy_workspace(circuit_dir, ws)
         att_dir = ws / "attestation"
 
-        for name, expect_ok, content in cases:
+        for name, expect_ok, expected_constraint, content in cases:
             prover_file = att_dir / f"{name}.toml"
             prover_file.write_text(content, encoding="utf-8")
             proc = subprocess.run(
@@ -382,11 +401,18 @@ def main() -> int:
             )
             prover_file.unlink(missing_ok=True)
             actual_ok = proc.returncode == 0
-            status = "PASS" if actual_ok == expect_ok else "FAIL"
+            if expect_ok:
+                passed = actual_ok
+                detail = "atteso: ACCETTATO"
+            else:
+                has_failed_constraint = "Failed constraint" in proc.stdout
+                has_expected_line = bool(expected_constraint) and expected_constraint in proc.stdout
+                passed = (not actual_ok) and has_failed_constraint and has_expected_line
+                detail = f"vincolo: {expected_constraint}" if passed else f"atteso Failed constraint su '{expected_constraint}'"
+            status = "PASS" if passed else "FAIL"
             label = "ACCETTATO" if actual_ok else "RIFIUTATO"
-            expected_label = "ACCETTATO" if expect_ok else "RIFIUTATO"
-            print(f"[{status}] {name:14s} -> {label:9s} (atteso: {expected_label})")
-            if actual_ok != expect_ok:
+            print(f"[{status}] {name:14s} -> {label:9s} ({detail})")
+            if not passed:
                 failed.append(name)
                 print(proc.stdout, file=sys.stderr)
 
