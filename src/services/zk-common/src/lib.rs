@@ -293,7 +293,7 @@ pub fn eth_signed_hash(digest: &Hash) -> Hash {
 
 /// Firma `r || s || v` (65 byte, `v` in {27, 28}, `s` basso).
 pub fn sign_eip191(key: &SigningKey, digest: &Hash) -> Result<[u8; 65], k256::ecdsa::Error> {
-    let (signature, recovery_id) = key.sign_prehash_recoverable(&eth_signed_hash(digest))?;
+    let (signature, recovery_id) = key.sign_prehash_recoverable(&eth_signed_hash(digest));
     let mut out = [0u8; 65];
     out[..64].copy_from_slice(&signature.to_bytes());
     out[64] = 27 + recovery_id.to_byte();
@@ -309,7 +309,7 @@ pub fn recover_eip191(digest: &Hash, signature: &[u8]) -> Option<Address> {
         _ => return None,
     };
     let rs = Signature::from_slice(rs).ok()?;
-    if rs.normalize_s().is_some() {
+    if rs.normalize_s() != rs {
         return None;
     }
     let key = VerifyingKey::recover_from_prehash(&eth_signed_hash(digest), &rs, recovery_id);
@@ -317,7 +317,7 @@ pub fn recover_eip191(digest: &Hash, signature: &[u8]) -> Option<Address> {
 }
 
 pub fn eth_address(key: &VerifyingKey) -> Address {
-    let point = key.to_encoded_point(false);
+    let point = key.to_sec1_point(false);
     let mut address = [0u8; 20];
     address.copy_from_slice(&keccak256(&point.as_bytes()[1..])[12..]);
     address

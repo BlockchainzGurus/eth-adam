@@ -125,6 +125,12 @@ jobs:
         working-directory: src/services
         run: cargo test --locked --release --workspace
 
+      - name: Audit dipendenze Rust (cargo-audit 0.23.0, eccezioni in src/services/.cargo/audit.toml)
+        working-directory: src/services
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit
+
   solidity-contracts:
     name: solidity-contracts
     runs-on: ubuntu-latest

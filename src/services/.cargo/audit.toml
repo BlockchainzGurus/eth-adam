@@ -1,0 +1,12 @@
+# Eccezioni motivate per cargo-audit (spec Track 1 §4.3).
+[advisories]
+ignore = [
+  # crypto-bigint 0.5.5 (possibili differenze di tempo su dati segreti):
+  # dopo l'upgrade a k256 0.14 resta solo come dipendenza transitiva di tlsn v0.1.0-beta.1,
+  # non aggiornabile da noi.
+  "RUSTSEC-2026-0387",
+  # curve25519-dalek 4.1.3 (bug aritmetico di moltiplicazione scalare nel backend AVX-512):
+  # l'advisory riguarda il backend AVX-512 (solo Rust nightly o flag esplicito);
+  # questo repository usa Rust 1.95.0 stabile senza attivazione AVX-512.
+  "RUSTSEC-2026-0620",
+]
