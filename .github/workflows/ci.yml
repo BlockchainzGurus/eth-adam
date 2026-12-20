@@ -41,12 +41,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install gitleaks CLI
+      - name: Install gitleaks CLI (versione fissata, checksum verificato)
         env:
           GH_TOKEN: ${{ github.token }}
+          GITLEAKS_VERSION: v8.30.1
         run: |
           mkdir -p /tmp/gitleaks
-          gh release download --repo gitleaks/gitleaks --pattern "*_linux_x64.tar.gz" --dir /tmp/gitleaks
+          gh release download "${GITLEAKS_VERSION}" --repo gitleaks/gitleaks \
+            --pattern "*_linux_x64.tar.gz" --pattern "*_checksums.txt" --dir /tmp/gitleaks
+          (cd /tmp/gitleaks && sha256sum --check --ignore-missing ./*_checksums.txt)
           tar -xzf /tmp/gitleaks/*_linux_x64.tar.gz -C /tmp/gitleaks
           sudo install /tmp/gitleaks/gitleaks /usr/local/bin/gitleaks
 
@@ -77,14 +80,50 @@ jobs:
       - name: Run golangci-lint (SWE & gosec)
         uses: golangci/golangci-lint-action@v9
         with:
-          version: latest
+          version: v2.16.0
           working-directory: src/services
 
       - name: Run govulncheck
         working-directory: src/services
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" ./...
+
+  rust-zk-services:
+    name: rust-zk-services
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust 1.95.0 (come src/services/rust-toolchain.toml e zk.Dockerfile)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.95.0
+          components: clippy, rustfmt
+
+      - name: Cache cargo (registry, git e target)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src/services/target
+          key: cargo-${{ runner.os }}-1.95.0-${{ hashFiles('src/services/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-1.95.0-
+
+      - name: Format check
+        working-directory: src/services
+        run: cargo fmt --check
+
+      - name: Clippy (warning = errore)
+        working-directory: src/services
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Test in release (include la sessione MPC-TLS reale tlsn v0.1.0-beta.1)
+        working-directory: src/services
+        run: cargo test --locked --release --workspace
 
   solidity-contracts:
     name: solidity-contracts
@@ -97,12 +136,14 @@ jobs:
 
       - name: Setup Foundry
         uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.11.0
 
       - name: Install dependencies, format check, build, and test
         working-directory: src/contracts
         run: |
-          if [ ! -d lib/forge-std ]; then
-            forge install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts
+          if [ ! -d lib/forge-std ] || [ ! -d lib/openzeppelin-contracts ]; then
+            forge install --no-git foundry-rs/forge-std@v1.18.0 OpenZeppelin/openzeppelin-contracts@v5.7.0
           fi
           forge fmt --check
           forge build
@@ -115,7 +156,7 @@ jobs:
 
       - name: Run Solhint
         working-directory: src/contracts
-        run: npx --yes solhint 'src/**/*.sol'
+        run: npx --yes solhint@6.2.5 'src/**/*.sol'
 
   web-frontend:
     name: web-frontend
@@ -129,10 +170,10 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install, typecheck, build, and audit frontend
+      - name: Install (npm ci da package-lock.json), typecheck, build, and audit frontend
         working-directory: src/web
         run: |
-          npm install --no-fund
+          npm ci --no-fund
           npm run check
           npm run build
           npm audit --audit-level=high
@@ -144,50 +185,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run shellcheck on shell scripts
-        run: shellcheck deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh src/contracts/*.sh .githooks/*
+      - name: Run shellcheck (v0.12.0, stessa versione degli hook) su script e hook
+        run: |
+          docker run --rm -v "${PWD}:/mnt" -w /mnt koalaman/shellcheck:v0.12.0 \
+            deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh src/contracts/*.sh .githooks/*
 
-      - name: Lint contracts deployer Dockerfile
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: src/contracts/Dockerfile
-          config: .hadolint.yaml
-
-      - name: Lint go.Dockerfile
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: src/services/go.Dockerfile
-          config: .hadolint.yaml
-
-      - name: Lint sbom-gen Dockerfile
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: src/services/sbom-gen/Dockerfile
-          config: .hadolint.yaml
-
-      - name: Lint SAST analyzer Dockerfile
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: src/services/analyzers/sast/Dockerfile
-          config: .hadolint.yaml
-
-      - name: Lint DAST analyzer Dockerfile
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: src/services/analyzers/dast/Dockerfile
-          config: .hadolint.yaml
-
-      - name: Lint DAST target Dockerfile
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: src/services/analyzers/dast-target/Dockerfile
-          config: .hadolint.yaml
-
-      - name: Lint web Dockerfile
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: src/web/Dockerfile
-          config: .hadolint.yaml
+      - name: Lint di tutti i Dockerfile (hadolint v2.17.0, incluso src/services/zk.Dockerfile)
+        run: |
+          mapfile -t dockerfiles < <(git ls-files '*Dockerfile*')
+          printf 'hadolint: %s\n' "${dockerfiles[@]}"
+          docker run --rm -v "${PWD}:/app" -w /app hadolint/hadolint:v2.17.0-debian \
+            hadolint --config .hadolint.yaml "${dockerfiles[@]}"
 
       - name: Validate Docker Compose configurations
         run: |

@@ -18,6 +18,7 @@ if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
 fi
 
 has_go=0
+has_rust=0
 has_sol=0
 has_deploy=0
 has_web=0
@@ -28,6 +29,9 @@ for f in "${staged_files[@]}"; do
   case "${f}" in
     src/services/*.go)
       has_go=1
+      ;;
+    src/services/*.rs | src/services/*Cargo.toml | src/services/Cargo.lock | src/services/rust-toolchain.toml)
+      has_rust=1
       ;;
     src/contracts/*.sol)
       has_sol=1
@@ -53,61 +57,75 @@ for f in "${staged_files[@]}"; do
   esac
 done
 
-echo "[pre-commit] 1/7 Secret scan (gitleaks via Docker)..."
+echo "[pre-commit] 1/8 Secret scan (gitleaks via Docker)..."
 docker run --rm \
   -v "${ROOT_DIR}:/repo" \
   -w /repo \
   -e GIT_CONFIG_COUNT=1 \
   -e GIT_CONFIG_KEY_0=safe.directory \
   -e GIT_CONFIG_VALUE_0='*' \
-  ghcr.io/gitleaks/gitleaks:latest protect --staged --redact --verbose
+  ghcr.io/gitleaks/gitleaks:v8.30.1 protect --staged --redact --verbose
 
 if [ "${has_go}" -eq 1 ]; then
-  echo "[pre-commit] 2/7 Go formatting & SWE/security lint (golangci-lint via Docker)..."
+  echo "[pre-commit] 2/8 Go formatting & SWE/security lint (golangci-lint via Docker)..."
   docker run --rm \
     -v "${ROOT_DIR}/src/services:/app" \
     -v eth-adam-go-cache:/go \
     -v eth-adam-golangci-cache:/root/.cache \
     -w /app \
-    golangci/golangci-lint:latest-alpine \
+    golangci/golangci-lint:v2.16.0-alpine \
     sh -c 'unfmt=$(gofmt -l .); if [ -n "$unfmt" ]; then echo "Unformatted Go files:"; echo "$unfmt"; exit 1; fi; golangci-lint run ./...'
 fi
 
+if [ "${has_rust}" -eq 1 ]; then
+  echo "[pre-commit] 3/8 Rust fmt & clippy (rust:1.95-bookworm via Docker)..."
+  # target/ in un volume nominato (CARGO_TARGET_DIR): niente file root-owned nel working tree.
+  docker run --rm \
+    -v "${ROOT_DIR}/src/services:/app" \
+    -v eth-adam-cargo-registry:/usr/local/cargo/registry \
+    -v eth-adam-cargo-git:/usr/local/cargo/git \
+    -v eth-adam-cargo-target:/cache \
+    -e CARGO_TARGET_DIR=/cache/target \
+    -w /app \
+    rust:1.95-bookworm \
+    sh -c 'set -eu; rustup component add clippy rustfmt; cargo fmt --check; cargo clippy --locked --workspace --all-targets -- -D warnings'
+fi
+
 if [ "${has_sol}" -eq 1 ]; then
-  echo "[pre-commit] 3/7 Solidity fmt & solhint (via Docker)..."
+  echo "[pre-commit] 4/8 Solidity fmt & solhint (via Docker)..."
   docker run --rm \
     --entrypoint forge \
     -v "${ROOT_DIR}/src/contracts:/app" \
     -w /app \
-    ghcr.io/foundry-rs/foundry:latest fmt --check
+    ghcr.io/foundry-rs/foundry:v1.11.0 fmt --check
 
   docker run --rm \
     -v "${ROOT_DIR}/src/contracts:/app" \
     -v eth-adam-npm-cache:/root/.npm \
     -w /app \
     node:22-alpine \
-    npx --yes solhint 'src/**/*.sol'
+    npx --yes solhint@6.2.5 'src/**/*.sol'
 fi
 
 if [ "${#sh_files[@]}" -gt 0 ]; then
-  echo "[pre-commit] 4/7 Shell script lint (shellcheck via Docker)..."
+  echo "[pre-commit] 5/8 Shell script lint (shellcheck via Docker)..."
   docker run --rm \
     -v "${ROOT_DIR}:/mnt" \
     -w /mnt \
-    koalaman/shellcheck:stable "${sh_files[@]}"
+    koalaman/shellcheck:v0.12.0 "${sh_files[@]}"
 fi
 
 if [ "${#dockerfiles[@]}" -gt 0 ]; then
-  echo "[pre-commit] 5/7 Dockerfile lint (hadolint via Docker)..."
+  echo "[pre-commit] 6/8 Dockerfile lint (hadolint via Docker)..."
   docker run --rm \
     --entrypoint hadolint \
     -v "${ROOT_DIR}:/app" \
     -w /app \
-    hadolint/hadolint:latest-debian --config .hadolint.yaml "${dockerfiles[@]}"
+    hadolint/hadolint:v2.17.0-debian --config .hadolint.yaml "${dockerfiles[@]}"
 fi
 
 if [ "${has_deploy}" -eq 1 ]; then
-  echo "[pre-commit] 6/7 Docker Compose config validation..."
+  echo "[pre-commit] 7/8 Docker Compose config validation..."
   docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" config --quiet
   docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.cuda.yml" config --quiet
   docker compose --env-file "${ROOT_DIR}/deploy/.env.example" -f "${ROOT_DIR}/deploy/docker-compose.yml" -f "${ROOT_DIR}/deploy/docker-compose.macos.yml" config --quiet
@@ -117,12 +135,13 @@ if [ "${has_deploy}" -eq 1 ]; then
 fi
 
 if [ "${has_web}" -eq 1 ]; then
-  echo "[pre-commit] 7/7 Web frontend typecheck (svelte-check via Docker)..."
+  echo "[pre-commit] 8/8 Web frontend typecheck (npm ci + svelte-check via Docker)..."
+  # npm ci da package-lock.json (versioni esatte, MC-CLU-SBOM-01): senza lockfile il controllo fallisce.
   docker run --rm \
     -v "${ROOT_DIR}/src/web:/app" \
     -v eth-adam-npm-cache:/root/.npm \
     -v eth-adam-web-node-modules:/app/node_modules \
     -w /app \
     node:22-alpine \
-    sh -c 'npm install --no-fund --no-package-lock && npm run check'
+    sh -c 'npm ci --no-fund && npm run check'
 fi

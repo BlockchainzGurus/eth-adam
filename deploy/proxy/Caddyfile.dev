@@ -2,9 +2,11 @@
 	admin off
 }
 
-:443 {
+localhost:443, 127.0.0.1:443 {
 	tls internal
 
+	# Override di sviluppo (Vite HMR dietro Caddy). Come in produzione la CSP dell'HTML è emessa da SvelteKit
+	# (vite.config.ts, opzione `csp`): qui non viene sovrascritta. Gli altri security header restano globali.
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
@@ -13,11 +15,11 @@
 		Cross-Origin-Opener-Policy "same-origin-allow-popups"
 		Cross-Origin-Resource-Policy "same-origin"
 		Permissions-Policy "camera=(), geolocation=(), microphone=()"
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 		-Server
 	}
 
 	handle /api/* {
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 		request_body {
 			max_size 1MB
 		}
@@ -26,6 +28,7 @@
 
 	# Espone solo JSON-RPC read-only tramite rpc-proxy per la verifica client-side via viem
 	handle /rpc {
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 		request_body {
 			max_size 16KB
 		}

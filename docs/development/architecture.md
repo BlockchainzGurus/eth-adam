@@ -8,7 +8,7 @@ I contratti operativi e la ripartizione delle attività per lo sviluppo in paral
 
 ## 1. Panoramica & Obiettivi di Secure Design
 
-**eth-adam** separa nettamente i due ruoli previsti dal dominio: un **`DEVELOPER`** autenticato può sottomettere un repository GitHub (pubblico o privato tramite token fine-grained fornito *on-demand* e trattenuto esclusivamente in RAM) fissato a un commit SHA immutabile, monitorare i propri job e revocare i propri certificati; un **`REQUESTER`** autenticato può **solo** consultare e scaricare certificati e SBOM sanitizzati (inclusi quelli relativi a repository privati, strettamente privi di codice sorgente, snippet o PAT) e verificarli in autonomia on-chain. Il sistema genera la SBOM in formato CycloneDX rilevando eventuale *vendored code* (tracciato come avviso esplicito non bloccante), esegue tre analisi di sicurezza eterogenee secondo un'architettura ibrida **SAST-first → Shieldstral-guarded LLM** (**SAST** e **LLM** agnostici rispetto al linguaggio; **DAST v1** mirato a webapp Python Flask/FastAPI/ecc. tramite il sidecar isolato `dast-target`), raccoglie attestazioni crittografiche firmate, produce una prova Zero-Knowledge verificabile on-chain, applica un **Runtime Enforcement Monitor** e ancora su **Hyperledger Besu** gli hash di `CertificateDocument`, SBOM, commit (`bytes32` zero-left-padded) e `sourceDigest` insieme allo stato di validità (`expiresAt`, `revoked`). Il client web verifica in autonomia tutti e quattro gli hash scaricati direttamente contro la blockchain via `/rpc` (`rpc-proxy` read-only).
+**eth-adam** separa nettamente i due ruoli previsti dal dominio: un **`DEVELOPER`** autenticato può sottomettere un repository GitHub (pubblico o privato tramite token fine-grained fornito *on-demand* e trattenuto esclusivamente in RAM) fissato a un commit SHA immutabile, monitorare i propri job e revocare i propri certificati; un **`REQUESTER`** autenticato può **solo** consultare e scaricare certificati e SBOM sanitizzati (inclusi quelli relativi a repository privati, strettamente privi di codice sorgente, snippet o PAT) e verificarli in autonomia on-chain. Il sistema genera la SBOM in formato CycloneDX rilevando eventuale *vendored code* (tracciato come avviso esplicito non bloccante), esegue tre analisi di sicurezza eterogenee secondo un'architettura ibrida **SAST-first → Shieldstral-guarded LLM** (**SAST** e **LLM** agnostici rispetto al linguaggio; **DAST v1** mirato a webapp Python Flask/FastAPI/ecc. tramite il sidecar isolato `dast-target`), raccoglie attestazioni crittografiche firmate, produce, tramite una sessione MPC-TLS locale, una firma di attestazione del notary verificabile on-chain (non una verifica ZK on-chain: vedi [ADR-01](#5-adr-01-zktls-mpc-tls-locale-tlsn-v010-beta1--adapter-ecdsa-on-chain--predisposizione-zkvm)), applica un **Runtime Enforcement Monitor** e ancora su **Hyperledger Besu** gli hash di `CertificateDocument`, SBOM, commit (`bytes32` zero-left-padded) e `sourceDigest` insieme allo stato di validità (`expiresAt`, `revoked`). Il client web verifica in autonomia tutti e quattro gli hash scaricati direttamente contro la blockchain via `/rpc` (`rpc-proxy` read-only).
 
 Nella fase di analisi, `SBOM`, `DAST` e `SAST` partono in parallelo sullo snapshot *read-only* (`/work/shared-snapshots/<jobId>`); al termine della `SAST` deterministica (`Semgrep` + `Bandit`), il modulo `LLM Analyzer` riceve sia i file di codice privati di commenti/stringhe (AST stripping) sia le evidenze strutturate `SASTFindings` e l'eventuale flag `vendoredCodeDetected` per correlarli ed effettuare un audit semantico indipendente (logica applicativa, access control, backdoor multi-file). L'intero payload combinato (`UNTRUSTED_CODE` + `UNTRUSTED_SAST_EVIDENCE`) viene obbligatoriamente verificato dal guardrail locale **Shieldstral-1.0-3B** (*fail-closed*) prima di qualunque chiamata verso Gemini; inoltre l'attestazione firmata dell'LLM può confermare o aggravare il rischio (`PASS -> FAIL`), ma **non può mai sovrascrivere né declassare un `FAIL` deterministico della SAST**.
 
@@ -17,11 +17,11 @@ Nella fase di analisi, `SBOM`, `DAST` e `SAST` partono in parallelo sullo snapsh
 | Criterio | Scelta progettuale in `eth-adam` |
 | :--- | :--- |
 | **Distributed & Redundant** | Rete privata **Hyperledger Besu QBFT a 4 nodi validatori** ($3f+1$, tollera fino a 1 nodo guasto o bizantino); worker di analisi e gateway containerizzati e replicabili senza stato locale persistente tra job. |
-| **Diverse** | **Diversity degli analizzatori** (SAST deterministico Semgrep + Bandit, DAST black-box OWASP ZAP su webapp Python in `dast-target`, analisi semantica ibrida SAST-guided + audit indipendente LLM con Gemini + guardrail Shieldstral senza potere di override sulla SAST) e **diversity tecnologica** (*polyglot stack*: **12 microservizi Go 1.27** incluso `zk-prover`, container ufficiale Rust PSE `tlsn/notary-server:v0.1.0-alpha.12` per `zk-notary`, Solidity per on-chain, TypeScript/Svelte 5 per frontend; zero Python nel control plane). |
-| **Isolation** | Segmentazione in **8 reti Docker**: **6 reti `internal: true`** (`auth-net`, `verifier-net`, `dast-sandbox-net`, `oracle-net`, `cert-net`, `chain-net`), più `edge-net` e `egress-net`; **2 istanze PostgreSQL 19 fisicamente separate** (accessibili solo ad `auth` e `oracle`); chiavi e certificati mTLS montati per singolo servizio (`./certs/<svc>/`, mai `ca.key`; `./keys/{sast,dast,llm}` separati da `./keys/pub`); `oracle` isolato da `verifier-net`; container non-root `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`. |
+| **Diverse** | **Diversity degli analizzatori** (SAST deterministico Semgrep + Bandit, DAST black-box OWASP ZAP su webapp Python in `dast-target`, analisi semantica ibrida SAST-guided + audit indipendente LLM con Gemini + guardrail Shieldstral senza potere di override sulla SAST) e **diversity tecnologica** (*polyglot stack*: **11 microservizi Go 1.27** + **2 servizi Rust** `zk-prover` e `zk-notary` (crate `tlsn` `v0.1.0-beta.1`), Solidity per on-chain, TypeScript/Svelte 5 per frontend; zero Python nel control plane). |
+| **Isolation** | Segmentazione in **8 reti Docker**: **6 reti `internal: true`** (`auth-net`, `verifier-net`, `dast-sandbox-net`, `oracle-net`, `cert-net`, `chain-net`), più `edge-net` e `egress-net`; **2 istanze PostgreSQL 19 fisicamente separate** (accessibili solo ad `auth` e `oracle`); chiavi e certificati mTLS montati per singolo servizio (`./certs/<svc>/`, mai `ca.key`; `./keys/{sast,dast,llm}` separati da `./keys/pub`; `ADMIN_SIGNER_PRIVATE_KEY` solo nel job one-shot `contract-deployer`, `ZK_NOTARY_PRIVATE_KEY` solo in `zk-notary`); `oracle` isolato da `verifier-net`; container non-root `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`. |
 | **Monitoring** | **Runtime Enforcement Monitor** in Go interposto come checkpoint obbligatorio tra Off-Chain Oracle e Besu (`registerCertificate` con `ORACLE_ROLE` e `revokeCertificate` con `REVOKER_ROLE`); **watchdog/reaper** periodico in `oracle` per timeout e scadenze; **audit log append-only** su Identity DB e `analyzer_attestations` append-only + `UPDATE` a livello di colonna su `certificates` in Certificate DB. |
 | **Obfuscation / Information Hiding** | Error masking custom senza stacktrace o dettagli DB verso il client; AST stripping di commenti e stringhe letterali prima dell'invio all'LLM; rimozione di `.git` e credenziali prima della distribuzione ai worker; certificati e SBOM sanitizzati (privi di snippet e sorgenti, anche per repo privati); nessun sorgente, PAT o SBOM in chiaro su blockchain (solo digest crittografici). |
-| **Standard & Linee Guida** | Principi **Saltzer & Schroeder** (*Least Privilege*, *Complete Mediation*, *Separation of Privilege*, *Fail-Safe Defaults*), **OWASP**, linee guida **Sommerville**, **OpenZeppelin v5.7.x**, **EthTrust SL v2**, **Solhint** + **Remix Solidity Analyzer**, modellazione a catene di Markov e verifica formale in **PRISM**. |
+| **Standard & Linee Guida** | Principi **Saltzer & Schroeder** (*Least Privilege*, *Complete Mediation*, *Separation of Privilege*, *Fail-Safe Defaults*), **OWASP**, linee guida **Sommerville**, **OpenZeppelin v5.7.0**, **EthTrust SL v2**, **Solhint** + **Remix Solidity Analyzer**, modellazione a catene di Markov e verifica formale in **PRISM**. |
 
 ---
 
@@ -32,18 +32,18 @@ Il sistema è progettato per funzionare in modo uniforme su **macOS (Apple Silic
 | Layer | Tecnologia scelta | Versione target | Ruolo e note di sicurezza |
 | :--- | :--- | :--- | :--- |
 | **Blockchain privata** | **Hyperledger Besu** | `26.12.0` (`hyperledger/besu:26.12.0`) | Rete QBFT privata a 4 validatori in Docker; `genesis.json` allineato a `evm_version` di Foundry (`cancun`). |
-| **Smart Contract** | **Solidity + Foundry** | `Solidity 0.8.28`, `Foundry` | Compilazione, unit/fuzz test (`forge test`), conformità **EthTrust SL v2**, check statici con **Solhint** e **Remix Solidity Analyzer**. |
-| **Librerie Solidity** | **OpenZeppelin + Verifier ZK** | `OZ v5.7.x`, `IZKVerifier` | `AccessControl` (`ORACLE_ROLE` / `REVOKER_ROLE` / `PAUSER_ROLE` / `DEFAULT_ADMIN_ROLE`), `Pausable`, `isValid()`, `sourceDigest`, scadenza e revoca on-chain. |
-| **Backend Microservizi** | **Go (Golang)** | `Go 1.27` | **12 microservizi Go 1.27** (`gateway`, `auth`, `verifier`, `sbom-gen`, `sast-analyzer`, `dast-analyzer`, `dast-target`, `llm-analyzer`, `zk-prover`, `oracle`, `monitor`, `rpc-proxy`); `CGO_ENABLED=0`, immagini `gcr.io/distroless/static-debian12:nonroot`, mTLS nativo (`pkg/mtls` + `RequireClientCN`). Zero Python nel control plane. |
+| **Smart Contract** | **Solidity + Foundry** | `Solidity 0.8.28`, `Foundry v1.11.0` | Compilazione, unit/fuzz test (`forge test`), conformità **EthTrust SL v2**, check statici con **Solhint** e **Remix Solidity Analyzer**. |
+| **Librerie Solidity** | **OpenZeppelin + Verifier ZK** | `OZ v5.7.0`, `forge-std v1.18.0`, `IZKVerifier` | `AccessControl` (`ORACLE_ROLE` / `REVOKER_ROLE` / `PAUSER_ROLE` / `DEFAULT_ADMIN_ROLE`), `Pausable`, `isValid()`, `sourceDigest`, scadenza e revoca on-chain. |
+| **Backend Microservizi** | **Go (Golang)** | `Go 1.27` | **11 microservizi Go 1.27** (`gateway`, `auth`, `verifier`, `sbom-gen`, `sast-analyzer`, `dast-analyzer`, `dast-target`, `llm-analyzer`, `oracle`, `monitor`, `rpc-proxy`); `CGO_ENABLED=0`, immagini `gcr.io/distroless/static-debian12:nonroot`, mTLS nativo (`pkg/mtls` + `RequireClientCN`). Zero Python nel control plane. |
 | **Librerie Go chiave** | `go-ethereum`, `jackc/pgx/v5`, `google.golang.org/genai`, `golang.org/x/crypto` | `pgx/v5`, latest | Binding `abigen` per Besu, query SQL parametrizzate e transazioni ACID, client Gemini SDK ufficiale, hashing password **Argon2id**. |
-| **Layer ZK (astratto)** | **zkTLS** (`zk-prover` Go 1.27 + **`ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`**) / **zkVM** (estensione opzionale) | `Go 1.27` + `Rust PSE` | Isolato su `oracle-net` (`internal: true`, zero `egress-net`) dietro `ZKProver` / `IZKVerifier` (`TLSNotaryZKTLSAdapter.sol` + `MockZKVerifier.sol`; dettagli in [ADR-01](#5-adr-01-zktls-mpc-tls-locale-tlsnotary--predisposizione-zkvm)). |
+| **Layer ZK (astratto)** | **zkTLS** (`zk-prover` + `zk-notary`, workspace Rust in `src/services/`) / **zkVM** (estensione opzionale) | `Rust 1.95`, `tlsn v0.1.0-beta.1` (tag Git, non su crates.io) | Isolato su `oracle-net` (`internal: true`, zero `egress-net`), mTLS TLS 1.3 con `CN` obbligatorio (`oracle` -> `zk-prover` -> `zk-notary`), immagine `distroless/cc-debian12:nonroot` da `src/services/zk.Dockerfile`; on-chain `TLSNotaryZKTLSAdapter.sol` (firma ECDSA EIP-191 del notary) o `MockZKVerifier.sol` dietro `IZKVerifier`; dettagli in [ADR-01](#5-adr-01-zktls-mpc-tls-locale-tlsn-v010-beta1--adapter-ecdsa-on-chain--predisposizione-zkvm). |
 | **Web App Frontend** | **TypeScript + Svelte 5 / SvelteKit** | `TypeScript 6`, `Svelte 5.61.x`, `SvelteKit 3`, `Vite 8`, `viem` | Containerizzata dietro Caddy HTTPS; CSP stretta; cookie `HttpOnly; Secure; SameSite=Strict`; verifica hash indipendente lato client via `/rpc` (`rpc-proxy`). |
-| **Reverse Proxy & Reti** | **Caddy 2 + `rpc-proxy`** | `caddy:2-alpine` + Go distroless | Caddy termina HTTPS su `edge-net` (CSP, payload max_size, routing `/api/*` -> `gateway`, `/rpc` -> `rpc-proxy`, `/` -> `web`); `rpc-proxy` (`edge-net` + `chain-net`) filtra Besu in sola lettura. |
-| **Database (x2 separati)** | **PostgreSQL** (`identity-db` + `certificate-db`) | `PostgreSQL 19` (`postgres:19`) | Due istanze isolate su `auth-net` e `cert-net` con schema ibrido (colonne relazionali + `BYTEA` `raw_json` + `JSONB`), `uuidv7()`, `UPDATE` a livello di colonna su `certificates`, senza CAS esterno ([ADR-02](#6-adr-02-persistenza-ibrida-postgresql-19-bytea--jsonb-vs-nosql--cas-esterno)). |
+| **Reverse Proxy & Reti** | **Caddy 2 + `rpc-proxy`** | `caddy:2.11.9-alpine` + Go distroless | Caddy termina HTTPS su `edge-net` (security header globali, `CSP` `default-src 'none'` solo su `/api/*` e `/rpc`, payload max_size, routing `/api/*` -> `gateway`, `/rpc` -> `rpc-proxy`, `/` -> `web`); la CSP dell'HTML con nonce la emette SvelteKit. `rpc-proxy` (`edge-net` + `chain-net`) filtra Besu in sola lettura con failover su `besu-node-2` (`BESU_RPC_FALLBACK_URL`). |
+| **Database (x2 separati)** | **PostgreSQL** (`identity-db` + `certificate-db`) | `PostgreSQL 19` (`postgres:19.0`) | Due istanze isolate su `auth-net` e `cert-net` con schema ibrido (colonne relazionali + `BYTEA` `raw_json` + `JSONB`), `uuidv7()`, `UPDATE` a livello di colonna su `certificates`, senza CAS esterno ([ADR-02](#6-adr-02-persistenza-ibrida-postgresql-19-bytea--jsonb-vs-nosql--cas-esterno)). |
 | **SBOM & Vendored Check** | **Syft + Trivy (offline DB) + Go Hasher** | `syft:v1.26.1`, `trivy:0.63.0` | Container air-gapped dedicato (`sbom-gen/Dockerfile`): pre-flight lockfile/pinning (`MC-CLU-SBOM-01`), CycloneDX 1.6, vendored-code SHA-256 (`AC-INT-SBOM-01`) e scan CVE offline (`sbomVerdict = FAIL` su unpinned o CVE `HIGH`/`CRITICAL`). |
-| **SAST** | **Semgrep + Bandit** | Latest pinned (digest) | Esecuzione *language-agnostic* con `--disable-nosem` e `--ignore-nosec`, container senza egress, firma crittografica del report + esportazione evidenze `SASTFinding`. |
-| **DAST** | **OWASP ZAP + `dast-target`** | Latest pinned (digest) | Perimetro v1: **webapp Python** avviata dal container fisso non-root `dast-target` su `dast-sandbox-net` (`internal: true`, zero `docker.sock`) + baseline/API scan + firma Ed25519 del report (poiché DAST è *fail-closed*, in v1 solo webapp Python possono raggiungere `CERTIFIED`). |
-| **LLM + Guardrail** | **Tree-sitter + Shieldstral-1.0-3B + Gemini API** | `Shieldstral 1.0 3B` | Audit *language-agnostic* **SAST-guided + audit semantico indipendente**: strip AST deterministico -> screening completo dell'intero payload (`codeSlice` + `SASTFindings`/snippet) via Shieldstral (*fail-closed*) -> Gemini structured JSON + firma Ed25519 (senza potere di override su SAST `FAIL`). |
+| **SAST** | **Semgrep + Bandit** | Versioni esatte (`==`) nel Dockerfile | Esecuzione *language-agnostic* con `--disable-nosem` e `--ignore-nosec`, container senza egress, firma crittografica del report + esportazione evidenze `SASTFinding`. |
+| **DAST** | **OWASP ZAP + `dast-target`** | Tag ZAP esatto; framework Python di `dast-target` con `==` | Perimetro v1: **webapp Python** avviata dal container fisso non-root `dast-target` su `dast-sandbox-net` (`internal: true`, zero `docker.sock`) + baseline/API scan + firma Ed25519 del report (poiché DAST è *fail-closed*, in v1 solo webapp Python possono raggiungere `CERTIFIED`). |
+| **LLM + Guardrail** | **Tree-sitter + Shieldstral-1.0-3B + Gemini API** | `Shieldstral 1.0 3B` | Audit *language-agnostic* **SAST-guided + audit semantico indipendente**: strip AST deterministico -> screening completo dell'intero payload (`codeFiles` + `SASTFindings`/snippet, serializzati con `json.Marshal` che escapa `<` e `>`) via Shieldstral (*fail-closed*) -> Gemini structured JSON + firma Ed25519 (senza potere di override su SAST `FAIL`). |
 | **Verifica Formale** | **PRISM** | Latest | Catena di Markov (`.pm`, `.pctl` da realizzare in Track 4) allineata 1:1 agli stati del `RuntimeEnforcementMonitor` per verificare Safety e Guarantee/Response. |
 
 ### 2.1 Pattern Cross-Platform per Shieldstral-1.0-3B
@@ -73,14 +73,15 @@ Le due istanze (`identity-db` su `auth-net` e `certificate-db` su `cert-net`) no
 ```text
 eth-adam/
 ├── README.md
-├── .githooks/                              # Git hooks nativi via Docker (commit-msg, pre-commit, pre-push)
+├── .githooks/                              # Git hooks nativi via Docker (commit-msg, pre-commit 8 controlli, pre-push)
 ├── .gitleaksignore                         # Eccezioni documentate per falsi positivi gitleaks
 ├── .hadolint.yaml                          # Regole linting/security per i Dockerfile
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                          # Pipeline CI/CD bloccante (build, lint, govulncheck, forge, web)
+│       └── ci.yml                          # Pipeline CI/CD bloccante (7 job: Go, Rust, forge, web, infra, gitleaks, commit)
 ├── scripts/
-│   └── check-commit-msg.sh                 # Validatore locale/CI Conventional Commits
+│   ├── check-commit-msg.sh                 # Validatore locale/CI Conventional Commits
+│   └── compute-source-digest.sh            # Ricalcolo lato REQUESTER di sourceDigestSha256 (stesso algoritmo di ComputeSourceDigest)
 ├── docs/
 │   ├── development/
 │   │   ├── architecture.md                 # Questo documento (architettura, struttura, UML, ADR)
@@ -97,26 +98,24 @@ eth-adam/
 │   ├── risk_assessment/
 │   └── threat model/
 ├── deploy/                                 # Orchestrazione e configurazioni di deploy alla root
-│   ├── .env.example                        # Template variabili d'ambiente
-│   ├── docker-compose.yml                  # Stack base (Besu QBFT x4, 2x PostgreSQL 19, Go services, rpc-proxy, dast-target, Web, ZK)
+│   ├── .env.example                        # Template variabili d'ambiente (placeholder CHANGE_ME_*, riempiti da setup.sh)
+│   ├── docker-compose.yml                  # Stack base (Besu QBFT x4, 2x PostgreSQL 19, 11 servizi Go, 2 servizi Rust zk-*, snapshots-init, contract-deployer, Web)
 │   ├── docker-compose.cuda.yml             # Override Linux/Windows CUDA (container vLLM + Shieldstral)
 │   ├── docker-compose.macos.yml            # Override macOS Apple Silicon (host.docker.internal -> Metal)
 │   ├── docker-compose.dev.yml              # Override dev con hot-reload ibrido (Docker Compose Watch)
 │   ├── besu/
 │   │   ├── genesis.json                    # Configurazione catena QBFT privata
 │   │   └── nodes/                          # Chiavi e configurazioni node-1 .. node-4
-│   ├── tlsnotary/
-│   │   └── notary-config.yaml              # Configurazione ufficiale notary-server:v0.1.0-alpha.12 (TLS + secp256k1)
 │   ├── postgres/
 │   │   ├── docker-entrypoint-tls.sh        # Wrapper cross-platform permessi chiavi TLS per utente postgres
 │   │   ├── pg_hba.conf                     # Rifiuto TCP in chiaro (hostnossl reject) + hostssl scram-sha-256
 │   │   ├── init-identity.sh                # Schema users/sessions/auth_audit_log + ruolo append-only
 │   │   └── init-cert.sh                    # Schema jobs/analyzer_attestations/sboms/certificates + least-privilege
 │   ├── proxy/
-│   │   ├── Caddyfile                       # TLS termination, CSP stretta, body limits, routing /api e /rpc (-> rpc-proxy)
-│   │   └── Caddyfile.dev                   # Override dev per Vite HMR (script unsafe-inline + ws:/wss:)
+│   │   ├── Caddyfile                       # TLS termination, security header globali, CSP default-src 'none' su /api e /rpc, body limits
+│   │   └── Caddyfile.dev                   # Override dev per Vite HMR (stessa struttura: la CSP dell'HTML resta quella di SvelteKit)
 │   └── scripts/
-│       ├── setup.sh                        # Setup cross-platform (CA isolata, certs/<svc>/ 65532-safe, notary.key PKCS#8 PEM, keys/, Besu bootnode)
+│       ├── setup.sh                        # Setup cross-platform idempotente (CA isolata, certs/<svc>/ 65532-safe, keys/, chiavi dev admin/oracle/revoker/notary, migrazione .env, pulizia orfani)
 │       └── run-shieldstral-macos.sh        # Avvio nativo Shieldstral con accelerazione Metal su macOS
 └── src/
     ├── contracts/                          # Progetto Foundry (Solidity 0.8.28, OZ v5, Solhint)
@@ -128,21 +127,27 @@ eth-adam/
     │   │   │   └── IZKVerifier.sol         # Astrazione comune per TLSNotaryZKTLSAdapter (zkTLS) o futura zkVM
     │   │   ├── CertificateRegistry.sol     # Registro 90gg, onlyOracle, REVOKER_ROLE, isValid()
     │   │   └── verifiers/
-    │   │       ├── TLSNotaryZKTLSAdapter.sol # Verifica secp256k1 su Header BCS 54B + Merkle proof (tlsn v0.1.0-alpha.12)
+    │   │       ├── TLSNotaryZKTLSAdapter.sol # Verifica ECDSA EIP-191 della firma del notary sul digest vincolato al dominio (~60 righe)
     │   │       └── MockZKVerifier.sol      # Adapter mock per test/sviluppo locale (ZKTLS_MODE=mock)
     │   ├── script/
-    │   │   └── Deploy.s.sol                # Script deploy su Besu QBFT
+    │   │   └── Deploy.s.sol                # Deploy su Besu QBFT con ADMIN_SIGNER_PRIVATE_KEY; ZKTLS_MODE solo mock|tlsnotary (fail-closed)
     │   └── test/
     │       ├── CertificateRegistry.t.sol   # Unit + fuzz test Foundry
-    │       └── TLSNotaryZKTLSAdapter.t.sol # Unit + fuzz test Header BCS & Merkle proof
+    │       ├── Deploy.t.sol                # Test dello script di deploy (ruoli, modalità ZKTLS, indirizzi)
+    │       └── TLSNotaryZKTLSAdapter.t.sol # Unit + fuzz test del digest, della firma EIP-191 e dei vettori della fixture condivisa
     ├── services/
     │   ├── go.mod                          # Modulo Go 1.27 congelato (pgx/v5, x/crypto, go-webauthn, go-ethereum, genai)
     │   ├── go.sum                          # Checksum dipendenze condivise
-    │   ├── go.Dockerfile                   # Dockerfile multi-stage distroless condiviso per i 12 servizi Go
+    │   ├── go.Dockerfile                   # Dockerfile multi-stage distroless condiviso per i servizi Go
+    │   ├── Cargo.toml / Cargo.lock         # Workspace Rust (edition 2024, membri zk-common, zk-prover, zk-notary); Cargo.lock committato
+    │   ├── rust-toolchain.toml             # Rust 1.95.0 con clippy e rustfmt
+    │   ├── zk.Dockerfile                   # Multi-stage rust:1.95-bookworm -> distroless/cc-debian12:nonroot (ARG SERVICE=zk-prover|zk-notary)
+    │   ├── .dockerignore                   # Esclude target/ dal contesto di build
+    │   ├── testdata/zktls/                 # Fixture condivisa Go/Rust/Solidity (bundle.json, chiavi pubbliche, expected.json)
     │   ├── .golangci.yml                   # Linter SWE & sicurezza (gosec, gocyclo, revive, bodyclose)
     │   ├── pkg/                            # Librerie Go condivise
     │   │   ├── mtls/                       # Caricamento certificati CA, client/server mTLS e RequireClientCN
-    │   │   ├── crypto/                     # Firme attestazioni, SHA-256 canonico, CommitSHAToBytes32Hex
+    │   │   ├── crypto/                     # Firme attestazioni, SHA-256 canonico, CommitSHAToBytes32Hex, ComputeSourceDigest (sourcedigest.go), VerifyGitTree (gittree.go)
     │   │   ├── validate/                   # Sanitizzazione input, URL canonicalizer SSRF e validazione SHA
     │   │   ├── schema/                     # Tipi condivisi (Job, CertificateDocument, ProofResponse, SBOM)
     │   │   └── errors/                     # Errori sicuri senza leak verso il client
@@ -156,17 +161,19 @@ eth-adam/
     │   │   ├── dast/                       # Dockerfile + Go runner OWASP ZAP contro dast-target + signer
     │   │   ├── dast-target/                # Dockerfile + runner sandbox fisso non-root per webapp Python su dast-sandbox-net
     │   │   └── llm/                        # Go: AST strip -> Shieldstral guardrail -> Gemini + signer
-    │   ├── zk-prover/                      # Microservizio Go 1.27 distroless (oracle-net, zero egress): MockProver | TLSNotaryProver
-    │   │   ├── main.go                     # mTLS RequireClientCN(["oracle"]) + X-Internal-Token constant-time
-    │   │   ├── prover.go                   # Strategy Pattern Prover (MockProver / TLSNotaryProver)
-    │   │   └── main_test.go                # Test unitari strategia, auth token, mTLS e validazione input
-    │   ├── oracle/                         # Off-Chain Oracle (Go): verifica firme/digest, storage CertDB, watchdog/reaper, client ZK/Monitor
+    │   ├── zk-common/                      # Crate Rust: mTLS TLS 1.3 con verifica del CN, tipi JSON condivisi, Keccak-256 e firma EIP-191 (k256)
+    │   ├── zk-prover/                      # Servizio Rust (oracle-net, zero egress): ZKTLS_MODE=mock | tlsnotary; accetta solo CN=oracle su /prove
+    │   │   └── src/{main.rs,prover.rs}     # POST /prove (mock deterministico o sessione MPC-TLS verso zk-notary e oracle:8444)
+    │   ├── zk-notary/                      # Servizio Rust (oracle-net, zero egress): Verifier MPC-TLS 2PC; accetta solo CN=zk-prover su GET /session
+    │   │   └── src/{main.rs,verifier.rs}   # Verifica transcript, 3 firme Ed25519 e match degli hash; firma EIP-191 con ZK_NOTARY_PRIVATE_KEY
+    │   ├── oracle/                         # Off-Chain Oracle (Go): verifica firme/digest, storage CertDB, watchdog/reaper, client ZK/Monitor; listener :8444 mTLS TLS 1.2 per il solo bundle
     │   └── monitor/                        # Runtime Enforcement Monitor (Go): Safety, Guarantee & tx Besu (register + revoke)
     └── web/                                # Svelte 5 / SvelteKit 3 / Vite 8 + TypeScript 6 + viem
         ├── Dockerfile
         ├── package.json
+        ├── package-lock.json               # Versioni esatte (npm ci in Dockerfile, CI e hook)
         ├── tsconfig.json
-        ├── vite.config.ts
+        ├── vite.config.ts                  # Opzione csp di SvelteKit (nonce) passata a sveltekit(...); niente svelte.config.js (SvelteKit 3)
         └── src/
             ├── app.html
             ├── lib/
@@ -179,7 +186,7 @@ eth-adam/
 
 La specifica operativa completa (stato attuale, task rimanenti, mock per sviluppo isolato, milestone di integrazione e *Definition of Done*) è in [work-division.md](./work-division.md):
 
-1. **Blockchain & ZK**: `deploy/besu/`, `deploy/tlsnotary/`, `src/contracts/` (Foundry, OpenZeppelin, Solhint/Remix, EthTrust SL v2) e `src/services/zk-prover/`.
+1. **Blockchain & ZK**: `deploy/besu/`, `src/contracts/` (Foundry, OpenZeppelin, Solhint/Remix, EthTrust SL v2) e il workspace Rust `src/services/{zk-common,zk-prover,zk-notary}`.
 2. **Auth, Gateway, RPC Proxy & Frontend**: `deploy/proxy/`, `deploy/postgres/init-identity.sh`, `src/services/{auth,gateway,rpc-proxy}` e `src/web/` (Svelte 5 + verifica `viem`).
 3. **Verifier, SBOM & Analizzatori**: `src/services/{verifier,sbom-gen,analyzers/{sast,dast,dast-target,llm}}`, `deploy/docker-compose.{cuda,macos}.yml` e script Shieldstral.
 4. **Oracle, Runtime Monitor & Verifica Formale**: `deploy/postgres/init-cert.sh`, `src/services/{oracle,monitor,pkg}`, `docs/formal/` (PRISM) e `deploy/scripts/setup.sh`.
@@ -233,9 +240,9 @@ flowchart TB
     end
 
     subgraph oracle_net ["oracle-net (internal: true)"]
-        Oracle["Off-Chain Oracle\n(Go + Notifiche + Watchdog/Reaper)"]
-        ZKProver["ZK Prover Service\n(Go 1.27 distroless, mTLS + X-Internal-Token)"]
-        ZKNotary["Local ZK Notary\n(tlsn/notary-server:v0.1.0-alpha.12, Rust PSE)"]
+        Oracle["Off-Chain Oracle\n(Go + Notifiche + Watchdog/Reaper)\n:8443 mTLS 1.3 / :8444 mTLS 1.2 (solo bundle)"]
+        ZKProver["ZK Prover\n(Rust tlsn v0.1.0-beta.1, distroless/cc)\naccetta solo CN=oracle"]
+        ZKNotary["Local ZK Notary\n(Rust tlsn v0.1.0-beta.1, distroless/cc)\naccetta solo CN=zk-prover"]
         Monitor["Runtime Enforcement Monitor\n(Go Sidecar)"]
     end
 
@@ -245,6 +252,7 @@ flowchart TB
 
     subgraph chain_net ["chain-net (internal: true)"]
         Besu["Hyperledger Besu QBFT\n(4 Validatori + CertificateRegistry.sol)"]
+        Deployer["contract-deployer (one-shot)\nunico a ricevere ADMIN_SIGNER_PRIVATE_KEY"]
     end
 
     Browser -->|"HTTPS /api & UI (Cookie HttpOnly/Secure)"| Proxy
@@ -274,14 +282,20 @@ flowchart TB
     LLM -->|"HTTPS codice AST-stripped (egress-net)"| Gemini
 
     Verifier -->|"mTLS su oracle-net (Job CRUD & Attestazioni)"| Oracle
-    Oracle -->|"mTLS + X-Internal-Token (oracle-net)"| ZKProver
-    ZKProver -->|"MPC-TLS 2PC (oracle-net, zero egress)"| ZKNotary
+    Oracle -->|"POST /prove, mTLS 1.3 (CN=oracle)"| ZKProver
+    ZKProver -->|"GET /session (Upgrade: tlsn), mTLS 1.3 (CN=zk-prover)"| ZKNotary
+    ZKProver -->|"MPC-TLS 1.2 verso :8444, client cert CN=zk-prover"| Oracle
     Oracle -->|"mTLS (enforce & revoke)"| Monitor
     Oracle -->|"TLS 1.3 + SCRAM-SHA-256"| CertDB
     Monitor -->|"JSON-RPC (ORACLE_ROLE / REVOKER_ROLE)"| Besu
+    Deployer -->|"deploy/aggiornamento registro (DEFAULT_ADMIN_ROLE)"| Besu
 ```
 
 > **Nota sulla rete `egress-net`**: solo i container con uscita esterna necessaria (`auth` → HIBP, `verifier` → GitHub, `llm-analyzer` → Gemini, `shieldstral-vllm` → pesi Hugging Face) transitano su `egress-net`; **`zk-prover` e `zk-notary` risiedono esclusivamente su `oracle-net` (`internal: true`)**, garantendo esecuzione 100% locale e offline.
+>
+> **Nota sulle porte di `oracle`**: `:8443` resta 100% mTLS TLS 1.3 (`RequireAndVerifyClientCert`) per tutte le API interne. Il motore MPC-TLS di `tlsn` parla solo TLS 1.2, quindi `oracle` apre un secondo listener `:8444` (`ORACLE_BUNDLE_TLS12_ADDR`) su `oracle-net`, TLS 1.2 con il solo cipher `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, certificato client obbligatorio con `CN=zk-prover`, che serve **unicamente** `GET /v1/oracle/jobs/{jobId}/verification-bundle` con `Content-Length` esplicito. La rotta non esiste su `:8443`.
+>
+> **Nota sui segreti on-chain**: `ADMIN_SIGNER_PRIVATE_KEY` (`DEFAULT_ADMIN_ROLE`) è montata solo nel job `contract-deployer`; `monitor` riceve `ORACLE_SIGNER_PRIVATE_KEY` e `REVOKER_SIGNER_PRIVATE_KEY`, mai la chiave admin; `ZK_NOTARY_PRIVATE_KEY` arriva solo a `zk-notary`. Un `monitor` compromesso non può quindi cambiare `zkVerifier` né i ruoli del registro.
 
 ### 4.2 UML Class Diagram — Modello di Dominio, Interfacce & Smart Contract
 
@@ -438,9 +452,8 @@ classDiagram
     }
 
     class ZKProver {
-        <<interface>>
-        +GenerateProof(req ProofRequest) ProofArtifact
-        +VerifyLocal(proof ProofArtifact) bool
+        <<service Rust, mTLS CN=oracle>>
+        +Prove(req ProofRequest) ProofResponse
     }
 
     class RuntimeEnforcementMonitor {
@@ -483,7 +496,7 @@ classDiagram
     RuntimeEnforcementMonitor ..> AnalysisJob : monitors
     RuntimeEnforcementMonitor ..> AnalyzerAttestation : validates
     RuntimeEnforcementMonitor ..> CertificateRegistry : anchors & revokes
-    CertificateRegistry ..> IZKVerifier : delegates ZK check
+    CertificateRegistry ..> IZKVerifier : delegates attestation check
 ```
 
 ### 4.3 UML Sequence Diagram — Flusso di Certificazione e Verifica Indipendente
@@ -511,7 +524,7 @@ sequenceDiagram
     VF-->>D: Metadati canonici (owner, repo, commitSHA, confirmationExpiresAt)
     D->>GW: POST /api/v1/jobs/{jobId}/confirm (MC-CLU-CODE-01)
 
-    VF->>VF: Clone pinnato in /work/shared-snapshots/<jobId>, strip .git & PAT, sourceDigest
+    VF->>VF: Tarball HTTPS del commit estratto in Go in /work/shared-snapshots/<jobId> + VerifyGitTree contro l'albero Git, sourceDigest, PAT azzerato
     par Analisi iniziali su snapshot Read-Only
         VF->>AN: SBOM Gen (Syft + vendored-code check non bloccante)
         VF->>AN: SAST language-agnostic (Semgrep --disable-nosem + Bandit --ignore-nosec)
@@ -526,7 +539,7 @@ sequenceDiagram
 
     VF->>OR: POST /v1/oracle/attest (job, SBOM, 3 attestazioni)
     OR->>OR: Verifica firme Ed25519 e costruisce CertificateDocument immutabile -> certHash
-    OR->>OR: Genera prova ZK (zk-prover /prove)
+    OR->>OR: Genera prova (zk-prover /prove: mock oppure sessione MPC-TLS con zk-notary che firma l'attestazione)
     OR->>DB: Transazione ACID: analyzer_attestations + sboms + certificates (raw_json) + jobs
 
     OR->>MN: POST /v1/monitor/enforce (Safety + Guarantee check)
@@ -571,7 +584,7 @@ stateDiagram-v2
     AGGREGATING --> PROVING : 3 firme valide & digest allineati & tutti PASS
     AGGREGATING --> REJECTED : Almeno 1 FAIL/ERROR, injection rilevata o firma invalida
 
-    PROVING --> MONITOR_CHECK : Proof ZK generata
+    PROVING --> MONITOR_CHECK : Prova generata (firma di attestazione del notary o mock)
     PROVING --> REJECTED : Errore prover o timeout
 
     MONITOR_CHECK --> CERTIFIED : Safety OK -> Tx Besu confermata
@@ -595,17 +608,62 @@ stateDiagram-v2
 
 ---
 
-## 5. ADR-01: `zkTLS` MPC-TLS Locale (`TLSNotary` v0.1.0-alpha.12) + Control Plane Zero-Python + Predisposizione `zkVM`
+## 5. ADR-01: `zkTLS` MPC-TLS Locale (`tlsn` v0.1.0-beta.1) + Adapter ECDSA On-Chain + Predisposizione `zkVM`
 
-La v1 adotta **TLSNotary MPC-TLS locale** su `oracle-net` (100% offline, senza alcuna dipendenza da cloud terzi né `egress-net`) con un **control plane zero-Python**: tutti i **12 microservizi interni** (incluso `zk-prover`) sono **Go 1.27** (`CGO_ENABLED=0`, `gcr.io/distroless/static-debian12:nonroot`, `pkg/mtls` con `RequireClientCN` e token verificato in tempo costante `subtle.ConstantTimeCompare`), mentre `zk-notary` esegue il container ufficiale **`ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`** (~35 MB, Rust PSE). Il layer è incapsulato dietro **`Prover` / `ZKProver`** (`src/services/zk-prover/` con Strategy Pattern `MockProver` / `TLSNotaryProver`) e **`IZKVerifier`** (`src/contracts/src/interfaces/IZKVerifier.sol`):
+### 5.1 Contesto e decisione
 
-| Criterio | **zkTLS MPC-TLS Locale** (`zk-prover` Go 1.27 + `notary-server:v0.1.0-alpha.12`, v1 attiva) | **zkVM** (Succinct **SP1** / **RISC Zero**, opzionale futura) |
+La prima formulazione di questo ADR (server di notarizzazione TLSNotary standalone della serie `alpha`, più ricostruzione di foglie Merkle custom in Solidity) è stata abbandonata per quattro incompatibilità strutturali:
+
+1. `tlsn-core` inserisce nell'albero Merkle solo i propri campi interni di protocollo, mai foglie applicative custom.
+2. Il motore MPC-TLS di `tlsn` opera su **TLS 1.2** (AES-128-GCM, autenticazione client opzionale), mentre il control plane interno Go ([mtls.go](../../src/services/pkg/mtls/mtls.go)) impone **mTLS TLS 1.3**.
+3. Non esiste un client MPC-TLS a garbled circuits in Go: la libreria ufficiale è il crate Rust unificato **`tlsn` `0.1.0-beta.1`**, distribuito **solo come tag Git** (non è su crates.io) e compilabile con **Rust >= 1.95**.
+4. Il server di notarizzazione standalone è stato dismesso a monte dopo la serie `alpha` a favore delle primitive dirette `Prover` e `Verifier` del crate `tlsn`.
+
+**Decisione (KISS e verificabilità reale)**: workspace Rust unico in `src/services/` (`Cargo.lock` committato, immagine `src/services/zk.Dockerfile`: `rust:1.95-bookworm` -> `gcr.io/distroless/cc-debian12:nonroot`) con due servizi, e adapter on-chain ECDSA minimale al posto del parsing BCS/Merkle.
+
+| Componente | Ruolo | Chi può chiamarlo |
 | :--- | :--- | :--- |
-| **Architettura runtime** | `zk-prover` Go 1.27 `distroless` (`pkg/mtls` `RequireClientCN(["oracle"])` + `X-Internal-Token` constant-time, Strategy Pattern `MockProver` / `TLSNotaryProver`); `zk-notary` container ufficiale **`ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`** (`user: "65532:65532"`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, config `deploy/tlsnotary/notary-config.yaml`, chiave `secp256k1` in `deploy/keys/zk-notary/notary.key` PKCS#8 PEM). | Verifiable computation off-chain in Rust che verifica firme Ed25519/ECDSA e digest SHA-256 esportando `Groth16Verifier.sol`. |
-| **Cosa dimostra** | Co-firma nativa `secp256k1` del Notary ufficiale sul `Header` canonico BCS da **54 byte** (`Uid[16] \|\| Version(u32=0) \|\| HashAlgId(u8) \|\| 0x20 \|\| merkleRoot[32]`) e inclusione Merkle (`depth <= 32`) della leaf legata a `(DOMAIN_TAG, block.chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment)`. | Esecuzione verificabile completa del verifier off-chain. |
-| **Rete & repo privati** | **100% locale e offline** su `oracle-net` (`internal: true`), funziona identicamente su **repository pubblici e privati**, rispetta `verifier-net` vs `oracle-net` senza rieseguire gli analizzatori. | **100% self-hosted e offline**. |
-| **Verifica on-chain su Besu** | `TLSNotaryZKTLSAdapter.sol` esegue `ECDSA.tryRecover(sha256(headerBytes), signature) == NOTARY_SIGNER` (EIP-2 low-S via OpenZeppelin, precompile `0x02`, solo `HashAlgId` `0x01` SHA-256 o `0x03` Keccak-256) e verifica la Merkle proof (`depth <= 32`) sulla commitment leaf domain-bound. | `ZKVMVerifierAdapter.sol` dietro `IZKVerifier` via `CertificateRegistry.setZKVerifier(address)` senza impatto sulle Track 2–4. |
-| **Modalità sviluppo** | `ZKTLS_MODE=mock` accoppiato a `MockZKVerifier.sol`; `ZKTLS_MODE=tlsnotary` accoppiato a `TLSNotaryZKTLSAdapter.sol`. | Sostituzione opzionale a fine progetto. |
+| **`zk-prover`** (`https://zk-prover:8443`) | `GET /healthz`; `POST /prove`. Con `ZKTLS_MODE=mock` restituisce una prova deterministica per `MockZKVerifier.sol`; con `ZKTLS_MODE=tlsnotary` apre una sessione MPC-TLS (`tlsn::Prover`) verso `oracle:8444` presentando il certificato client `CN=zk-prover`. Senza `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS`, `ORACLE_BUNDLE_URL` e `CHAIN_ID` risponde `503`. | Solo `CN=oracle` (mTLS TLS 1.3, `/healthz` escluso) |
+| **`zk-notary`** (`https://zk-notary:8443`) | `GET /healthz`; `GET /session` (`Upgrade: tlsn`). Fa da **Verifier** MPC-TLS 2PC (`tlsn::Verifier`), verifica il transcript e firma con `ZK_NOTARY_PRIVATE_KEY` (secp256k1, EIP-191). All'avvio verifica che la chiave derivi `ZK_NOTARY_ADDRESS` e carica da `KEYS_DIR` le chiavi pubbliche `sast.pub`, `dast.pub`, `llm.pub`: se ne manca una non parte. | Solo `CN=zk-prover` (mTLS TLS 1.3, `/healthz` escluso) |
+| **`oracle:8444`** | Listener dedicato mTLS **TLS 1.2** (`ORACLE_BUNDLE_TLS12_ADDR`, rete `oracle-net` `internal: true`) per la sola rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle`, sempre con `Content-Length` (mai `Transfer-Encoding: chunked`). | Solo `CN=zk-prover` |
+| **`TLSNotaryZKTLSAdapter.sol`** | `ECDSA.tryRecover` della firma EIP-191 su `keccak256(abi.encode(DOMAIN_TAG, block.chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment))`: deve coincidere con `NOTARY_SIGNER`. Nessun parsing BCS, nessuna Merkle proof. | `CertificateRegistry.registerCertificate` |
+
+Contratti di codifica (identici in Go, Rust e Solidity, verificati con la fixture comune [`src/services/testdata/zktls/`](../../src/services/testdata/zktls/)): `DOMAIN_TAG = keccak256("eth-adam:tlsnotary:v1")`; `commitHash` = SHA a 40 hex con zero-padding a sinistra; `transcriptCommitment = keccak256(keccak256(sent) || keccak256(recv))` sul transcript **completo e interamente rivelato**, calcolato dal notary; firma di 65 byte `r || s || v` con `v` in {27, 28} e `s` basso; `proof_hex = abi.encode(bytes32 transcriptCommitment, bytes signature)`, `public_inputs_hex = abi.encode(bytes32 transcriptCommitment)`; limiti `MAX_SENT_DATA = 4096` e `MAX_RECV_DATA = 32768`.
+
+### 5.2 Cosa verifica il notary prima di firmare
+
+`zk-notary` firma **solo se** tutti i controlli passano, altrimenti non emette alcuna firma. I quattro hash firmati (`certHash`, `sbomHash`, `commitHash`, `sourceDigest`) si leggono **dal transcript verificato**, mai da valori dichiarati dal prover:
+
+- catena X.509 del server verificata contro `ca.crt` e `ServerName::Dns("oracle")`; transcript rivelato per intero, senza byte oscurati;
+- richiesta esattamente `GET /v1/oracle/jobs/{jobId}/verification-bundle`; risposta `200` con `Content-Length` coerente (`Transfer-Encoding` rifiutato); JSON senza campi sconosciuti; `jobId` uguale a quello del path;
+- `sbomVerdict`, `overallVerdict` e le 3 attestazioni a `PASS`, con esattamente una `SAST`, una `DAST` e una `LLM`;
+- **le 3 firme Ed25519 valide** con le chiavi pubbliche degli analizzatori (`KEYS_DIR`, payload canonico a 9 campi come in [attestation.go](../../src/services/pkg/crypto/attestation.go)): un `oracle` compromesso non può inventare un `PASS`;
+- `jobId`, `commitSha` e `sourceDigest` di ogni attestazione uguali a quelli del bundle.
+
+### 5.3 Trust model e fiducie residue (da riportare nella relazione)
+
+- **Notary locale (trust assumption)**: nella topologia v1 `zk-notary` è un container con un dominio di chiavi separato (`ZK_NOTARY_PRIVATE_KEY` distinta da `ORACLE_SIGNER_PRIVATE_KEY`, `ADMIN_SIGNER_PRIVATE_KEY` e `REVOKER_SIGNER_PRIVATE_KEY`) ma **gestito dallo stesso operatore della piattaforma**. Finché è così, la co-firma separa i privilegi e ricontrolla le firme degli analizzatori, ma non introduce un terzo indipendente. In produzione il notary può essere esternalizzato a un operatore terzo o a un enclave TEE **senza modificare** `CertificateRegistry.sol` né `TLSNotaryZKTLSAdapter.sol` (cambia solo `NOTARY_SIGNER`).
+- **Che cosa è la prova**: è una **firma di attestazione verificata on-chain** (ECDSA EIP-191), **non** una verifica ZK on-chain. Il nome `zkTLS` descrive la sessione MPC-TLS tra prover e notary, non la prova che arriva al contratto.
+- **Valori non coperti da una firma degli analizzatori**: `sbomVerdict` e `sbomHash` non sono firmati da `sbom-gen` e `certHash` è calcolato da `oracle`. Per questi tre valori il notary attesta **ciò che `oracle` ha servito**, non la loro correttezza. Una quarta firma Ed25519 su `sbom-gen` non è prevista (decisione confermata).
+- **Analizzatori**: i verdetti `PASS` valgono quanto le chiavi Ed25519 degli analizzatori (`deploy/keys/{sast,dast,llm}`) e quanto i motori che le usano; il notary verifica la firma, non riesegue l'analisi.
+- **Chiavi di sviluppo**: `setup.sh` deriva admin, oracle, revoker, notary e validatori Besu da un seed pubblico nel repository (`chainId 13370`). Valgono solo per lo sviluppo locale; per ogni altro ambiente vanno sostituite.
+- **Perimetro DAST**: resta limitato alle webapp Python, così l'invariante formale `verdict == PASS` su tutti i motori non cambia.
+
+### 5.4 Stato su `main` e limiti noti
+
+- La rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle` su `oracle:8444` **risponde ancora `501`**: il flusso completo `oracle` -> prova -> registrazione on-chain si potrà provare solo quando la Track dell'Oracle l'avrà implementata. Fino ad allora la prova della sessione MPC-TLS reale (`tlsn v0.1.0-beta.1`, test end-to-end `prover <-> verifier` contro un server TLS 1.2 locale con autenticazione client) è `cargo test --release` nel workspace Rust.
+- `ZKTLS_MODE=mock` (default di sviluppo) è pienamente operativo e sblocca le Track 2-4.
+- Con `ZKTLS_MODE=tlsnotary` il registro passa a `TLSNotaryZKTLSAdapter` con `NOTARY_SIGNER == ZK_NOTARY_ADDRESS`; se il registro esiste già su Besu e la modalità cambia, `contract-deployer` deploya il nuovo verifier e chiama `setZKVerifier` (solo `DEFAULT_ADMIN_ROLE`, cioè `ADMIN_ADDRESS`).
+
+### 5.5 Confronto con `zkVM`
+
+| Criterio | **zkTLS MPC-TLS locale** (`zk-prover` + `zk-notary`, `tlsn v0.1.0-beta.1`, v1 attiva) | **zkVM** (Succinct **SP1** / **RISC Zero**, opzionale futura) |
+| :--- | :--- | :--- |
+| **Architettura runtime** | Due servizi Rust `distroless/cc` (`user: nonroot`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`) su `oracle-net`, mTLS TLS 1.3 con `CN` obbligatorio; `zk-notary` legge `ZK_NOTARY_PRIVATE_KEY` dall'ambiente (nessun file PEM). | Verifiable computation off-chain in Rust che verifica firme Ed25519/ECDSA e digest SHA-256 esportando `Groth16Verifier.sol`. |
+| **Cosa dimostra on-chain** | Firma secp256k1 EIP-191 del notary sul digest `(DOMAIN_TAG, chainId, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment)`; il notary ha verificato nel transcript MPC-TLS le 3 firme Ed25519 e il match degli hash. | Esecuzione verificabile completa del verifier off-chain. |
+| **Rete & repo privati** | **100% locale e offline** su `oracle-net` (`internal: true`), identico su repository pubblici e privati, senza rieseguire gli analizzatori. | **100% self-hosted e offline**. |
+| **Verifica on-chain su Besu** | `TLSNotaryZKTLSAdapter.sol`: `ECDSA.tryRecover(ethSignedHash, signature) == NOTARY_SIGNER` (OpenZeppelin, `s` basso). | `ZKVMVerifierAdapter.sol` dietro `IZKVerifier` via `CertificateRegistry.setZKVerifier(address)` senza impatto sulle Track 2-4. |
+| **Modalità sviluppo** | `ZKTLS_MODE=mock` con `MockZKVerifier.sol`; `ZKTLS_MODE=tlsnotary` con `TLSNotaryZKTLSAdapter.sol`. Qualsiasi altro valore è rifiutato (nessun fallback silenzioso al mock). | Sostituzione opzionale a fine progetto. |
 
 ---
 
@@ -635,12 +693,12 @@ La strategia di persistenza off-chain di `eth-adam` rifiuta sia un Content-Addre
 | `AC-EXT-LOGIN-01` | Breached-password check (`C2`) + hardware-backed WebAuthn Passkey (`C1`) | `AAL1` (Argon2id + HIBP k-anonymity) per accesso base/fallback; `AAL2` (WebAuthn/FIDO2 TPM/Secure Enclave, `webauthn_credentials`) obbligatorio per `/revoke` (`403 STEP_UP_REQUIRED`). |
 | `AC-EXT-LOGIN-02` | Parameterized queries, input validation, custom error pages *(SQLi `CWE-89` su PostgreSQL 19)* | `pgx/v5` con query parametrizzate (`$1, $2`), [validate.go](../../src/services/pkg/validate/validate.go), `CHECK` constraint e error masking su `Gateway`. |
 | `AC-INT-LOGIN-01` | Short-lived signed tokens (`HttpOnly`/`Secure`) + immutable auth audit logging + chiave protetta | Cookie `HttpOnly; Secure; SameSite=Strict` a breve scadenza, chiave di firma `SESSION_SIGNING_KEY` confinata nel solo container `auth` su `auth-net` (in luogo di TPM/enclave hardware host-specifico, per portabilità Docker cross-platform), `auth_audit_log` con permessi PostgreSQL solo `SELECT` e `INSERT` (append-only, senza `UPDATE`/`DELETE`). |
-| `AC-INT-CODE-01` | Strip comments/strings e passaggio code slice come untrusted data | Pipeline `LLM Analyzer`: parsing AST (**Tree-sitter**) per rimuovere commenti/docstring (`C1` selezionato per R.o.C.) -> assemblaggio payload (`codeSlice` / `codeFiles` + `SASTFindings`) -> guardrail locale **Shieldstral-1.0-3B** sull'intero input combinato (*fail-closed*, integrato come *defense-in-depth* locale `C2`) -> prompt strutturato Gemini con delimitatori rigidi. |
-| `AC-INT-CODE-02` | Commit SHA immutabile + `sourceDigest` ricalcolato dall'Oracle e ancorato on-chain; verifica client-side | Analisi pinnata a commit SHA esadecimale (zero branch refs), `sourceDigest` ancorato su `CertificateRegistry.sol` e verificato lato client da `verify.ts` via `/rpc` (`rpc-proxy` read-only). |
+| `AC-INT-CODE-01` | Strip comments/strings e passaggio del codice come untrusted data | Pipeline `LLM Analyzer`: parsing AST (**Tree-sitter**) per rimuovere commenti/docstring (`C1` selezionato per R.o.C.) -> assemblaggio payload (`codeFiles` + `SASTFindings`, serializzati con `json.Marshal` dentro `<UNTRUSTED_CODE_JSON>` e `<UNTRUSTED_SAST_EVIDENCE_JSON>`: `<` e `>` diventano `\u003c` e `\u003e`, quindi un file non può chiudere il blocco con `</UNTRUSTED_CODE>`; il vecchio campo di codice duplicato è stato rimosso dallo schema) -> guardrail locale **Shieldstral-1.0-3B** sull'intero input combinato (*fail-closed*, integrato come *defense-in-depth* locale `C2`) -> prompt strutturato Gemini con delimitatori rigidi. |
+| `AC-INT-CODE-02` | Commit SHA immutabile + `sourceDigest` ricalcolato indipendentemente e ancorato on-chain; verifica client-side | Analisi pinnata a commit SHA esadecimale (zero branch refs); `sourceDigest` = `crypto.ComputeSourceDigest` (walk POSIX deterministico, rifiuto di symlink, submodule e file speciali, SHA-256 canonico) ricalcolato da `verifier` e dagli analizzatori su `verifier-net` (senza rompere l'isolamento di `oracle-net`) e dal `REQUESTER` con [scripts/compute-source-digest.sh](../../scripts/compute-source-digest.sh); il tarball GitHub omette i file `export-ignore`, quindi `verifier` lo confronta con l'albero Git del commit (`crypto.VerifyGitTree`, `truncated: true` -> `ERROR`) prima di lanciare gli analizzatori; ancorato su `CertificateRegistry.sol` e verificato lato client da `verify.ts` via `/rpc`. Dettagli in [api-contracts.md](./api-contracts.md#32-verifier-8443-rete-verifier-net-caller-ammessi-gateway). |
 | `AC-EXT-SBOM-01` | Client-side hash verification contro SBOM e attestazioni on-chain | Modulo `viem` nella web app **Svelte 5** ricalcola SHA-256 di `CertificateDocument` e `SBOM` scaricati e li confronta con `certHash`, `sbomHash`, `commitHash` e `sourceDigest` su Besu. |
 | `AC-INT-SBOM-01` | Hash-based vendored-code detection + pre-flight lockfile (`MC-CLU-SBOM-01`) + scan CVE offline | `sbom-gen` (container air-gapped con Syft + Trivy DB pre-scaricato) verifica pinning/lockfile, genera CycloneDX 1.6, rileva vendored code SHA-256 ed esegue scan CVE offline (`sbomVerdict = FAIL` se unpinned o CVE `HIGH`/`CRITICAL`). |
 | `AC-EXT-CERT-01` | `(SMART CONTRACT)` `onlyAttestor` role enforcement via OpenZeppelin `AccessControl` | `CertificateRegistry.sol` eredita `AccessControl` di OpenZeppelin v5.7.x imponendo `onlyRole(ORACLE_ROLE)` su `registerCertificate` e `onlyRole(REVOKER_ROLE)` su `revokeCertificate`. |
-| `AC-EXT-CERT-02` | mTLS + firme crittografiche analizzatori verificate da Off-Chain Oracle + `onlyOracle` | Certificati mTLS per-servizio con `RequireClientCN` (CA isolata in `certs-ca/`), chiavi Ed25519 isolate (`./keys/{sast,dast,llm}` vs `./keys/pub`), verifica firme in `oracle` + `monitor` e `ORACLE_ROLE` su `CertificateRegistry.sol`. |
+| `AC-EXT-CERT-02` | mTLS + firme crittografiche analizzatori verificate da Off-Chain Oracle + `onlyOracle` | Certificati mTLS per-servizio con `RequireClientCN` (CA isolata in `certs-ca/`; `mtls.ServeService` rifiuta di avviarsi senza `TLS_CERT_DIR`, salvo `ALLOW_INSECURE_DEV_HTTP=true` nei soli test unitari), chiavi Ed25519 isolate (`./keys/{sast,dast,llm}` vs `./keys/pub`), verifica firme in `oracle` + `monitor` + `zk-notary` (dal transcript MPC-TLS) e `ORACLE_ROLE` su `CertificateRegistry.sol`; `DEFAULT_ADMIN_ROLE` su una chiave distinta (`ADMIN_SIGNER_PRIVATE_KEY`) montata solo in `contract-deployer`. |
 | `AC-EXT-CERT-04` | Anti-DDoS / protezione perimetrale | Rate limiting per-IP e per-sessione nel `gateway` (`429`), limiti `request_body { max_size }` e security headers su `Caddyfile`, e code/timeout controllati sul `Verifier` (controllo perimetrale riproducibile on-premise in Docker, affiancabile in produzione al risk transfer su CDN/WAF gestito selezionato in `C2`). |
 | `AC-INT-CERT-01` | Multi-analyzer diversity policy (SAST + DAST + LLM firmati) | `Off-Chain Oracle` e `Runtime Enforcement Monitor` impongono 3 attestazioni distinte con firma valida e `verdict == PASS` (approccio ibrido SAST-first -> LLM, ma l'LLM non può mai declassare un `FAIL` della SAST). |
 | `AC-INT-CERT-02` | Enforce `--disable-nosem` / `--ignore-nosec` nel profilo SAST | Flag hardcoded nell'entrypoint del container `SAST Worker` per impedire soppressioni inline nel codice sorgente. |
@@ -652,24 +710,37 @@ La strategia di persistenza off-chain di `eth-adam` rifiuta sia un Content-Addre
 
 ## 8. Quality Gate SWE, Commit Checker & CI/CD
 
-Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità controllata, sicurezza statica) e impedire l'introduzione di segreti o regressioni nel repository, sono attivi due livelli di controllo:
+Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità controllata, sicurezza statica) e impedire l'introduzione di segreti o regressioni nel repository, sono attivi due livelli di controllo. Le versioni degli strumenti sono **fissate e identiche** in hook, CI e `src/contracts/Dockerfile` (`MC-CLU-SBOM-01` vale anche per la toolchain del repository):
+
+| Strumento | Versione fissata |
+| :--- | :--- |
+| Rust | `1.95.0` (`src/services/rust-toolchain.toml`, `rust:1.95-bookworm`, `dtolnay/rust-toolchain`) |
+| Foundry | `v1.11.0` (`foundry-toolchain` con `version: v1.11.0`, immagine `ghcr.io/foundry-rs/foundry:v1.11.0`) |
+| `openzeppelin-contracts` / `forge-std` | `v5.7.0` / `v1.18.0` (`forge install --no-git`, come in `src/contracts/Dockerfile`) |
+| `solhint` | `6.2.5` |
+| `golangci-lint` | `v2.16.0` |
+| `govulncheck` | `v1.11.0` |
+| `gitleaks` | `v8.30.1` |
+| `shellcheck` / `hadolint` | `v0.12.0` / `v2.17.0` |
+| Immagini runtime | `caddy:2.11.9-alpine`, `postgres:19.0`, `hyperledger/besu:26.12.0`, `alpine:3.21.10` (`snapshots-init`) |
 
 1. **Hook Git nativi via Docker ([.githooks/](../../.githooks/) — zero installazioni locali)**:
    - L'unico prerequisito è **Docker** in esecuzione (nessun `brew install`, `apt`, `npm` o `go install` manuale richiesto ai membri del team).
    - **Attivazione automatica**: già abilitato su questo repository locale tramite `git config core.hooksPath .githooks` e configurato automaticamente da [setup.sh](../../deploy/scripts/setup.sh) per tutti i colleghi.
    - Se Docker è spento durante un `git commit` o `git push`, gli hook bloccano l'operazione stampando `"Please mate, launch docker"`.
    - **`commit-msg`**: impone *Conventional Commits* tramite [scripts/check-commit-msg.sh](../../scripts/check-commit-msg.sh) (`feat`, `fix`, `sec`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`).
-   - **`pre-commit`** (in container Docker usa-e-getta sui file staged, **7 controlli**): `gitleaks` (ricerca segreti), `gofmt` + `golangci-lint` (`src/services/.golangci.yml`: `gosec`, `gocyclo <= 15`, `revive`, `gocritic`, `bodyclose`, `nilerr`), `forge fmt --check` + `solhint`, `shellcheck`, `hadolint`, `docker compose config --quiet` e `svelte-check` su `src/web`.
-   - **`pre-push`** (in container Docker `golang:1.27` / Foundry): `go build`, `go vet`, `go test -race ./...`, `govulncheck ./...` e `forge test`.
+   - **`pre-commit`** (in container Docker usa-e-getta sui file staged, **8 controlli**): `gitleaks` (ricerca segreti), `gofmt` + `golangci-lint` (`src/services/.golangci.yml`: `gosec`, `gocyclo <= 15`, `revive`, `gocritic`, `bodyclose`, `nilerr`), `cargo fmt --check` + `cargo clippy --workspace --all-targets -- -D warnings` (container `rust:1.95-bookworm`, quando cambiano `.rs`, `Cargo.toml`, `Cargo.lock` o `rust-toolchain.toml`), `forge fmt --check` + `solhint`, `shellcheck`, `hadolint`, `docker compose config --quiet` sulle 6 combinazioni e `npm ci` + `svelte-check` su `src/web` (fallisce senza `package-lock.json`).
+   - **`pre-push`** (in container Docker `golang:1.27`, `rust:1.95-bookworm` e Foundry): `go build`, `go vet`, `go test -race ./...`, `govulncheck ./...`, `cargo test --release --workspace` (solo se il push contiene modifiche Rust o se non si riesce a escluderle) e `forge test`.
 
 2. **Pipeline CI/CD bloccante ([.github/workflows/ci.yml](../../.github/workflows/ci.yml))**:
-   - Eseguita automaticamente su `push` e `pull_request` verso `main`, `dev` e `develop`, con **6 job paralleli** indipendenti:
+   - Eseguita automaticamente su `push` e `pull_request` verso `main`, `dev` e `develop`, con **7 job paralleli** indipendenti:
      - `commit-standards` (verifica commit PR)
-     - `secrets-scan` (`gitleaks detect`)
+     - `secrets-scan` (`gitleaks detect`, binario con checksum verificato)
      - `go-services` (`go build`, `go vet`, `go test -race`, `golangci-lint` v2, `govulncheck`)
+     - `rust-zk-services` (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --release --workspace` con la sessione MPC-TLS reale)
      - `solidity-contracts` (`forge fmt --check`, `forge build`, `forge test -vvv`, `solhint`)
-     - `web-frontend` (`svelte-check`, `vite build`, `npm audit --audit-level=high`)
-     - `infra-and-scripts` (`shellcheck`, `hadolint`, `docker compose config`)
+     - `web-frontend` (`npm ci`, `svelte-check`, `vite build`, `npm audit --audit-level=high`)
+     - `infra-and-scripts` (`shellcheck`, `hadolint` su tutti i Dockerfile incluso `zk.Dockerfile`, `docker compose config` sulle 6 combinazioni)
    - **Enforcement su GitHub**: su *Settings → Rules → Rulesets* per il branch `main`, abilitare **Require a pull request before merging** e **Require status checks to pass** selezionando i job della CI affinché GitHub rifiuti automaticamente merge o commit non conformi.
 
 ### 8.1 Workflow di Sviluppo con Hot-Reload (`Docker Compose Watch`)
@@ -677,8 +748,8 @@ Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità c
 Per sviluppare in parallelo senza installare toolchain locali e senza indebolire i container di produzione (`distroless`, `read_only: true`, CSP stretta in `Caddyfile`), l'override [deploy/docker-compose.dev.yml](../../deploy/docker-compose.dev.yml) abilita `docker compose watch` con modalità ibrida:
 
 - **Frontend Svelte 5 (`web`)**: target BuildKit `dev` con `vite dev` e `action: sync` (`HMR < 200 ms`) dietro [deploy/proxy/Caddyfile.dev](../../deploy/proxy/Caddyfile.dev); rebuild automatico solo su modifica di `package.json`.
-- **12 microservizi Go (incluso `zk-prover`)**: mantengono `distroless` e `read_only: true` (eccetto `sast`/`dast`/`dast-target` su base dedicata); su salvataggio del sorgente del servizio (o di `pkg/` / `go.mod`), `compose watch` esegue un `rebuild` incrementale sfruttando la cache BuildKit (`/go/pkg/mod`, `/root/.cache/go-build`) senza riavviare Besu, `zk-notary`, PostgreSQL o Caddy.
-- **`zk-notary` (`ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`)**: immagine ufficiale pre-built (nessun watch/sync in dev).
+- **11 microservizi Go**: mantengono `distroless` e `read_only: true` (eccetto `sast`/`dast`/`dast-target` su base dedicata); su salvataggio del sorgente del servizio (o di `pkg/` / `go.mod`), `compose watch` esegue un `rebuild` incrementale sfruttando la cache BuildKit (`/go/pkg/mod`, `/root/.cache/go-build`) senza riavviare Besu, PostgreSQL o Caddy.
+- **`zk-prover` e `zk-notary` (Rust)**: `action: rebuild` mirato su `src/services/zk-prover` / `zk-notary`, `zk-common`, `Cargo.toml` e `Cargo.lock` (`zk.Dockerfile` usa cache BuildKit per registry, git e `target/`; il primo build compila `tlsn` e richiede alcuni minuti).
 
 ```bash
 # macOS (Apple Silicon, dopo ./deploy/scripts/run-shieldstral-macos.sh)
@@ -688,5 +759,5 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/doc
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.cuda.yml -f deploy/docker-compose.dev.yml up --watch
 
 # Smart Contracts (watch test Foundry in Docker senza installazioni locali)
-docker run --rm --entrypoint forge -v "$(pwd)/src/contracts:/app" -w /app ghcr.io/foundry-rs/foundry:latest test --watch
+docker run --rm --entrypoint forge -v "$(pwd)/src/contracts:/app" -w /app ghcr.io/foundry-rs/foundry:v1.11.0 test --watch
 ```

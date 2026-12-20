@@ -44,6 +44,9 @@ src/contracts/lib/
 # Go build outputs
 bin/
 
+# Rust build outputs (workspace src/services, Cargo.lock invece va committato)
+src/services/target/
+
 # Web frontend dependencies & builds
 src/web/node_modules/
 src/web/.svelte-kit/

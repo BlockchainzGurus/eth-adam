@@ -29,15 +29,31 @@ services:
         - action: rebuild
           path: ../src/web/package.json
 
+  # zk-prover e zk-notary sono crate Rust del workspace src/services (immagine distroless/cc, zk.Dockerfile):
+  # il rebuild parte se cambia il crate stesso, zk-common, il workspace o il Cargo.lock.
   zk-prover:
     develop:
       watch:
         - action: rebuild
           path: ../src/services/zk-prover
         - action: rebuild
-          path: ../src/services/pkg
+          path: ../src/services/zk-common
         - action: rebuild
-          path: ../src/services/go.mod
+          path: ../src/services/Cargo.toml
+        - action: rebuild
+          path: ../src/services/Cargo.lock
+
+  zk-notary:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../src/services/zk-notary
+        - action: rebuild
+          path: ../src/services/zk-common
+        - action: rebuild
+          path: ../src/services/Cargo.toml
+        - action: rebuild
+          path: ../src/services/Cargo.lock
 
   gateway:
     develop:
