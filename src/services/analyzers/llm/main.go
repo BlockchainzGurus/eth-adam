@@ -14,7 +14,10 @@ import (
 
 func main() {
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
-	useMTLS := os.Getenv("TLS_CERT_DIR") != ""
+	useMTLS, err := mtls.RequireMTLSOrDevOverride()
+	if err != nil {
+		log.Fatalf("llm-analyzer: %v", err)
+	}
 	guardrailURL := mtls.EnvOrDefault("GUARDRAIL_BASE_URL", "http://host.docker.internal:11435/v1")
 	guardrailModel := mtls.EnvOrDefault("GUARDRAIL_MODEL", "mistralai/Shieldstral-1.0-3B")
 
@@ -35,9 +38,13 @@ func main() {
 			return
 		}
 		// TODO: prima dell'assemblaggio, eseguire strip deterministico di commenti/stringhe via Tree-sitter
-		// sia su req.CodeSlice / req.CodeFiles sia sugli snippet di req.SASTFindings (AC-INT-CODE-01),
+		// su req.CodeFiles e sugli snippet di req.SASTFindings (AC-INT-CODE-01),
 		// includendo il contesto informativo req.VendoredCodeDetected (AC-INT-SBOM-01).
-		assembledPayload := BuildGuardedPayload(req.CodeSlice, req.SASTFindings)
+		assembledPayload, err := BuildGuardedPayload(req.CodeFiles, req.SASTFindings)
+		if err != nil {
+			apierr.WritePublic(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Impossibile assemblare il payload (fail-closed).", err)
+			return
+		}
 
 		// Screening obbligatorio fail-closed dell'intero payload combinato tramite Shieldstral prima di chiamare Gemini.
 		score, err := guardrail.EvaluatePromptInjection(r.Context(), assembledPayload)

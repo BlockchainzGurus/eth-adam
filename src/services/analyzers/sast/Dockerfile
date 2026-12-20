@@ -9,9 +9,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/sast-analyzer ./analyzers/sast
 
 FROM python:3.12-slim
-# hadolint ignore=DL3013
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin scanner && \
-    pip install --no-cache-dir semgrep bandit
+    pip install --no-cache-dir semgrep==1.190.0 bandit==1.9.4 && \
+    pip check
 COPY --from=builder /out/sast-analyzer /usr/local/bin/sast-analyzer
 USER scanner
 ENTRYPOINT ["/usr/local/bin/sast-analyzer"]

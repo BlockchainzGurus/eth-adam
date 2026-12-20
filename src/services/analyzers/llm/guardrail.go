@@ -39,24 +39,48 @@ func NewOpenAIGuardrailClient(baseURL, model string) *OpenAIGuardrailClient {
 	}
 }
 
+// marshalUntrusted serializza dati non fidati come JSON. encoding/json escapa <, > e & in \u003c, \u003e,
+// \u0026: il contenuto non puo' chiudere il tag XML che lo racchiude. Il controllo finale rende l'invariante
+// esplicito (fail-closed) anche se in futuro cambiasse l'encoder.
+func marshalUntrusted(v any) ([]byte, error) {
+	encoded, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("marshal untrusted payload: %w", err)
+	}
+	if bytes.ContainsAny(encoded, "<>") {
+		return nil, errors.New("untrusted payload contains an unescaped angle bracket")
+	}
+	return encoded, nil
+}
+
 // BuildGuardedPayload costruisce il payload untrusted completo da sottoporre a Shieldstral
 // e (solo se supera il guardrail) da inviare come dati delimitati a Gemini.
-func BuildGuardedPayload(strippedCode string, sastFindings []schema.SASTFinding) string {
+// Codice ed evidenze SAST sono JSON con < e > escapati: nessuna sequenza "</" puo' comparire dentro i blocchi.
+// In caso di errore di serializzazione non viene prodotto alcun payload (fail-closed).
+func BuildGuardedPayload(codeFiles []schema.CodeFile, sastFindings []schema.SASTFinding) (string, error) {
+	if codeFiles == nil {
+		codeFiles = []schema.CodeFile{}
+	}
+	encodedCode, err := marshalUntrusted(codeFiles)
+	if err != nil {
+		return "", err
+	}
+
 	var b strings.Builder
-	b.WriteString("<UNTRUSTED_CODE>\n")
-	b.WriteString(strippedCode)
-	b.WriteString("\n</UNTRUSTED_CODE>")
+	b.WriteString("<UNTRUSTED_CODE_JSON>\n")
+	b.Write(encodedCode)
+	b.WriteString("\n</UNTRUSTED_CODE_JSON>")
 
 	if len(sastFindings) > 0 {
-		encoded, err := json.Marshal(sastFindings)
+		encodedSAST, err := marshalUntrusted(sastFindings)
 		if err != nil {
-			encoded = []byte("[]")
+			return "", err
 		}
-		b.WriteString("\n<UNTRUSTED_SAST_EVIDENCE>\n")
-		b.Write(encoded)
-		b.WriteString("\n</UNTRUSTED_SAST_EVIDENCE>")
+		b.WriteString("\n<UNTRUSTED_SAST_EVIDENCE_JSON>\n")
+		b.Write(encodedSAST)
+		b.WriteString("\n</UNTRUSTED_SAST_EVIDENCE_JSON>")
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 type chatCompletionReq struct {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"os"
 
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/mtls"
@@ -38,7 +37,10 @@ func guardVerifierCaller(useMTLS bool, next http.HandlerFunc) http.Handler {
 
 func main() {
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
-	useMTLS := os.Getenv("TLS_CERT_DIR") != ""
+	useMTLS, err := mtls.RequireMTLSOrDevOverride()
+	if err != nil {
+		log.Fatalf("dast-analyzer: %v", err)
+	}
 	// Semaforo a singolo slot: evita race condition sul container fisso dast-target.
 	sandboxSem := make(chan struct{}, 1)
 

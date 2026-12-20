@@ -186,7 +186,6 @@ type LLMAnalysisRequest struct {
 	CommitSHA            string        `json:"commitSha"`
 	SourceDigestSHA256   string        `json:"sourceDigestSha256"`
 	VendoredCodeDetected bool          `json:"vendoredCodeDetected,omitempty"`
-	CodeSlice            string        `json:"codeSlice,omitempty"`
 	CodeFiles            []CodeFile    `json:"codeFiles,omitempty"`
 	SASTVerdict          Verdict       `json:"sastVerdict,omitempty"`
 	SASTFindings         []SASTFinding `json:"sastFindings,omitempty"`

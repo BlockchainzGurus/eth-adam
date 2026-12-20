@@ -22,9 +22,23 @@ func notImplementedHandler(msg string) http.HandlerFunc {
 	}
 }
 
+// bundleRoute è l'unica rotta del listener TLS 1.2 dedicato a zk-prover (:8444). Non è registrata su :8443.
+const bundleRoute = "GET /v1/oracle/jobs/{jobId}/verification-bundle"
+
+// newBundleServer costruisce il listener mTLS TLS 1.2 (solo CN=zk-prover) che serve unicamente il bundle di
+// verifica al motore MPC-TLS di zk-prover, che non parla TLS 1.3.
+func newBundleServer(certDir string) (*http.Server, error) {
+	addr := mtls.EnvOrDefault("ORACLE_BUNDLE_TLS12_ADDR", ":8444")
+	return mtls.NewBundleServer(addr, certDir, "oracle", []string{"zk-prover"}, bundleRoute,
+		notImplementedHandler("Lettura bundle di verifica per zk-prover in fase di completamento."))
+}
+
 func main() {
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
-	useMTLS := os.Getenv("TLS_CERT_DIR") != ""
+	useMTLS, err := mtls.RequireMTLSOrDevOverride()
+	if err != nil {
+		log.Fatalf("oracle: %v", err)
+	}
 
 	// TODO: avviare background watchdog/reaper su certificate-db via pgx/v5 per:
 	// - scadenza AWAITING_CONFIRMATION -> REJECTED oltre CONFIRMATION_TTL;
@@ -43,11 +57,10 @@ func main() {
 	mux.Handle("GET /v1/jobs/{jobId}", guardCallers(useMTLS, []string{"gateway", "verifier"},
 		notImplementedHandler("Lettura dettaglio job in fase di completamento.")))
 
-	// Sincronizzazione versioni analizzatori e bundle read-only per MPC-TLS (zk-prover)
+	// Sincronizzazione versioni analizzatori. Il bundle di verifica per zk-prover NON è su :8443: vive solo
+	// sul listener TLS 1.2 dedicato (newBundleServer).
 	mux.Handle("POST /v1/oracle/analyzers/sync", guardCallers(useMTLS, []string{"verifier"},
 		notImplementedHandler("Sincronizzazione versioni analizzatori e notifiche in fase di completamento.")))
-	mux.Handle("GET /v1/oracle/jobs/{jobId}/verification-bundle", guardCallers(useMTLS, []string{"zk-prover"},
-		notImplementedHandler("Lettura bundle di verifica per zk-prover in fase di completamento.")))
 
 	// Attestazione finale e ancoraggio tramite zk-prover + monitor
 	mux.Handle("POST /v1/oracle/attest", guardCallers(useMTLS, []string{"verifier"}, func(w http.ResponseWriter, _ *http.Request) {
@@ -80,7 +93,20 @@ func main() {
 	mux.Handle("POST /v1/notifications/{notificationId}/read", guardCallers(useMTLS, []string{"gateway"},
 		notImplementedHandler("Conferma lettura notifica in-app in fase di completamento.")))
 
-	if err := mtls.ServeService("oracle", addr, useMTLS, mux); err != nil {
+	// Fail-closed in sviluppo: con ALLOW_INSECURE_DEV_HTTP=true e senza TLS_CERT_DIR il listener :8444 NON viene
+	// avviato (e la rotta non esiste su :8443), così il bundle non viene mai servito in chiaro.
+	var bundleSrv *http.Server
+	if useMTLS {
+		bundleSrv, err = newBundleServer(os.Getenv("TLS_CERT_DIR"))
+		if err != nil {
+			log.Fatalf("oracle: bundle listener: %v", err)
+		}
+	} else {
+		log.Print("[oracle] bundle listener disabled: no mTLS, the verification bundle is never served in plaintext")
+	}
+
+	// Se uno dei due listener termina, ServeServiceWithBundle ritorna un errore e il processo esce.
+	if err := mtls.ServeServiceWithBundle("oracle", addr, useMTLS, mux, bundleSrv); err != nil {
 		log.Fatalf("oracle exited: %v", err)
 	}
 }
