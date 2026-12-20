@@ -78,7 +78,7 @@ eth-adam/
 ├── .hadolint.yaml                          # Regole linting/security per i Dockerfile
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                          # Pipeline CI/CD bloccante (7 job: Go, Rust, forge, web, infra, gitleaks, commit)
+│       └── ci.yml                          # Pipeline CI/CD bloccante (8 job: Go, Rust+audit, forge+LCOV, noir-circuit, web, infra, gitleaks, commit)
 ├── scripts/
 │   ├── check-commit-msg.sh                 # Validatore locale/CI Conventional Commits
 │   └── compute-source-digest.sh            # Ricalcolo lato REQUESTER di sourceDigestSha256 (stesso algoritmo di ComputeSourceDigest)
@@ -132,9 +132,11 @@ eth-adam/
     │   │       ├── TLSNotaryZKTLSAdapter.sol # Verifica ECDSA EIP-191 della firma del notary sul digest vincolato al dominio (~60 righe)
     │   │       └── MockZKVerifier.sol      # Adapter mock per test/sviluppo locale (ZKTLS_MODE=mock)
     │   ├── script/
-    │   │   └── Deploy.s.sol                # Deploy su Besu QBFT con ADMIN_SIGNER_PRIVATE_KEY; ZKTLS_MODE solo mock|tlsnotary|noir (fail-closed)
+    │   │   ├── Deploy.s.sol                # Deploy su Besu QBFT con ADMIN_SIGNER_PRIVATE_KEY (verifier senza librerie / BootstrapVerifier a nonce=0, registro a nonce=1)
+    │   │   └── DeployNoir.s.sol            # Deploy e collegamento di NoirVerifierAdapter + librerie di HonkVerifier via setZKVerifier
     │   └── test/
     │       ├── CertificateRegistry.t.sol   # Unit + fuzz test Foundry
+    │       ├── CertificateRegistry.invariant.t.sol # Invarianti stateful (revoca, immutabilità, <= 90 gg)
     │       ├── Deploy.t.sol                # Test dello script di deploy (ruoli, modalità ZKTLS, indirizzi)
     │       ├── NoirVerifierAdapter.t.sol   # Unit test con prova reale UltraHonk (src/services/testdata/noir/proof.json)
     │       └── TLSNotaryZKTLSAdapter.t.sol # Unit + fuzz test del digest, della firma EIP-191 e dei vettori della fixture condivisa
@@ -622,20 +624,21 @@ La prima formulazione di questo ADR (server di notarizzazione TLSNotary standalo
 3. Non esiste un client MPC-TLS a garbled circuits in Go: la libreria ufficiale è il crate Rust unificato **`tlsn` `0.1.0-beta.1`**, distribuito **solo come tag Git** (non è su crates.io) e compilabile con **Rust >= 1.95**.
 4. Il server di notarizzazione standalone è stato dismesso a monte dopo la serie `alpha` a favore delle primitive dirette `Prover` e `Verifier` del crate `tlsn`.
 
-**Decisione (KISS e verificabilità reale)**: workspace Rust unico in `src/services/` (`Cargo.lock` committato, immagine `src/services/zk.Dockerfile`: `rust:1.95-bookworm` -> `gcr.io/distroless/cc-debian12:nonroot`) con due servizi, e adapter on-chain ECDSA minimale al posto del parsing BCS/Merkle.
+**Decisione (KISS e verificabilità reale)**: workspace Rust unico in `src/services/` (`Cargo.lock` committato, immagine `src/services/zk.Dockerfile`: `rust:1.95-bookworm` -> `gcr.io/distroless/cc-debian12:nonroot`, entrambi pinnati per digest) con supporto esplicito alle modalità `mock`, `tlsnotary` (attestazione ECDSA del notary, congelata per confronto) e **`noir`** (prova ZK **UltraHonk** reale offline verificata on-chain da `NoirVerifierAdapter.sol` + `HonkVerifier.sol`).
 
 | Componente | Ruolo | Chi può chiamarlo |
 | :--- | :--- | :--- |
-| **`zk-prover`** (`https://zk-prover:8443`) | `GET /healthz`; `POST /prove`. Con `ZKTLS_MODE=mock` restituisce una prova deterministica per `MockZKVerifier.sol`; con `ZKTLS_MODE=tlsnotary` apre una sessione MPC-TLS (`tlsn::Prover`) verso `oracle:8444` presentando il certificato client `CN=zk-prover`. Senza `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS`, `ORACLE_BUNDLE_URL` e `CHAIN_ID` risponde `503`. | Solo `CN=oracle` (mTLS TLS 1.3, `/healthz` escluso) |
-| **`zk-notary`** (`https://zk-notary:8443`) | `GET /healthz`; `GET /session` (`Upgrade: tlsn`). Fa da **Verifier** MPC-TLS 2PC (`tlsn::Verifier`), verifica il transcript e firma con `ZK_NOTARY_PRIVATE_KEY` (secp256k1, EIP-191). All'avvio verifica che la chiave derivi `ZK_NOTARY_ADDRESS` e carica da `KEYS_DIR` le chiavi pubbliche `sast.pub`, `dast.pub`, `llm.pub`: se ne manca una non parte. | Solo `CN=zk-prover` (mTLS TLS 1.3, `/healthz` escluso) |
+| **`zk-prover`** (`https://zk-prover:8443`) | `GET /healthz`; `POST /prove`. Con `ZKTLS_MODE=mock` restituisce una prova deterministica per `MockZKVerifier.sol`; con `ZKTLS_MODE=tlsnotary` apre una sessione MPC-TLS (`tlsn::Prover`) verso `oracle:8444`; con **`ZKTLS_MODE=noir`** scarica il bundle da `oracle:8444` (mTLS TLS 1.2), verifica la corrispondenza con `ProofRequest` (`job_id`, `owner`, `repo`, 4 hash, regole e 3 firme Ed25519) ed esegue `noir-execute` + `bb prove --verify` offline (`env_clear`, `kill_on_drop`, timeout `60s`, 1 prova alla volta -> `503` se occupato, `mem_limit: 2g`, senza `zk-notary`). Configurazione/file mancanti -> `503` senza fallback a `mock`. | Solo `CN=oracle` (mTLS TLS 1.3, `/healthz` escluso) |
+| **`zk-notary`** (`https://zk-notary:8443`) | Usato solo in `ZKTLS_MODE=tlsnotary`. `GET /healthz`; `GET /session` (`Upgrade: tlsn`). Fa da **Verifier** MPC-TLS 2PC (`tlsn::Verifier`), verifica il transcript e firma con `ZK_NOTARY_PRIVATE_KEY` (secp256k1, EIP-191). All'avvio verifica che la chiave derivi `ZK_NOTARY_ADDRESS` e carica da `KEYS_DIR` le chiavi pubbliche `sast.pub`, `dast.pub`, `llm.pub`: se ne manca una non parte. | Solo `CN=zk-prover` (mTLS TLS 1.3, `/healthz` escluso) |
 | **`oracle:8444`** | Listener dedicato mTLS **TLS 1.2** (`ORACLE_BUNDLE_TLS12_ADDR`, rete `oracle-net` `internal: true`) per la sola rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle`, sempre con `Content-Length` (mai `Transfer-Encoding: chunked`). | Solo `CN=zk-prover` |
-| **`TLSNotaryZKTLSAdapter.sol`** | `ECDSA.tryRecover` della firma EIP-191 su `keccak256(abi.encode(DOMAIN_TAG, block.chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment))`: deve coincidere con `NOTARY_SIGNER`. Nessun parsing BCS, nessuna Merkle proof. | `CertificateRegistry.registerCertificate` |
+| **`NoirVerifierAdapter.sol` + `HonkVerifier.sol`** | Modalità **`noir`**: verifica on-chain una prova **UltraHonk** (`HonkVerifier.sol` generato da `bb 6.0.0`, mai modificato a mano) su **16 valori pubblici** (`chainId`, 4 hash con gli hash da 32 byte divisi in due metà da 128 bit, 3 chiavi pubbliche Ed25519 immutabili, `oldest`, `newest`), imponendo `MAX_AGE = 24 hours` e `MAX_CLOCK_SKEW = 5 minutes` rispetto a `block.timestamp`. `try/catch` *fail-closed*. | `CertificateRegistry.registerCertificate` |
+| **`TLSNotaryZKTLSAdapter.sol`** | Modalità `tlsnotary`: `ECDSA.tryRecover` della firma EIP-191 su `keccak256(abi.encode(DOMAIN_TAG, block.chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment))`: deve coincidere con `NOTARY_SIGNER`. Nessun parsing BCS, nessuna Merkle proof. | `CertificateRegistry.registerCertificate` |
 
-Contratti di codifica (identici in Go, Rust e Solidity, verificati con la fixture comune [`src/services/testdata/zktls/`](../../src/services/testdata/zktls/)): `DOMAIN_TAG = keccak256("eth-adam:tlsnotary:v1")`; `commitHash` = SHA a 40 hex con zero-padding a sinistra; `transcriptCommitment = keccak256(keccak256(sent) || keccak256(recv))` sul transcript **completo e interamente rivelato**, calcolato dal notary; firma di 65 byte `r || s || v` con `v` in {27, 28} e `s` basso; `proof_hex = abi.encode(bytes32 transcriptCommitment, bytes signature)`, `public_inputs_hex = abi.encode(bytes32 transcriptCommitment)`; limiti `MAX_SENT_DATA = 4096` e `MAX_RECV_DATA = 32768`.
+Contratti di codifica `tlsnotary` (identici in Go, Rust e Solidity, verificati con la fixture comune [`src/services/testdata/zktls/`](../../src/services/testdata/zktls/)): `DOMAIN_TAG = keccak256("eth-adam:tlsnotary:v1")`; `commitHash` = SHA a 40 hex con zero-padding a sinistra; `transcriptCommitment = keccak256(keccak256(sent) || keccak256(recv))` sul transcript **completo e interamente rivelato**, calcolato dal notary; firma di 65 byte `r || s || v` con `v` in {27, 28} e `s` basso; `proof_hex = abi.encode(bytes32 transcriptCommitment, bytes signature)`, `public_inputs_hex = abi.encode(bytes32 transcriptCommitment)`; limiti `MAX_SENT_DATA = 4096` e `MAX_RECV_DATA = 32768`.
 
-### 5.2 Cosa verifica il notary prima di firmare
+### 5.2 Cosa verifica la prova (`zk-notary` in `tlsnotary`, circuito Noir in `noir`)
 
-`zk-notary` firma **solo se** tutti i controlli passano, altrimenti non emette alcuna firma. I quattro hash firmati (`certHash`, `sbomHash`, `commitHash`, `sourceDigest`) si leggono **dal transcript verificato**, mai da valori dichiarati dal prover:
+In modalità **`tlsnotary`**, `zk-notary` firma **solo se** tutti i controlli passano, altrimenti non emette alcuna firma. I quattro hash firmati (`certHash`, `sbomHash`, `commitHash`, `sourceDigest`) si leggono **dal transcript verificato**, mai da valori dichiarati dal prover:
 
 - catena X.509 del server verificata contro `ca.crt` e `ServerName::Dns("oracle")`; transcript rivelato per intero, senza byte oscurati;
 - richiesta esattamente `GET /v1/oracle/jobs/{jobId}/verification-bundle`; risposta `200` con `Content-Length` coerente (`Transfer-Encoding` rifiutato); JSON senza campi sconosciuti; `jobId` uguale a quello del path;
@@ -643,33 +646,44 @@ Contratti di codifica (identici in Go, Rust e Solidity, verificati con la fixtur
 - **le 3 firme Ed25519 valide** con le chiavi pubbliche degli analizzatori (`KEYS_DIR`, payload canonico a 9 campi come in [attestation.go](../../src/services/pkg/crypto/attestation.go)): un `oracle` compromesso non può inventare un `PASS`;
 - `jobId`, `commitSha` e `sourceDigest` di ogni attestazione uguali a quelli del bundle.
 
+In modalità **`noir`** (`src/services/zk-circuit/`), prima di avviare `noir-execute` + `bb` il prover controlla anche `owner` e `repo` rispetto a `ProofRequest` (`SEC-09`), quindi il circuito dimostra in zero-knowledge (senza esporre `jobId`, `engineVersion`, `rulesetHash`, `reportHashSha256`, firme né date singole) che su **16 valori pubblici** (`[chainId, certHi, certLo, sbomHi, sbomLo, commit, sourceHi, sourceLo, sastHi, sastLo, dastHi, dastLo, llmHi, llmLo, oldest, newest]`):
+- le 3 firme Ed25519 sono valide sul payload canonico a 9 campi con **SHA-512 calcolato dentro il circuito** (evita la falsificazione della firma a partire dall'hash);
+- le chiavi pubbliche usate corrispondono alle 3 chiavi fissate in `NoirVerifierAdapter.sol` (`SAST_KEY`, `DAST_KEY`, `LLM_KEY`);
+- tutti e 3 i verdetti sono `PASS`, nei ruoli corretti (`SAST`, `DAST`, `LLM`), sullo stesso `jobId`, `commitSha` e `sourceDigest`, senza caratteri di controllo e con hash esadecimali minuscoli;
+- ogni `issuedAt` è una data RFC 3339 UTC valida e soddisfa `oldest <= issuedAt <= newest`; `NoirVerifierAdapter.sol` impone poi on-chain `oldest + 24 hours >= block.timestamp` e `newest <= block.timestamp + 5 minutes`.
+
 ### 5.3 Trust model e fiducie residue (da riportare nella relazione)
 
-- **Notary locale (trust assumption)**: nella topologia v1 `zk-notary` è un container con un dominio di chiavi separato (`ZK_NOTARY_PRIVATE_KEY` distinta da `ORACLE_SIGNER_PRIVATE_KEY`, `ADMIN_SIGNER_PRIVATE_KEY` e `REVOKER_SIGNER_PRIVATE_KEY`) ma **gestito dallo stesso operatore della piattaforma**. Finché è così, la co-firma separa i privilegi e ricontrolla le firme degli analizzatori, ma non introduce un terzo indipendente. In produzione il notary può essere esternalizzato a un operatore terzo o a un enclave TEE **senza modificare** `CertificateRegistry.sol` né `TLSNotaryZKTLSAdapter.sol` (cambia solo `NOTARY_SIGNER`).
-- **Che cosa è la prova**: è una **firma di attestazione verificata on-chain** (ECDSA EIP-191), **non** una verifica ZK on-chain. Il nome `zkTLS` descrive la sessione MPC-TLS tra prover e notary, non la prova che arriva al contratto.
-- **Valori non coperti da una firma degli analizzatori**: `sbomVerdict` e `sbomHash` non sono firmati da `sbom-gen` e `certHash` è calcolato da `oracle`. Per questi tre valori il notary attesta **ciò che `oracle` ha servito**, non la loro correttezza. Una quarta firma Ed25519 su `sbom-gen` non è prevista (decisione confermata).
-- **Analizzatori**: i verdetti `PASS` valgono quanto le chiavi Ed25519 degli analizzatori (`deploy/keys/{sast,dast,llm}`) e quanto i motori che le usano; il notary verifica la firma, non riesegue l'analisi.
-- **Età delle analisi**: la validità di 90 giorni decorre dalla registrazione on-chain, non dall'analisi, e in modalità `tlsnotary` nessun componente confronta `issuedAt` delle attestazioni (firmato Ed25519, quindi non falsificabile da `oracle`) con l'ora corrente. Un `oracle` compromesso o difettoso può quindi riusare attestazioni `PASS` autentiche ma vecchie per ottenere un nuovo certificato.
-  - *Mitigazione decisa (Track 1, modalità `noir`)*: il circuito Noir esporta `oldest` e `newest` tra i valori pubblici (con `oldest <= issuedAt <= newest` per tutte e 3 le attestazioni) e `NoirVerifierAdapter` verifica on-chain rispetto a `block.timestamp` che `oldest` non abbia più di 24 ore e `newest` non superi i 5 minuti nel futuro. Il limite vale al momento della registrazione: una prova ottenuta in tempo non è riusabile oltre le 24 ore.
-  - *Rischio residuo accettato (solo modalità `tlsnotary`)*: la modalità `tlsnotary` resta congelata per confronto (senza modificare `DOMAIN_TAG` né il formato della prova), quindi non controlla l'età delle analisi né al momento della firma del notary né alla registrazione. Se il caso viene rilevato, resta la revoca (`REVOKER_ROLE`).
+- **Cosa dimostra la prova Noir e cosa NON dimostra**: la prova UltraHonk verificata da `NoirVerifierAdapter.sol` dimostra crittograficamente on-chain che le 3 attestazioni sono firmate dalle chiavi Ed25519 degli analizzatori registrate nell'adapter, hanno verdetto `PASS`, riguardano lo stesso `jobId`/`commitSha`/`sourceDigest`, usano date UTC valide in `[oldest, newest]` e hanno meno di `24 ore` (tolleranza futuro `5 minuti`). **Non dimostra** la bontà dell'analisi di Semgrep/ZAP/LLM e **non copre `certHash`, `sbomHash` né `sbomVerdict`**, che non sono firmati da alcun analizzatore e restano dipendenti da `oracle`.
+- **Chiavi Ed25519 degli analizzatori**: la prova vale quanto le chiavi Ed25519 (`deploy/keys/{sast,dast,llm}`): chi ne sottrae una può firmare un falso `PASS`.
+- **Noir, Barretenberg e librerie del circuito**: Noir `1.0.0`, `bb 6.0.0`, `zkpassport/sha512 v0.2.0` e `noir-edwards-bignum v0.1.0-alpha.4` non sono coperti da una verifica formale esterna; gli autori di Noir ne sconsigliano l'uso in produzione.
+- **Possibile vincolo dimenticato nel circuito**: un vincolo mancante potrebbe far accettare prove false. Mitigazione adottata: revisione manuale vincolo per vincolo ([2026-12-20-track1-security.md](../superpowers/reviews/2026-12-20-track1-security.md) §3), 18 casi test (`test-cases.py`), controllo negativo `cheating-prover.sh` (75/75 mutazioni SHA-512 rifiutate e controprova `alpha.2`) e confronto bit-a-bit di `HonkVerifier.sol` in CI.
+- **Admin singolo EOA**: `DEFAULT_ADMIN_ROLE` è detenuto da una singola chiave (`ADMIN_SIGNER_PRIVATE_KEY`, isolata in `contract-deployer`) che può sostituire il verificatore con `setZKVerifier` o concedere ruoli (in produzione va sostituita con multisig/timelock senza modificare il contratto).
+- **Notary locale (solo `tlsnotary`)**: nella topologia v1 `zk-notary` usa una chiave separata (`ZK_NOTARY_PRIVATE_KEY`) ma è gestito dallo stesso operatore della piattaforma; inoltre la prova `tlsnotary` è una **firma di attestazione ECDSA EIP-191**, **non** una verifica ZK on-chain.
+- **Età delle analisi (solo `tlsnotary`)**: la validità di 90 giorni decorre dalla registrazione on-chain. In modalità **`noir`** il problema è mitigato on-chain da `NoirVerifierAdapter.sol` (`MAX_AGE = 24 hours`, `MAX_CLOCK_SKEW = 5 minutes`, valutati a `block.timestamp`). In modalità **`tlsnotary`** (congelata per confronto senza modificare `DOMAIN_TAG` né formato prova) nulla controlla l'età delle analisi: se rilevato, resta la revoca (`REVOKER_ROLE`).
+- **Dipendenza `crypto-bigint 0.5.5` (`RUSTSEC-2026-0387`) in `tlsn` beta**: il nostro codice (`zk-common`) è stato aggiornato a **`k256 0.14`** (rimuovendo l'uso diretto di `crypto-bigint 0.5.5`), ma `tlsn v0.1.0-beta.1` è in versione beta e porta ancora transitivamente `crypto-bigint 0.5.5` non aggiornabile da noi. L'advisory (`RUSTSEC-2026-0387`) e `RUSTSEC-2026-0620` (`curve25519-dalek 4.1.3`, backend AVX-512 non attivo su Rust 1.95 stabile) sono gestiti come eccezioni motivate in [`src/services/.cargo/audit.toml`](../../src/services/.cargo/audit.toml) e controllati in CI da `cargo-audit 0.23.0`.
+- **Limite `SEC-09` su `owner`/`repo` in `tlsnotary`**: `zk-prover` confronta `owner` e `repo` del bundle JSON con `ProofRequest` **solo in modalità `noir`**; in modalità `tlsnotary` (congelata) il confronto non viene effettuato (vengono verificati i 4 hash e `jobId`).
+- **Oracle vero ancora da provare**: la dimostrazione E2E completa (`src/services/test/e2e/run.sh`) copre il formato bundle e i pacchetti Go condivisi (`mtls.NewBundleServer`, `crypto.SignAttestation`) tramite un finto oracle confinato, ma non il codice del Track 4 (`oracle:8444` risponde ancora `501`).
 - **Chiavi di sviluppo**: `setup.sh` deriva admin, oracle, revoker, notary e validatori Besu da un seed pubblico nel repository (`chainId 13370`). Valgono solo per lo sviluppo locale; per ogni altro ambiente vanno sostituite.
 - **Perimetro DAST**: resta limitato alle webapp Python, così l'invariante formale `verdict == PASS` su tutti i motori non cambia.
 
-### 5.4 Stato su `main` e limiti noti
+### 5.4 Stato su `feat/track1` / `main` e limiti noti
 
-- La rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle` su `oracle:8444` **risponde ancora `501`**: il flusso completo `oracle` -> prova -> registrazione on-chain si potrà provare solo quando la Track dell'Oracle l'avrà implementata. Fino ad allora la prova della sessione MPC-TLS reale (`tlsn v0.1.0-beta.1`, test end-to-end `prover <-> verifier` contro un server TLS 1.2 locale con autenticazione client) è `cargo test --release` nel workspace Rust.
-- `ZKTLS_MODE=mock` (default di sviluppo) è pienamente operativo e sblocca le Track 2-4.
-- Con `ZKTLS_MODE=tlsnotary` il registro passa a `TLSNotaryZKTLSAdapter` con `NOTARY_SIGNER == ZK_NOTARY_ADDRESS`; se il registro esiste già su Besu e la modalità cambia, `contract-deployer` deploya il nuovo verifier e chiama `setZKVerifier` (solo `DEFAULT_ADMIN_ROLE`, cioè `ADMIN_ADDRESS`).
+- Il flusso E2E completo in modalità **`noir`** su **Hyperledger Besu QBFT a 4 nodi** è **provato e ripetibile** tramite [`src/services/test/e2e/run.sh`](../../src/services/test/e2e/run.sh) (8/8 scenari `PASS`: bootstrap + verifica chiavi/`vk_hash`, rifiuto `stale` 25h, rifiuto `tampered` `502`, rifiuto prova alterata, registrazione valida + 4 hash, failover 3/4, revoca e recovery 4/4), usando però un **finto oracle confinato** (`//go:build e2e`) con credenziali e nodi effimeri.
+- La rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle` dell'**oracle vero (Track 4)** su `oracle:8444` **risponde ancora `501`**: l'integrazione con l'oracle reale resta ancora da provare.
+- `ZKTLS_MODE=mock` (default di sviluppo) è pienamente operativo e sblocca le Track 2–4; `ZKTLS_MODE=noir` e `ZKTLS_MODE=tlsnotary` sono entrambi selezionabili esplicitamente (nessun fallback silenzioso a `mock`). Se il registro esiste già su Besu e la modalità o le chiavi cambiano, `contract-deployer` (`verifier_status()`, `SEC-07`) deploya il nuovo verifier e chiama `setZKVerifier` (solo `DEFAULT_ADMIN_ROLE`, cioè `ADMIN_ADDRESS`).
 
-### 5.5 Confronto con `zkVM`
+### 5.5 Confronto: `tlsnotary` vs `noir` (UltraHonk) vs `zkVM`
 
-| Criterio | **zkTLS MPC-TLS locale** (`zk-prover` + `zk-notary`, `tlsn v0.1.0-beta.1`, v1 attiva) | **zkVM** (Succinct **SP1** / **RISC Zero**, opzionale futura) |
-| :--- | :--- | :--- |
-| **Architettura runtime** | Due servizi Rust `distroless/cc` (`user: nonroot`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`) su `oracle-net`, mTLS TLS 1.3 con `CN` obbligatorio; `zk-notary` legge `ZK_NOTARY_PRIVATE_KEY` dall'ambiente (nessun file PEM). | Verifiable computation off-chain in Rust che verifica firme Ed25519/ECDSA e digest SHA-256 esportando `Groth16Verifier.sol`. |
-| **Cosa dimostra on-chain** | Firma secp256k1 EIP-191 del notary sul digest `(DOMAIN_TAG, chainId, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment)`; il notary ha verificato nel transcript MPC-TLS le 3 firme Ed25519 e il match degli hash. | Esecuzione verificabile completa del verifier off-chain. |
-| **Rete & repo privati** | **100% locale e offline** su `oracle-net` (`internal: true`), identico su repository pubblici e privati, senza rieseguire gli analizzatori. | **100% self-hosted e offline**. |
-| **Verifica on-chain su Besu** | `TLSNotaryZKTLSAdapter.sol`: `ECDSA.tryRecover(ethSignedHash, signature) == NOTARY_SIGNER` (OpenZeppelin, `s` basso). | `ZKVMVerifierAdapter.sol` dietro `IZKVerifier` via `CertificateRegistry.setZKVerifier(address)` senza impatto sulle Track 2-4. |
-| **Modalità sviluppo** | `ZKTLS_MODE=mock` con `MockZKVerifier.sol`; `ZKTLS_MODE=tlsnotary` con `TLSNotaryZKTLSAdapter.sol`. Qualsiasi altro valore è rifiutato (nessun fallback silenzioso al mock). | Sostituzione opzionale a fine progetto. |
+| Criterio | **`tlsnotary` (MPC-TLS locale, v1 congelata)** | **`noir` (UltraHonk, `ZKTLS_MODE=noir`, attiva per Track 1)** | **`zkVM` (SP1 / RISC Zero, opzionale futura)** |
+| :--- | :--- | :--- | :--- |
+| **Architettura runtime** | Due servizi Rust `distroless/cc` (`zk-prover` + `zk-notary`) su `oracle-net`, mTLS TLS 1.3; `zk-notary` firma con `ZK_NOTARY_PRIVATE_KEY`. | Solo `zk-prover` (`distroless/cc`, `mem_limit: 2g`, `read_only: true`, solo `oracle-net` interna senza uscita verso Internet, `noir-execute` + `bb 6.0.0`, senza `zk-notary`); 1 prova alla volta (`503` se occupato). | Verifiable computation off-chain in Rust che verifica firme Ed25519/ECDSA e digest SHA-256 esportando `Groth16Verifier.sol`. |
+| **Verifica ZK reale on-chain** | **No** (firma di attestazione ECDSA EIP-191 del notary). | **Sì** (`NoirVerifierAdapter.sol` + `HonkVerifier.sol` UltraHonk, `circuit_size = 732.169` gate). | **Sì** (prova Groth16 / STARK-to-SNARK). |
+| **Controllo età analisi** | Nessuno (rischio residuo accettato su `tlsnotary`). | **Sì**, on-chain: `MAX_AGE = 24 hours`, `MAX_CLOCK_SKEW = 5 minutes` su `oldest`/`newest` verificati nel circuito. | Implementabile nel guest program e nel contratto. |
+| **Tempo generazione prova (CPU)** | n/d (sessione MPC-TLS locale). | ~**`8s`** (24 core) / ~**`11s`** (4 core, `2 GB` RAM). | Misurato (RISC Zero 3.2.0, stesso PC): **`303s`**. |
+| **Memoria picco prover** | Contenuta (`MAX_RECV_DATA = 32 KiB`). | ~**`1,15 GB`** (`mem_limit: 2g`). | Misurata (RISC Zero 3.2.0): **`9,6 GB`**. |
+| **Gas verifica / registrazione** | `TLSNotaryZKTLSAdapter.verify` ~**`4,3k`** gas (`avg 4 278`). | `NoirVerifierAdapter.verify` ~**`954k`** gas (`avg 953 965`); `registerCertificate` ~**`3,054M`** gas (`3 053 877` in E2E). | Misurato (RISC Zero 3.2.0): **`404 675`** gas. |
+| **Rete & repo privati** | **100% locale e offline** su `oracle-net`. | **100% locale e offline** su `oracle-net` (CRS `bn254_g1.dat` pinnata nell'immagine). | **100% self-hosted e offline**. |
 
 ---
 
@@ -704,7 +718,7 @@ La strategia di persistenza off-chain di `eth-adam` rifiuta sia un Content-Addre
 | `AC-EXT-SBOM-01` | Client-side hash verification contro SBOM e attestazioni on-chain | Modulo `viem` nella web app **Svelte 5** ricalcola SHA-256 di `CertificateDocument` e `SBOM` scaricati e li confronta con `certHash`, `sbomHash`, `commitHash` e `sourceDigest` su Besu. |
 | `AC-INT-SBOM-01` | Hash-based vendored-code detection + pre-flight lockfile (`MC-CLU-SBOM-01`) + scan CVE offline | `sbom-gen` (container air-gapped con Syft + Trivy DB pre-scaricato) verifica pinning/lockfile, genera CycloneDX 1.6, rileva vendored code SHA-256 ed esegue scan CVE offline (`sbomVerdict = FAIL` se unpinned o CVE `HIGH`/`CRITICAL`). |
 | `AC-EXT-CERT-01` | `(SMART CONTRACT)` `onlyAttestor` role enforcement via OpenZeppelin `AccessControl` | `CertificateRegistry.sol` eredita `AccessControl` di OpenZeppelin v5.7.x imponendo `onlyRole(ORACLE_ROLE)` su `registerCertificate` e `onlyRole(REVOKER_ROLE)` su `revokeCertificate`. |
-| `AC-EXT-CERT-02` | mTLS + firme crittografiche analizzatori verificate da Off-Chain Oracle + `onlyOracle` | Certificati mTLS per-servizio con `RequireClientCN` (CA isolata in `certs-ca/`; `mtls.ServeService` rifiuta di avviarsi senza `TLS_CERT_DIR`, salvo `ALLOW_INSECURE_DEV_HTTP=true` nei soli test unitari), chiavi Ed25519 isolate (`./keys/{sast,dast,llm}` vs `./keys/pub`), verifica firme in `oracle` + `monitor` + `zk-notary` (dal transcript MPC-TLS) e `ORACLE_ROLE` su `CertificateRegistry.sol`; `DEFAULT_ADMIN_ROLE` su una chiave distinta (`ADMIN_SIGNER_PRIVATE_KEY`) montata solo in `contract-deployer`. |
+| `AC-EXT-CERT-02` | mTLS + firme crittografiche analizzatori verificate da Off-Chain Oracle + `onlyOracle` | Certificati mTLS per-servizio con `RequireClientCN` (CA isolata in `certs-ca/`; `mtls.ServeService` rifiuta di avviarsi senza `TLS_CERT_DIR`, salvo `ALLOW_INSECURE_DEV_HTTP=true` nei soli test unitari), chiavi Ed25519 isolate (`./keys/{sast,dast,llm}` vs `./keys/pub`), verifica firme nel circuito Noir (`ZKTLS_MODE=noir`, provato E2E con finto oracle confinato in `src/services/test/e2e/`; oracle vero Track 4 ancora da provare) / in `zk-notary` (`ZKTLS_MODE=tlsnotary`) + `ORACLE_ROLE` su `CertificateRegistry.sol`; `DEFAULT_ADMIN_ROLE` su una chiave distinta (`ADMIN_SIGNER_PRIVATE_KEY`) montata solo in `contract-deployer`. |
 | `AC-EXT-CERT-04` | Anti-DDoS / protezione perimetrale | Rate limiting per-IP e per-sessione nel `gateway` (`429`), limiti `request_body { max_size }` e security headers su `Caddyfile`, e code/timeout controllati sul `Verifier` (controllo perimetrale riproducibile on-premise in Docker, affiancabile in produzione al risk transfer su CDN/WAF gestito selezionato in `C2`). |
 | `AC-INT-CERT-01` | Multi-analyzer diversity policy (SAST + DAST + LLM firmati) | `Off-Chain Oracle` e `Runtime Enforcement Monitor` impongono 3 attestazioni distinte con firma valida e `verdict == PASS` (approccio ibrido SAST-first -> LLM, ma l'LLM non può mai declassare un `FAIL` della SAST). |
 | `AC-INT-CERT-02` | Enforce `--disable-nosem` / `--ignore-nosec` nel profilo SAST | Flag hardcoded nell'entrypoint del container `SAST Worker` per impedire soppressioni inline nel codice sorgente. |
@@ -720,10 +734,12 @@ Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità c
 
 | Strumento | Versione fissata |
 | :--- | :--- |
-| Rust | `1.95.0` (`src/services/rust-toolchain.toml`, `rust:1.95-bookworm`, `dtolnay/rust-toolchain`) |
-| Foundry | `v1.11.0` (`foundry-toolchain` con `version: v1.11.0`, immagine `ghcr.io/foundry-rs/foundry:v1.11.0`) |
-| `openzeppelin-contracts` / `forge-std` | `v5.7.0` / `v1.18.0` (`forge install --no-git`, come in `src/contracts/Dockerfile`) |
-| `solhint` | `6.2.5` |
+| Rust | `1.95.0` (`src/services/rust-toolchain.toml`, `rust:1.95-bookworm@sha256:6258907a...`, `dtolnay/rust-toolchain`) |
+| `cargo-audit` | `0.23.0` (eccezioni motivate in `src/services/.cargo/audit.toml`) |
+| Foundry | `v1.11.0` (`foundry-toolchain` con `version: v1.11.0`, `ghcr.io/foundry-rs/foundry:v1.11.0@sha256:73cea6c0...`) |
+| `openzeppelin-contracts` / `forge-std` | `v5.7.0` (`cab19933c33c2ad1d4c7a84864a3601dddfd16f3`) / `v1.18.0` (`429be6ed31a005436cf769b5919680a53d3cefac`) (`forge install --no-git`, `SEC-10`) |
+| Noir / Barretenberg (`bb`) | `1.0.0` / `6.0.0` (checksum verificati in `zk.Dockerfile` e `install-tools.sh`) |
+| `solhint` / `remix-analyzer` | `6.2.5` (`--max-warnings 0`) / `0.5.100` (`run-static-analysis.sh`) |
 | `golangci-lint` | `v2.16.0` |
 | `govulncheck` | `v1.11.0` |
 | `gitleaks` | `v8.30.1` |
@@ -739,14 +755,15 @@ Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità c
    - **`pre-push`** (in container Docker `golang:1.27`, `rust:1.95-bookworm` e Foundry): `go build`, `go vet`, `go test -race ./...`, `govulncheck ./...`, `cargo test --release --workspace` (solo se il push contiene modifiche Rust o se non si riesce a escluderle) e `forge test`.
 
 2. **Pipeline CI/CD bloccante ([.github/workflows/ci.yml](../../.github/workflows/ci.yml))**:
-   - Eseguita automaticamente su `push` e `pull_request` verso `main`, `dev` e `develop`, con **7 job paralleli** indipendenti:
+   - Eseguita automaticamente su `push` e `pull_request` verso `main`, `dev` e `develop`, con **8 job paralleli** indipendenti:
      - `commit-standards` (verifica commit PR)
      - `secrets-scan` (`gitleaks detect`, binario con checksum verificato)
      - `go-services` (`go build`, `go vet`, `go test -race`, `golangci-lint` v2, `govulncheck`)
-     - `rust-zk-services` (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --release --workspace` con la sessione MPC-TLS reale)
-     - `solidity-contracts` (`forge fmt --check`, `forge build`, `forge test -vvv`, `solhint`)
+     - `rust-zk-services` (`cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --release --workspace` con la sessione MPC-TLS reale, `cargo-audit 0.23.0`)
+     - `solidity-contracts` (`forge install --no-git` con commit SHA pinnati, `forge fmt --check`, `forge build`, `forge test -vvv`, copertura LCOV 100% via `scripts/check-lcov-coverage.sh`, `solhint@6.2.5 --max-warnings 0`)
      - `web-frontend` (`npm ci`, `svelte-check`, `vite build`, `npm audit --audit-level=high`)
-     - `infra-and-scripts` (`shellcheck`, `hadolint` su tutti i Dockerfile incluso `zk.Dockerfile`, `docker compose config` sulle 6 combinazioni)
+     - `noir-circuit` (`nargo fmt --check`, `nargo test`, `test-cases.py`, `build.sh` e confronto bit-a-bit `cmp` di `HonkVerifier.sol` e `vk_hash`)
+     - `infra-and-scripts` (`shellcheck v0.12.0` su `deploy/scripts/*.sh`, `deploy/postgres/*.sh`, `scripts/*.sh`, `src/contracts/*.sh`, `src/contracts/scripts/*.sh`, `src/services/zk-circuit/scripts/*.sh`, `src/services/test/e2e/*.sh` e `.githooks/*`; `hadolint v2.17.0` su tutti i Dockerfile incluso `zk.Dockerfile`; `docker compose config` sulle 6 combinazioni)
    - **Enforcement su GitHub**: su *Settings → Rules → Rulesets* per il branch `main`, abilitare **Require a pull request before merging** e **Require status checks to pass** selezionando i job della CI affinché GitHub rifiuti automaticamente merge o commit non conformi.
 
 ### 8.1 Workflow di Sviluppo con Hot-Reload (`Docker Compose Watch`)
