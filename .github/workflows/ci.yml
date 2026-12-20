@@ -178,6 +178,29 @@ jobs:
           npm run build
           npm audit --audit-level=high
 
+  noir-circuit:
+    name: noir-circuit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Noir v1.0.0 and bb 6.0.0 (checksum verificati)
+        run: |
+          ./src/services/zk-circuit/scripts/install-tools.sh "${RUNNER_TEMP}/noir-tools"
+
+      - name: Format check, unit tests, test cases, and deterministic HonkVerifier check
+        env:
+          HOME: ${{ runner.temp }}/noir-tools/home
+          NARGO_HOME: ${{ runner.temp }}/noir-tools/home/nargo
+          BB_CRS_PATH: ${{ runner.temp }}/noir-tools/crs
+        run: |
+          export PATH="${RUNNER_TEMP}/noir-tools/bin:${PATH}"
+          (cd src/services/zk-circuit && nargo fmt --check && nargo test)
+          python3 src/services/zk-circuit/scripts/test-cases.py
+          ./src/services/zk-circuit/scripts/build.sh "${RUNNER_TEMP}/noir-out"
+          cmp "${RUNNER_TEMP}/noir-out/HonkVerifier.sol" src/contracts/src/verifiers/HonkVerifier.sol
+
   infra-and-scripts:
     name: infra-and-scripts
     runs-on: ubuntu-latest
@@ -188,7 +211,8 @@ jobs:
       - name: Run shellcheck (v0.12.0, stessa versione degli hook) su script e hook
         run: |
           docker run --rm -v "${PWD}:/mnt" -w /mnt koalaman/shellcheck:v0.12.0 \
-            deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh src/contracts/*.sh .githooks/*
+            deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh src/contracts/*.sh \
+            src/services/zk-circuit/scripts/*.sh .githooks/*
 
       - name: Lint di tutti i Dockerfile (hadolint v2.17.0, incluso src/services/zk.Dockerfile)
         run: |

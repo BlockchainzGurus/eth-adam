@@ -2,3 +2,4 @@
 *.png binary
 *.svg text eol=lf
 *.xlsx binary
+src/contracts/src/verifiers/HonkVerifier.sol linguist-generated

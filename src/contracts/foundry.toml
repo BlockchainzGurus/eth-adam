@@ -18,3 +18,6 @@ remappings = [
 
 [fuzz]
 runs = 256
+
+[fmt]
+ignore = ["src/verifiers/HonkVerifier.sol"]
