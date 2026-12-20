@@ -35,11 +35,17 @@ if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
 fi
 
 echo "[pre-push] Running Go build, vet, race tests, and govulncheck via Docker..."
+# I test di pkg/crypto raggiungono scripts/compute-source-digest.sh (a livello di
+# repo, sibling di src/) con un percorso relativo. Montare solo src/services lo
+# renderebbe irraggiungibile; montare la root del repo esporrebbe invece .git e il
+# VCS stamping di Go fallirebbe in containership ("dubious ownership"). Si montano
+# quindi src/ e scripts/ sotto /app, ricreando la layout del repo senza .git.
 docker run --rm --pull=missing \
-  -v "${ROOT_DIR}/src/services:/app" \
+  -v "${ROOT_DIR}/src:/app/src" \
+  -v "${ROOT_DIR}/scripts:/app/scripts" \
   -v eth-adam-go-cache:/go \
   -v eth-adam-go-build-cache:/root/.cache/go-build \
-  -w /app \
+  -w /app/src/services \
   golang:1.27 \
   sh -c 'set -eu; go build ./...; go vet ./...; go test -race ./...; go install golang.org/x/vuln/cmd/govulncheck@v1.11.0; /go/bin/govulncheck ./...'
 
