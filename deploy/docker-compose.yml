@@ -3,7 +3,7 @@ services:
   # Edge & Frontend (edge-net)
   # ============================================================================
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     ports:
       - "${HTTP_PORT:-8080}:80"
@@ -89,6 +89,7 @@ services:
       - SERVICE_ADDR=:8546
       - SERVICE_NAME=rpc-proxy
       - BESU_RPC_URL=${BESU_RPC_URL:-http://besu-node-1:8545}
+      - BESU_RPC_FALLBACK_URL=${BESU_RPC_FALLBACK_URL:-http://besu-node-2:8545}
     depends_on:
       - besu-node-1
     networks:
@@ -131,7 +132,7 @@ services:
       - egress-net
 
   identity-db:
-    image: ${POSTGRES_IMAGE:-postgres:19}
+    image: ${POSTGRES_IMAGE:-postgres:19.0}
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/docker-entrypoint-tls.sh"]
     command:
@@ -208,10 +209,30 @@ services:
     volumes:
       - ./certs/verifier:/etc/eth-adam/certs:ro
       - job-snapshots:/work/shared-snapshots
+    depends_on:
+      snapshots-init:
+        condition: service_completed_successfully
     networks:
       - verifier-net
       - oracle-net
       - egress-net
+
+  # One-shot: il volume `job-snapshots` nasce `root:root`, ma `verifier` (distroless, UID 65532) deve poterci
+  # scrivere. Nessuna rete, filesystem in sola lettura, unica capability CHOWN.
+  snapshots-init:
+    image: alpine:3.21.10
+    restart: "no"
+    command: ["chown", "65532:65532", "/work/shared-snapshots"]
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - job-snapshots:/work/shared-snapshots
 
   sbom-gen:
     build:
@@ -331,7 +352,7 @@ services:
       - SERVICE_NAME=llm-analyzer
       - HTTP_WRITE_TIMEOUT=150s
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
       - GUARDRAIL_BASE_URL=${GUARDRAIL_BASE_URL:-http://host.docker.internal:11435/v1}
       - GUARDRAIL_MODEL=${GUARDRAIL_MODEL:-mistralai/Shieldstral-1.0-3B}
       - GUARDRAIL_INJECTION_THRESHOLD=${GUARDRAIL_INJECTION_THRESHOLD:-0.50}
@@ -348,10 +369,14 @@ services:
   # ============================================================================
   # Oracle, zkTLS, Runtime Monitor & Certificate DB Domain
   # ============================================================================
+  # Rust (tlsn v0.1.0-beta.1, distroless/cc): Verifier MPC-TLS 2PC. Riceve ZK_NOTARY_PRIVATE_KEY (solo lui)
+  # e le 3 chiavi pubbliche Ed25519 degli analizzatori per verificare le attestazioni lette dal transcript.
   zk-notary:
-    image: ${TLSNOTARY_IMAGE:-ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12}
-    user: "65532:65532"
-    command: ["--config", "/etc/eth-adam/notary/notary-config.yaml"]
+    build:
+      context: ../src/services
+      dockerfile: zk.Dockerfile
+      args:
+        SERVICE: zk-notary
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -360,17 +385,26 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
+    environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=zk-notary
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - KEYS_DIR=/etc/eth-adam/keys
+      - CHAIN_ID=${BESU_CHAIN_ID:-13370}
+      - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
+      - ZK_NOTARY_PRIVATE_KEY=${ZK_NOTARY_PRIVATE_KEY:-CHANGE_ME_ZK_NOTARY_ETH_KEY}
     volumes:
-      - ./tlsnotary/notary-config.yaml:/etc/eth-adam/notary/notary-config.yaml:ro
       - ./certs/zk-notary:/etc/eth-adam/certs:ro
-      - ./keys/zk-notary:/etc/eth-adam/notary-key:ro
+      - ./keys/pub:/etc/eth-adam/keys:ro
     networks:
       - oracle-net
 
+  # Rust (tlsn v0.1.0-beta.1, distroless/cc): Prover MPC-TLS. Accetta su :8443 solo CN=oracle (mTLS 1.3) e
+  # raggiunge oracle:8444 (mTLS 1.2) con il certificato client CN=zk-prover. Nessuna chiave privata on-chain.
   zk-prover:
     build:
       context: ../src/services
-      dockerfile: go.Dockerfile
+      dockerfile: zk.Dockerfile
       args:
         SERVICE: zk-prover
     restart: unless-stopped
@@ -384,12 +418,12 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=zk-prover
+      - TLS_CERT_DIR=/etc/eth-adam/certs
       - ZKTLS_MODE=${ZKTLS_MODE:-mock}
       - ZK_NOTARY_URL=${ZK_NOTARY_URL:-https://zk-notary:8443}
       - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
-      - TLS_CERT_DIR=/etc/eth-adam/certs
-      - REQUIRE_INTERNAL_AUTH=true
-      - ZK_PROVER_AUTH_KEY=${ZK_PROVER_AUTH_KEY:-CHANGE_ME_ZK_PROVER_AUTH_KEY}
+      - ORACLE_BUNDLE_URL=https://oracle:8444
+      - CHAIN_ID=${BESU_CHAIN_ID:-13370}
     volumes:
       - ./certs/zk-prover:/etc/eth-adam/certs:ro
     depends_on:
@@ -417,7 +451,7 @@ services:
       - HTTP_WRITE_TIMEOUT=120s
       - DATABASE_URL=postgres://${CERT_DB_APP_USER:-oracle_app}:${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}@certificate-db:5432/eth_adam_certs?sslmode=verify-full&sslrootcert=/etc/eth-adam/certs/ca.crt
       - ZK_PROVER_URL=https://zk-prover:8443
-      - ZK_PROVER_AUTH_KEY=${ZK_PROVER_AUTH_KEY:-CHANGE_ME_ZK_PROVER_AUTH_KEY}
+      - ORACLE_BUNDLE_TLS12_ADDR=:8444
       - MONITOR_URL=https://monitor:8443
       - CERT_VALIDITY_DAYS=${CERT_VALIDITY_DAYS:-90}
       - CONFIRMATION_TTL=${CONFIRMATION_TTL:-15m}
@@ -439,7 +473,7 @@ services:
       - cert-net
 
   certificate-db:
-    image: ${POSTGRES_IMAGE:-postgres:19}
+    image: ${POSTGRES_IMAGE:-postgres:19.0}
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/docker-entrypoint-tls.sh"]
     command:
@@ -504,7 +538,10 @@ services:
       - CERTIFICATE_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
       - ZKTLS_MODE=${ZKTLS_MODE:-mock}
       - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
-      - ORACLE_SIGNER_PRIVATE_KEY=${ORACLE_SIGNER_PRIVATE_KEY:-CHANGE_ME_ORACLE_ETH_KEY}
+      # Unico servizio che riceve ADMIN_SIGNER_PRIVATE_KEY (DEFAULT_ADMIN_ROLE). Di oracle riceve solo l'indirizzo.
+      - ADMIN_SIGNER_PRIVATE_KEY=${ADMIN_SIGNER_PRIVATE_KEY:-CHANGE_ME_ADMIN_ETH_KEY}
+      - ADMIN_ADDRESS=${ADMIN_ADDRESS:-0x0000000000000000000000000000000000000000}
+      - ORACLE_ADDRESS=${ORACLE_ADDRESS:-0x0000000000000000000000000000000000000000}
       - REVOKER_SIGNER_PRIVATE_KEY=${REVOKER_SIGNER_PRIVATE_KEY:-CHANGE_ME_REVOKER_ETH_KEY}
       - REGISTRY_ADDRESS_FILE=/work/contracts/registry.address
     volumes:
@@ -536,6 +573,7 @@ services:
       - SERVICE_NAME=monitor
       - HTTP_WRITE_TIMEOUT=60s
       - BESU_RPC_URL=${BESU_RPC_URL:-http://besu-node-1:8545}
+      - BESU_RPC_FALLBACK_URL=${BESU_RPC_FALLBACK_URL:-http://besu-node-2:8545}
       - CERTIFICATE_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
       - CERTIFICATE_REGISTRY_ADDRESS_FILE=/work/contracts/registry.address
       - ORACLE_SIGNER_PRIVATE_KEY=${ORACLE_SIGNER_PRIVATE_KEY:-CHANGE_ME_ORACLE_ETH_KEY}
@@ -587,7 +625,16 @@ services:
       - --data-path=/opt/besu/data
       - --genesis-file=/config/genesis.json
       - --node-private-key-file=/opt/besu/node/key
+      # L'enode usa il nome host besu-node-1: senza supporto DNS Besu accetta solo indirizzi IP e non parte.
       - --bootnodes=${BESU_BOOTNODE_ENODE:-}
+      - --Xdns-enabled=true
+      - --Xdns-update-enabled=true
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-port=8545
+      - --rpc-http-cors-origins=none
+      - --rpc-http-api=ETH,NET,WEB3
+      - --host-allowlist=*
       - --min-gas-price=0
     volumes:
       - ./besu/genesis.json:/config/genesis.json:ro
@@ -605,7 +652,10 @@ services:
       - --data-path=/opt/besu/data
       - --genesis-file=/config/genesis.json
       - --node-private-key-file=/opt/besu/node/key
+      # L'enode usa il nome host besu-node-1: senza supporto DNS Besu accetta solo indirizzi IP e non parte.
       - --bootnodes=${BESU_BOOTNODE_ENODE:-}
+      - --Xdns-enabled=true
+      - --Xdns-update-enabled=true
       - --min-gas-price=0
     volumes:
       - ./besu/genesis.json:/config/genesis.json:ro
@@ -623,7 +673,10 @@ services:
       - --data-path=/opt/besu/data
       - --genesis-file=/config/genesis.json
       - --node-private-key-file=/opt/besu/node/key
+      # L'enode usa il nome host besu-node-1: senza supporto DNS Besu accetta solo indirizzi IP e non parte.
       - --bootnodes=${BESU_BOOTNODE_ENODE:-}
+      - --Xdns-enabled=true
+      - --Xdns-update-enabled=true
       - --min-gas-price=0
     volumes:
       - ./besu/genesis.json:/config/genesis.json:ro

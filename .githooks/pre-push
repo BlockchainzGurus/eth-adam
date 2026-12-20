@@ -3,6 +3,32 @@ set -euo pipefail
 
 ROOT_DIR="$(git rev-parse --show-toplevel)"
 
+# Git passa su stdin una riga per ref: <local ref> <local sha> <remote ref> <remote sha>.
+# Serve a capire se il push contiene modifiche Rust (in dubbio, i test girano: scelta fail-safe).
+zero_sha="0000000000000000000000000000000000000000"
+has_rust=0
+while read -r _ local_sha _ remote_sha; do
+  if [ "${local_sha}" = "${zero_sha}" ]; then
+    continue # cancellazione di un ref
+  fi
+  if [ "${remote_sha}" = "${zero_sha}" ]; then
+    # Nuovo ref remoto: confronto con il merge-base rispetto a origin/main, se calcolabile.
+    if ! base="$(git merge-base "${local_sha}" origin/main 2>/dev/null)"; then
+      has_rust=1
+      continue
+    fi
+  else
+    base="${remote_sha}"
+  fi
+  if ! changed="$(git diff --name-only "${base}" "${local_sha}" 2>/dev/null)"; then
+    has_rust=1 # commit remoto sconosciuto in locale: non si può escludere una modifica Rust
+    continue
+  fi
+  if grep -qE '^src/services/(.*\.rs|.*Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|zk\.Dockerfile)$' <<<"${changed}"; then
+    has_rust=1
+  fi
+done
+
 if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   echo "Please mate, launch docker" >&2
   exit 1
@@ -15,7 +41,21 @@ docker run --rm --pull=missing \
   -v eth-adam-go-build-cache:/root/.cache/go-build \
   -w /app \
   golang:1.27 \
-  sh -c 'set -eu; go build ./...; go vet ./...; go test -race ./...; if [ ! -x /go/bin/govulncheck ]; then go install golang.org/x/vuln/cmd/govulncheck@latest; fi; /go/bin/govulncheck ./...'
+  sh -c 'set -eu; go build ./...; go vet ./...; go test -race ./...; go install golang.org/x/vuln/cmd/govulncheck@v1.11.0; /go/bin/govulncheck ./...'
+
+if [ "${has_rust}" -eq 1 ]; then
+  echo "[pre-push] Running Rust tests (cargo test --release --workspace via Docker, include MPC-TLS reale)..."
+  # target/ in un volume nominato (CARGO_TARGET_DIR): niente file root-owned nel working tree.
+  docker run --rm --pull=missing \
+    -v "${ROOT_DIR}/src/services:/app" \
+    -v eth-adam-cargo-registry:/usr/local/cargo/registry \
+    -v eth-adam-cargo-git:/usr/local/cargo/git \
+    -v eth-adam-cargo-target:/cache \
+    -e CARGO_TARGET_DIR=/cache/target \
+    -w /app \
+    rust:1.95-bookworm \
+    cargo test --locked --release --workspace
+fi
 
 if [ -d "${ROOT_DIR}/src/contracts/lib/forge-std" ]; then
   echo "[pre-push] Running Solidity tests (forge test via Docker)..."
@@ -23,5 +63,9 @@ if [ -d "${ROOT_DIR}/src/contracts/lib/forge-std" ]; then
     --entrypoint forge \
     -v "${ROOT_DIR}/src/contracts:/app" \
     -w /app \
-    ghcr.io/foundry-rs/foundry:latest test
+    ghcr.io/foundry-rs/foundry:v1.11.0 test
+else
+  echo "[pre-push] ATTENZIONE: src/contracts/lib/forge-std assente, forge test NON eseguito." >&2
+  echo "           Installa le dipendenze pinnate (stesse versioni di CI e src/contracts/Dockerfile):" >&2
+  echo "           docker run --rm --entrypoint forge -v \"\$(pwd)/src/contracts:/app\" -w /app ghcr.io/foundry-rs/foundry:v1.11.0 install --no-git foundry-rs/forge-std@v1.18.0 OpenZeppelin/openzeppelin-contracts@v5.7.0" >&2
 fi

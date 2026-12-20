@@ -173,15 +173,21 @@ def compute_create_address(sender_hex: str, nonce: int) -> str:
 validators = [derive_keypair(f"besu-validator-{i}") for i in range(1, 5)]
 oracle = derive_keypair("oracle-signer")
 revoker = derive_keypair("revoker-signer")
+admin = derive_keypair("admin-signer")
 zk_notary = derive_keypair("zk-notary-signer")
-registry_addr = compute_create_address(oracle["addr_bytes_hex"], 1)
+# Il registro è deployato da `admin` (DEFAULT_ADMIN_ROLE) a nonce=1 (nonce=0 = verifier ZK).
+registry_addr = compute_create_address(admin["addr_bytes_hex"], 1)
+# Vecchio schema (prima della separazione dei privilegi): registro deployato da `oracle`.
+legacy_registry_addr = compute_create_address(oracle["addr_bytes_hex"], 1)
 
 print(json.dumps({
     "validators": validators,
     "oracle": oracle,
     "revoker": revoker,
+    "admin": admin,
     "zk_notary": zk_notary,
     "registry_address": registry_addr,
+    "legacy_registry_address": legacy_registry_addr,
     "bootnode_enode": f"enode://{validators[0]['pub_raw']}@besu-node-1:30303",
 }))
 PY
@@ -189,90 +195,149 @@ PY
 
 DEV_MATERIAL_JSON="$(derive_dev_material)"
 
-# 1. Genera deploy/.env se assente (o aggiorna placeholder/nuove variabili senza sovrascrivere segreti random)
+# 1. Genera deploy/.env se assente; se presente lo migra senza toccare i segreti già compilati
+#    (ensure/put aggiornano solo valori vuoti, placeholder CHANGE_ME_* o valori derivati dal vecchio schema).
 rand_hex() { openssl rand -hex "$1"; }
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "[1/5] Creazione ${ENV_FILE} da .env.example..."
-  cp "${DEPLOY_DIR}/.env.example" "${ENV_FILE}"
-  python3 - "${ENV_FILE}" \
-    "$(rand_hex 16)" \
-    "$(rand_hex 16)" \
-    "$(rand_hex 16)" \
-    "$(rand_hex 16)" \
-    "$(rand_hex 32)" \
-    "$(rand_hex 32)" \
-    "$(rand_hex 32)" \
-    "${DEV_MATERIAL_JSON}" <<'PY'
-import json, pathlib, sys
-(
-    env_path,
-    id_root,
-    id_app,
-    cert_root,
-    cert_app,
-    session_key,
-    ip_salt,
-    zk_auth_key,
-    mat_json,
-) = sys.argv[1:]
-mat = json.loads(mat_json)
-p = pathlib.Path(env_path)
-txt = p.read_text()
-txt = txt.replace("CHANGE_ME_IDENTITY_ROOT", id_root)
-txt = txt.replace("CHANGE_ME_IDENTITY_APP", id_app)
-txt = txt.replace("CHANGE_ME_CERT_ROOT", cert_root)
-txt = txt.replace("CHANGE_ME_CERT_APP", cert_app)
-txt = txt.replace("CHANGE_ME_SESSION_SIGNING_KEY", session_key)
-txt = txt.replace("CHANGE_ME_AUDIT_IP_SALT", ip_salt)
-txt = txt.replace("CHANGE_ME_ZK_PROVER_AUTH_KEY", zk_auth_key)
-txt = txt.replace("CHANGE_ME_ORACLE_ETH_KEY", mat["oracle"]["priv"])
-txt = txt.replace("CHANGE_ME_REVOKER_ETH_KEY", mat["revoker"]["priv"])
-txt = txt.replace("CHANGE_ME_BESU_BOOTNODE_ENODE", mat["bootnode_enode"])
-txt = txt.replace(
-    "CERTIFICATE_REGISTRY_ADDRESS=0x0000000000000000000000000000000000000000",
-    f"CERTIFICATE_REGISTRY_ADDRESS={mat['registry_address']}",
-)
-txt = txt.replace(
-    "ZK_NOTARY_ADDRESS=0x0000000000000000000000000000000000000000",
-    f"ZK_NOTARY_ADDRESS={mat['zk_notary']['addr']}",
-)
-p.write_text(txt)
-PY
-  chmod 600 "${ENV_FILE}"
+  (umask 077 && cp "${DEPLOY_DIR}/.env.example" "${ENV_FILE}")
+  ENV_MODE="new"
+  ENV_RANDOM=("$(rand_hex 16)" "$(rand_hex 16)" "$(rand_hex 16)" "$(rand_hex 16)" "$(rand_hex 32)" "$(rand_hex 32)")
 else
   echo "[1/5] ${ENV_FILE} già presente, aggiorno eventuali chiavi/variabili mancanti..."
-  python3 - "${ENV_FILE}" "$(rand_hex 32)" "${DEV_MATERIAL_JSON}" <<'PY'
+  ENV_MODE="update"
+  ENV_RANDOM=()
+fi
+python3 - "${ENV_FILE}" "${ENV_MODE}" "${DEV_MATERIAL_JSON}" "${ENV_RANDOM[@]}" <<'PY'
 import json, pathlib, re, sys
 
-env_path, zk_auth_key, mat_json = sys.argv[1:]
+env_path, mode, mat_json = sys.argv[1:4]
+rand = sys.argv[4:]
 mat = json.loads(mat_json)
 p = pathlib.Path(env_path)
 txt = p.read_text()
+notes = []
+ZERO_ADDR = "0x" + "0" * 40
 
-def ensure_kv(content: str, key: str, value: str, placeholder: str = "") -> str:
+
+def get(content, key):
+    m = re.search(rf"^{re.escape(key)}=(.*)$", content, re.MULTILINE)
+    if m is None:
+        return None
+    val = m.group(1).strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+        val = val[1:-1]
+    return val
+
+
+def put(content, key, value):
     pattern = re.compile(rf"^{re.escape(key)}=.*$", re.MULTILINE)
-    m = pattern.search(content)
-    if not m:
-        sep = "" if content.endswith("\n") else "\n"
-        return f"{content}{sep}{key}={value}\n"
-    cur = m.group(0).split("=", 1)[1].strip()
-    if not cur or (placeholder and cur == placeholder):
-        return pattern.sub(f"{key}={value}", content, count=1)
+    line = f"{key}={value}"
+    if pattern.search(content):
+        return pattern.sub(lambda _m: line, content, count=1)
+    sep = "" if content.endswith("\n") else "\n"
+    return f"{content}{sep}{line}\n"
+
+
+def ensure(content, key, value, placeholder=""):
+    """Scrive `key` solo se assente, vuota o uguale al placeholder: non tocca mai valori già compilati."""
+    cur = get(content, key)
+    if cur is None or cur == "" or (placeholder and cur == placeholder):
+        return put(content, key, value)
     return content
 
-zero_addr = "0x0000000000000000000000000000000000000000"
-txt = ensure_kv(txt, "ZK_PROVER_AUTH_KEY", zk_auth_key, "CHANGE_ME_ZK_PROVER_AUTH_KEY")
-txt = ensure_kv(txt, "TLSNOTARY_IMAGE", "ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12")
-txt = ensure_kv(txt, "ZK_NOTARY_URL", "https://zk-notary:8443")
-txt = ensure_kv(txt, "ZK_NOTARY_ADDRESS", mat["zk_notary"]["addr"], zero_addr)
-txt = ensure_kv(txt, "ORACLE_SIGNER_PRIVATE_KEY", mat["oracle"]["priv"], "CHANGE_ME_ORACLE_ETH_KEY")
-txt = ensure_kv(txt, "REVOKER_SIGNER_PRIVATE_KEY", mat["revoker"]["priv"], "CHANGE_ME_REVOKER_ETH_KEY")
-txt = ensure_kv(txt, "BESU_BOOTNODE_ENODE", mat["bootnode_enode"], "CHANGE_ME_BESU_BOOTNODE_ENODE")
-txt = ensure_kv(txt, "CERTIFICATE_REGISTRY_ADDRESS", mat["registry_address"], zero_addr)
+
+def is_zero(addr):
+    return addr is None or addr == "" or addr.lower() == ZERO_ADDR
+
+
+def sync_pair(content, label, key_var, addr_var, derived, key_placeholder):
+    """Allinea (chiave privata, indirizzo) alla coppia derivata dal seed di sviluppo.
+
+    La coppia viene scritta solo se entrambi i valori sono vuoti, placeholder o già uguali
+    ai valori derivati. Se uno dei due è personalizzato, nessuno dei due viene modificato.
+    Ritorna (contenuto, True se la coppia è quella derivata).
+    """
+    key = get(content, key_var)
+    addr = get(content, addr_var)
+    key_ok = key is None or key == "" or key == key_placeholder or key.lower() == derived["priv"].lower()
+    addr_ok = is_zero(addr) or addr.lower() == derived["addr"].lower()
+    if key_ok and addr_ok:
+        return put(put(content, key_var, derived["priv"]), addr_var, derived["addr"]), True
+    key_missing = key is None or key == "" or key == key_placeholder
+    if key_missing or is_zero(addr):
+        notes.append(
+            f"ATTENZIONE: {label} personalizzato ma incompleto ({key_var}/{addr_var}): "
+            "valori lasciati invariati, impostali entrambi e coerenti tra loro."
+        )
+    return content, False
+
+
+if mode == "new":
+    id_root, id_app, cert_root, cert_app, session_key, ip_salt = rand
+    for placeholder, value in (
+        ("CHANGE_ME_IDENTITY_ROOT", id_root),
+        ("CHANGE_ME_IDENTITY_APP", id_app),
+        ("CHANGE_ME_CERT_ROOT", cert_root),
+        ("CHANGE_ME_CERT_APP", cert_app),
+        ("CHANGE_ME_SESSION_SIGNING_KEY", session_key),
+        ("CHANGE_ME_AUDIT_IP_SALT", ip_salt),
+    ):
+        txt = txt.replace(placeholder, value)
+
+# Coppie (chiave privata, indirizzo): admin (solo contract-deployer), oracle, notary (solo zk-notary).
+txt, admin_derived = sync_pair(txt, "admin", "ADMIN_SIGNER_PRIVATE_KEY", "ADMIN_ADDRESS", mat["admin"], "CHANGE_ME_ADMIN_ETH_KEY")
+txt, _ = sync_pair(txt, "oracle", "ORACLE_SIGNER_PRIVATE_KEY", "ORACLE_ADDRESS", mat["oracle"], "CHANGE_ME_ORACLE_ETH_KEY")
+txt, _ = sync_pair(txt, "zk-notary", "ZK_NOTARY_PRIVATE_KEY", "ZK_NOTARY_ADDRESS", mat["zk_notary"], "CHANGE_ME_ZK_NOTARY_ETH_KEY")
+txt = ensure(txt, "REVOKER_SIGNER_PRIVATE_KEY", mat["revoker"]["priv"], "CHANGE_ME_REVOKER_ETH_KEY")
+txt = ensure(txt, "BESU_BOOTNODE_ENODE", mat["bootnode_enode"], "CHANGE_ME_BESU_BOOTNODE_ENODE")
+txt = ensure(txt, "ZK_NOTARY_URL", "https://zk-notary:8443")
+txt = ensure(txt, "BESU_RPC_FALLBACK_URL", "http://besu-node-2:8545")
+
+# Indirizzo del registro: CREATE nonce=1 di ADMIN_ADDRESS. I .env creati con il vecchio schema
+# contengono quello derivato da oracle: va riscritto, altrimenti UI e monitor leggerebbero un indirizzo vuoto.
+registry = get(txt, "CERTIFICATE_REGISTRY_ADDRESS")
+if registry is not None and registry.lower() == mat["registry_address"].lower():
+    pass
+elif not admin_derived:
+    notes.append(
+        "ATTENZIONE: ADMIN_SIGNER_PRIVATE_KEY/ADMIN_ADDRESS personalizzati: CERTIFICATE_REGISTRY_ADDRESS non modificato. "
+        "Deve coincidere con l'indirizzo CREATE (nonce=1) di ADMIN_ADDRESS, altrimenti contract-deployer termina con errore."
+    )
+elif is_zero(registry):
+    txt = put(txt, "CERTIFICATE_REGISTRY_ADDRESS", mat["registry_address"])
+elif registry.lower() == mat["legacy_registry_address"].lower():
+    txt = put(txt, "CERTIFICATE_REGISTRY_ADDRESS", mat["registry_address"])
+    notes.append(
+        "CERTIFICATE_REGISTRY_ADDRESS aggiornato: il vecchio valore derivava da oracle, ora il registro è deployato da admin. "
+        "Se avevi già avviato lo stack, la chain di sviluppo persistita nei volumi Docker va ricreata "
+        "(docker compose ... down -v: cancella tutti i volumi di quel progetto Compose)."
+    )
+else:
+    notes.append(
+        f"ATTENZIONE: CERTIFICATE_REGISTRY_ADDRESS personalizzato, lasciato invariato. "
+        f"L'indirizzo atteso per ADMIN_ADDRESS è {mat['registry_address']}: se differisce, contract-deployer termina con errore."
+    )
+
+# Valori di default cambiati: aggiorna solo se coincidono con il vecchio default, mai se personalizzati.
+for key, old, new in (
+    ("GEMINI_MODEL", "gemini-2.5-flash", "gemini-3.5-flash-lite"),
+    ("POSTGRES_IMAGE", "postgres:19", "postgres:19.0"),
+):
+    if get(txt, key) == old:
+        txt = put(txt, key, new)
+        notes.append(f"{key} aggiornato: {old} -> {new}.")
+txt = ensure(txt, "GEMINI_MODEL", "gemini-3.5-flash-lite")
+
+for obsolete in ("ZK_PROVER_AUTH_KEY", "TLSNOTARY_IMAGE"):
+    if get(txt, obsolete) is not None:
+        notes.append(f"{obsolete} è obsoleta (non più usata da Compose): puoi rimuoverla da deploy/.env.")
+
 p.write_text(txt)
+for note in notes:
+    print(f"  [!] {note}")
 PY
-  chmod 600 "${ENV_FILE}"
-fi
+chmod 600 "${ENV_FILE}"
 
 # 2. Genera CA interna (isolata in certs-ca/, mai montata nei container) e certificati mTLS per-servizio
 if [[ ! -f "${CA_DIR}/ca.crt" ]]; then
@@ -316,79 +381,66 @@ for svc in "${SERVICES[@]}"; do
 done
 rm -f "${CA_DIR}/ca.srl"
 
-# 3. Genera chiavi Ed25519 isolate per la firma delle attestazioni (AC-EXT-CERT-02)
-#    e chiave secp256k1 PKCS#8 PEM deterministica per il notary TLSNotary ufficiale.
+# 3. Genera chiavi Ed25519 isolate per la firma delle attestazioni (AC-EXT-CERT-02).
 # Ogni analizzatore monta solo keys/<analyzer>/ (chiave privata propria);
-# oracle e monitor montano solo keys/pub/ (sole chiavi pubbliche);
-# zk-notary monta solo keys/zk-notary/ (chiave privata PKCS#8 secp256k1).
-echo "[3/5] Verifica chiavi Ed25519 (SAST / DAST / LLM) e chiave secp256k1 PKCS#8 (zk-notary)..."
-mkdir -p "${KEYS_DIR}/pub" "${KEYS_DIR}/zk-notary"
-chmod 755 "${KEYS_DIR}/pub" "${KEYS_DIR}/zk-notary"
+# oracle, monitor e zk-notary montano solo keys/pub/ (sole chiavi pubbliche).
+# La chiave secp256k1 del notary NON è più un file: zk-notary la legge da ZK_NOTARY_PRIVATE_KEY (.env).
+echo "[3/5] Verifica chiavi Ed25519 (SAST / DAST / LLM)..."
+mkdir -p "${KEYS_DIR}/pub"
+chmod 755 "${KEYS_DIR}/pub"
 for analyzer in sast dast llm; do
   ANALYZER_KEY_DIR="${KEYS_DIR}/${analyzer}"
+  PRIVATE_KEY="${ANALYZER_KEY_DIR}/${analyzer}.key"
+  PUBLIC_KEY="${KEYS_DIR}/pub/${analyzer}.pub"
   mkdir -p "${ANALYZER_KEY_DIR}"
-  if [[ ! -f "${ANALYZER_KEY_DIR}/${analyzer}.key" ]]; then
-    openssl genpkey -algorithm ed25519 -out "${ANALYZER_KEY_DIR}/${analyzer}.key"
-    openssl pkey -in "${ANALYZER_KEY_DIR}/${analyzer}.key" -pubout -out "${KEYS_DIR}/pub/${analyzer}.pub"
+  if [[ ! -f "${PRIVATE_KEY}" ]]; then
+    openssl genpkey -algorithm ed25519 -out "${PRIVATE_KEY}"
+  fi
+  # La chiave pubblica si deriva SEMPRE dalla privata: se manca (o non è coerente) viene ricreata,
+  # così nessun servizio (oracle, monitor, zk-notary) resta senza la chiave pubblica dell'analizzatore.
+  EXPECTED_PUB="$(openssl pkey -in "${PRIVATE_KEY}" -pubout)"
+  if [[ ! -f "${PUBLIC_KEY}" ]]; then
+    printf '%s\n' "${EXPECTED_PUB}" >"${PUBLIC_KEY}"
+  elif [[ "$(cat "${PUBLIC_KEY}")" != "${EXPECTED_PUB}" ]]; then
+    echo "  [!] ${PUBLIC_KEY} non corrisponde a ${PRIVATE_KEY}: rigenerata dalla chiave privata."
+    printf '%s\n' "${EXPECTED_PUB}" >"${PUBLIC_KEY}"
   fi
   chmod 755 "${ANALYZER_KEY_DIR}"
-  chmod 644 "${ANALYZER_KEY_DIR}/${analyzer}.key" "${KEYS_DIR}/pub/${analyzer}.pub"
+  chmod 644 "${PRIVATE_KEY}" "${PUBLIC_KEY}"
 done
 
-python3 - "${KEYS_DIR}/zk-notary/notary.key" "${DEV_MATERIAL_JSON}" <<'PY'
-import base64, json, os, pathlib, sys
-
-def der_len(n: int) -> bytes:
-    if n < 0x80:
-        return bytes([n])
-    nb = n.to_bytes((n.bit_length() + 7) // 8, "big")
-    return bytes([0x80 | len(nb)]) + nb
-
-def der_tlv(tag: int, value: bytes) -> bytes:
-    return bytes([tag]) + der_len(len(value)) + value
-
-key_path = pathlib.Path(sys.argv[1])
-mat = json.loads(sys.argv[2])
-priv_hex = mat["zk_notary"]["priv"].removeprefix("0x")
-pub_raw_hex = mat["zk_notary"]["pub"].removeprefix("0x")
-
-priv_bytes = bytes.fromhex(priv_hex)
-pub_raw = bytes.fromhex(pub_raw_hex)
-if len(priv_bytes) != 32:
-    raise ValueError(f"Expected 32-byte secp256k1 private key, got {len(priv_bytes)}")
-if len(pub_raw) != 64:
-    raise ValueError(f"Expected 64-byte raw secp256k1 public key, got {len(pub_raw)}")
-pub_uncompressed = b"\x04" + pub_raw
-
-# RFC 5915 ECPrivateKey
-ec_private_key = der_tlv(
-    0x30,
-    der_tlv(0x02, b"\x01")
-    + der_tlv(0x04, priv_bytes)
-    + der_tlv(0xA1, der_tlv(0x03, b"\x00" + pub_uncompressed)),
-)
-
-# RFC 5958 PrivateKeyInfo with AlgorithmIdentifier = { id-ecPublicKey, secp256k1 }
-oid_ec_public_key = bytes.fromhex("06072a8648ce3d0201")
-oid_secp256k1 = bytes.fromhex("06052b8104000a")
-alg_id = der_tlv(0x30, oid_ec_public_key + oid_secp256k1)
-pkcs8_der = der_tlv(
-    0x30,
-    der_tlv(0x02, b"\x00")
-    + alg_id
-    + der_tlv(0x04, ec_private_key),
-)
-
-b64 = base64.b64encode(pkcs8_der).decode("ascii")
-lines = [b64[i : i + 64] for i in range(0, len(b64), 64)]
-pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
-
-key_path.parent.mkdir(parents=True, exist_ok=True)
-if not key_path.exists() or key_path.read_text() != pem:
-    key_path.write_text(pem)
-os.chmod(key_path.parent, 0o755)
-os.chmod(key_path, 0o644)
-PY
+# Pulizia dei file orfani di vecchie versioni dello script. Vengono toccati SOLO i file regolari
+# *.key / *.crt / *.pub / *.srl che stanno direttamente in deploy/certs/, deploy/keys/ e
+# deploy/keys/zk-notary/ (la chiave PKCS#8 del vecchio notary-server). Mai deploy/certs-ca/,
+# mai le sottocartelle per-servizio (certs/<svc>/, keys/{sast,dast,llm,pub}/), nessuna ricorsione.
+# Viene eseguita dopo la verifica delle chiavi pubbliche, così non può lasciare un servizio senza chiave.
+remove_orphans() {
+  local dir file removed=0
+  for dir in "${CERTS_DIR}" "${KEYS_DIR}" "${KEYS_DIR}/zk-notary"; do
+    [[ -d "${dir}" && ! -L "${dir}" ]] || continue
+    for file in "${dir}"/*.key "${dir}"/*.crt "${dir}"/*.pub "${dir}"/*.srl; do
+      if [[ -f "${file}" && ! -L "${file}" ]]; then
+        rm -f -- "${file}"
+        echo "  - rimosso file orfano: ${file#"${ROOT_DIR}"/}"
+        removed=$((removed + 1))
+      fi
+    done
+  done
+  # La cartella del vecchio notary-server si elimina solo se è rimasta vuota.
+  if [[ -d "${KEYS_DIR}/zk-notary" && ! -L "${KEYS_DIR}/zk-notary" ]]; then
+    if [[ -z "$(find "${KEYS_DIR}/zk-notary" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+      rmdir -- "${KEYS_DIR}/zk-notary"
+      echo "  - rimossa cartella vuota: deploy/keys/zk-notary"
+    else
+      echo "  [!] deploy/keys/zk-notary contiene file inattesi, lasciata invariata."
+    fi
+  fi
+  if [[ "${removed}" -eq 0 ]]; then
+    echo "  nessun file orfano da rimuovere."
+  fi
+}
+echo "[3/5] Pulizia file orfani (certs/*.*, keys/*.*, keys/zk-notary/)..."
+remove_orphans
 
 # 4. Scrive in modo deterministico e idempotente le 4 chiavi validatori QBFT Hyperledger Besu
 #    SENZA mai sovrascrivere deploy/besu/genesis.json (tracciato da Git).
@@ -414,16 +466,18 @@ echo "[5/5] Riepilogo indirizzi deterministici (chainId 13370):"
 python3 - "${DEV_MATERIAL_JSON}" <<'PY'
 import json, sys
 mat = json.loads(sys.argv[1])
+print(f"  - ADMIN_ADDRESS                : {mat['admin']['addr']} (DEFAULT_ADMIN_ROLE, solo contract-deployer)")
 print(f"  - ORACLE_ADDRESS               : {mat['oracle']['addr']}")
 print(f"  - REVOKER_ADDRESS              : {mat['revoker']['addr']}")
-print(f"  - ZK_NOTARY_ADDRESS            : {mat['zk_notary']['addr']}")
-print(f"  - CERTIFICATE_REGISTRY_ADDRESS : {mat['registry_address']} (CREATE nonce=1)")
+print(f"  - ZK_NOTARY_ADDRESS            : {mat['zk_notary']['addr']} (solo zk-notary)")
+print(f"  - CERTIFICATE_REGISTRY_ADDRESS : {mat['registry_address']} (CREATE nonce=1 di ADMIN_ADDRESS)")
 print(f"  - BESU_BOOTNODE_ENODE          : {mat['bootnode_enode']}")
 PY
 
 echo ""
 echo "[eth-adam] Setup completato."
 echo "Nota: deploy/besu/genesis.json NON viene mai sovrascritto da setup.sh."
+echo "Nota: le chiavi secp256k1 (admin, oracle, revoker, notary, validatori) derivano da un seed pubblico nel repository: valgono SOLO per lo sviluppo locale."
 echo "Prossimi passi:"
 if [[ "$(uname -s)" == "Darwin" ]]; then
   echo "  1) Avvia Shieldstral su Metal: ./deploy/scripts/run-shieldstral-macos.sh"

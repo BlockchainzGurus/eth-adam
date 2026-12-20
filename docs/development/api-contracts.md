@@ -1,6 +1,6 @@
 # Contratti delle API Pubbliche, Interne (mTLS) & RPC Blockchain — `eth-adam`
 
-Documento contrattuale di riferimento per lo sviluppo in parallelo dei 12 microservizi Go (incluso `zk-prover`), del container ufficiale TLSNotary `notary-server`, degli smart contract Solidity e del frontend Svelte 5.
+Documento contrattuale di riferimento per lo sviluppo in parallelo degli **11 microservizi Go**, dei **2 servizi Rust** `zk-prover` e `zk-notary` (crate `tlsn` `v0.1.0-beta.1`), degli smart contract Solidity e del frontend Svelte 5.
 
 - Specifica formale delle API pubbliche (OpenAPI 3.1.0): [openapi.yaml](./openapi.yaml)
 - Specifica formale delle API interne mTLS, sandbox & RPC (OpenAPI 3.1.0): [openapi-internal.yaml](./openapi-internal.yaml)
@@ -13,7 +13,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei 12 micros
 ## 1. Convenzioni Trasversali di Sicurezza, RBAC & Trasporto
 
 ### 1.1 Canale Esterno (`Browser -> Caddy -> Gateway`)
-- **Trasporto & Proxy**: Caddy ([Caddyfile](../../deploy/proxy/Caddyfile)) termina HTTPS su `:8443`, applica `HSTS`, `CSP` stretta, `X-Frame-Options: DENY`, limita i payload (`1MB` su `/api/*`, `16KB` su `/rpc`) e instrada `/api/*` verso `gateway:8080`, `/rpc` verso `rpc-proxy:8546` (read-only su `besu-node-1:8545`), tutto il resto verso `web:3000`.
+- **Trasporto & Proxy**: Caddy ([Caddyfile](../../deploy/proxy/Caddyfile)) termina HTTPS su `:8443`, applica a **tutte** le risposte i security header globali (`HSTS`, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `COOP`, `CORP`, `Permissions-Policy`), limita i payload (`1MB` su `/api/*`, `16KB` su `/rpc`) e instrada `/api/*` verso `gateway:8080`, `/rpc` verso `rpc-proxy:8546` (read-only su `besu-node-1:8545`, con failover su `besu-node-2:8545`), tutto il resto verso `web:3000`. La `Content-Security-Policy` è `default-src 'none'; frame-ancestors 'none'` sulle sole rotte `/api/*` e `/rpc`; quella dell'HTML la emette SvelteKit con un nonce per richiesta (opzione `csp` in `vite.config.ts`) e Caddy non la sovrascrive.
 - **Sessioni (`AC-INT-LOGIN-01`)**: cookie firmato `__Host-session` con attributi `Path=/; HttpOnly; Secure; SameSite=Strict`. Nessun JWT in `localStorage` o `sessionStorage`.
 - **Matrice RBAC Pubblica**:
   - **`DEVELOPER`**: registrazione/login (`AAL1` password o `AAL2` WebAuthn Passkey), gestione esclusiva dei propri job (`/api/v1/jobs*`), notifiche in-app di ri-verifica (`/api/v1/notifications*`), revoca dei propri certificati (`POST /api/v1/certificates/{certHash}/revoke` — richiede obbligatoriamente **`AAL2`**, altrimenti `403 STEP_UP_REQUIRED`), ricerca ed elenco certificati.
@@ -31,11 +31,12 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei 12 micros
   ```
 
 ### 1.2 Canale Interno (`mTLS` su reti `internal: true`)
-- **TLS 1.3 Mutuo Obbligatorio**: tutti i servizi Go interni espongono `:8443` tramite [mtls.go](../../src/services/pkg/mtls/mtls.go) con `MinVersion: tls.VersionTLS13` e `ClientAuth: tls.RequireAndVerifyClientCert` contro `ca.crt` generata da [setup.sh](../../deploy/scripts/setup.sh) (ogni container monta solo la propria coppia `<svc>.crt`/`.key` in `./certs/<svc>/`, mai `ca.key`).
+- **TLS 1.3 Mutuo Obbligatorio e fail-closed**: tutti i servizi interni espongono `:8443` con TLS 1.3 e `ClientAuth: RequireAndVerifyClientCert` contro `ca.crt` generata da [setup.sh](../../deploy/scripts/setup.sh) (ogni container monta solo la propria coppia `<svc>.crt`/`.key` in `./certs/<svc>/`, mai `ca.key`). I servizi Go usano [mtls.go](../../src/services/pkg/mtls/mtls.go): senza `TLS_CERT_DIR` `RequireMTLSOrDevOverride()` fa terminare il processo, salvo `ALLOW_INSECURE_DEV_HTTP=true`, che esiste **solo per i test unitari** e non va mai impostata in Compose. I servizi Rust (`zk-prover`, `zk-notary`) implementano lo stesso contratto con `rustls`.
+- **Eccezione unica, TLS 1.2**: `oracle` apre un secondo listener `:8444` (`ORACLE_BUNDLE_TLS12_ADDR`, rete `oracle-net`) con `MinVersion = MaxVersion = TLS 1.2`, cipher suite `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, certificato client obbligatorio con `CN=zk-prover`; serve **solo** `GET /v1/oracle/jobs/{jobId}/verification-bundle`, perché il motore MPC-TLS di `tlsn` non parla TLS 1.3. La rotta non esiste su `:8443`.
 - **Verifica identità chiamante (Least Privilege)**: ogni servizio applica `mtls.RequireClientCN(allowedCNs, ...)` verificando che il `CommonName` del certificato client rientri tra i soli chiamanti autorizzati in matrice (fail-closed `403 FORBIDDEN`).
 - **Timeout HTTP configurabili**: [mtls.go](../../src/services/pkg/mtls/mtls.go) legge `HTTP_WRITE_TIMEOUT` (default `60s`) per supportare analisi lunghe (`sbom-gen`: `150s`, `sast-analyzer`: `210s`, `dast-analyzer`: `330s`, `llm-analyzer`: `150s`, `oracle`: `120s`).
 - **Correlazione**: `gateway` genera o propaga `X-Request-ID` (UUIDv4) verso tutti i microservizi.
-- **Healthcheck condiviso (`GET /healthz`)**: tutti i 12 microservizi Go (incluso `zk-prover`) espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`, con `engineVersion` e `rulesetHash` sui 4 motori di analisi); il container ufficiale `zk-notary` (`notary-server:v0.1.0-alpha.12`) espone `GET /healthcheck`.
+- **Healthcheck condiviso (`GET /healthz`)**: gli 11 microservizi Go espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`, con `engineVersion` e `rulesetHash` sui 4 motori di analisi); i 2 servizi Rust espongono `GET /healthz` con `mode` (`zk-prover`: `mock|tlsnotary`; `zk-notary`: `tlsnotary` e `notary_address`).
 - **Sanitizzazione Input & Anti-SQLi (`CWE-89`)**: ogni body JSON viene decodificato con `http.MaxBytesReader`, validato tramite [validate.go](../../src/services/pkg/validate/validate.go) rifiutando byte nulli `\x00` e caratteri di controllo non ammessi, e salvato esclusivamente tramite query SQL parametrizzate (`pgx/v5`).
 
 ### 1.3 Tabella Codici Errore Standard
@@ -119,8 +120,13 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
   - Request: `{ "userId": "...", "confirmedCommitSha": "<40-hex>", "githubToken": "<opzionale, solo RAM>", "dastEntrypoint": "<opzionale>" }`
   - Legge il job da `oracle GET /v1/jobs/{jobId}`, verifica `state == AWAITING_CONFIRMATION`, `commitSha == confirmedCommitSha`, `now < confirmationExpiresAt` e ownership `userId`.
   - Aggiorna stato via `oracle PATCH /v1/jobs/{jobId}` (`FETCHING` -> `ANALYZING` -> `AGGREGATING` -> ...).
-  - Avvia in background: clone pinnato in `/work/shared-snapshots/<jobId>` (`-c core.hooksPath=/dev/null -c core.symlinks=false -c protocol.file.allow=never --no-recurse-submodules`), rimozione `.git` e token dalla RAM, calcolo `sourceDigestSHA256`, esecuzione parallela `sbom-gen` + `sast-analyzer` + `dast-analyzer`, quindi esecuzione sequenziale `llm-analyzer` con `SASTFindings` + `CodeFiles`, inoltro a `oracle POST /v1/oracle/attest`, e rimozione finale garantita di `/work/shared-snapshots/<jobId>` (oltre a cleanup allo startup dei residui orfani).
+  - Avvia in background: download dello snapshot (vedi *Snapshot e `sourceDigest`* sotto), token azzerato dalla RAM, calcolo `sourceDigestSHA256`, esecuzione parallela `sbom-gen` + `sast-analyzer` + `dast-analyzer`, quindi esecuzione sequenziale `llm-analyzer` con `SASTFindings` + `CodeFiles`, inoltro a `oracle POST /v1/oracle/attest`, e rimozione finale garantita di `/work/shared-snapshots/<jobId>` (oltre a cleanup allo startup dei residui orfani).
   - Response `202`: `JobSummary` con `state: "FETCHING"`.
+  - **Snapshot e `sourceDigest` (`AC-INT-CODE-02`)** — requisito della Track del `verifier`; l'immagine è `distroless` (niente `git`) e il volume `/work/shared-snapshots` è reso scrivibile all'utente `65532` dal job one-shot `snapshots-init`:
+    1. **Download in Go puro** del tarball HTTPS del commit (`GET /repos/{owner}/{repo}/tarball/{commitSha}`, stesse credenziali del PAT per i repo privati) con `archive/tar` + `compress/gzip`, limiti anti zip-bomb (byte, numero di file, profondità) e anti path-traversal, in `/work/shared-snapshots/<jobId>`. Nessun hook, submodule o LFS: non c'è `git`.
+    2. **`VerifyGitTree(root, entries)`** ([gittree.go](../../src/services/pkg/crypto/gittree.go)): il tarball GitHub **omette i file marcati `export-ignore`** (e riscrive quelli `export-subst`), quindi da solo permetterebbe di nascondere codice all'analisi. Il `verifier` scarica l'albero Git del commit (`GET /repos/{owner}/{repo}/git/trees/{commitSha}?recursive=1`; `"truncated": true` -> `ERROR`) e lo confronta con la cartella estratta: l'insieme dei path deve essere identico, i soli modi ammessi per i file sono `100644` e `100755` (symlink `120000` e submodule `160000` -> errore) e per ogni file lo SHA-1 `blob <size>\0<contenuto>` deve coincidere con quello dichiarato (SHA-1 qui è l'identificatore degli oggetti Git, non una scelta crittografica nostra). **Nessun analizzatore parte prima che il controllo passi**; qualunque differenza -> `ERROR` fail-closed. Limite noto: i repository con conversioni di fine riga in `.gitattributes` possono essere rifiutati.
+    3. **`ComputeSourceDigest(root)`** ([sourcedigest.go](../../src/services/pkg/crypto/sourcedigest.go)): visita ricorsivamente `root` ignorando la sola voce `.git` alla radice, **rifiuta con errore** symlink, submodule/gitlink e file non regolari, ordina i path relativi POSIX (`/`) byte per byte e calcola `SHA-256` sullo stream canonico `relPath + "\x00" + decimalSize + "\x00" + fileBytes + "\n"`. Il risultato è `sourceDigestSha256` (64 hex minuscoli). Lo ricalcolano indipendentemente `verifier` e gli analizzatori su `verifier-net` (`oracle` non vede i sorgenti: l'isolamento di `oracle-net` non viene rotto).
+    4. **Verifica autonoma del `REQUESTER`**: [scripts/compute-source-digest.sh](../../scripts/compute-source-digest.sh) calcola lo stesso identico valore su una cartella (`scripts/compute-source-digest.sh <directory>`) o su un tarball locale (`--tarball <file.tar.gz>`; il tarball GitHub omette i file `export-ignore`, quindi in caso di differenza va usato un clone). Il clone va fatto con `git -c core.autocrlf=false clone ...` e checkout del `commitSha`, altrimenti i byte dei file (e il digest) cambiano. Richiede solo `python3`.
 - **`POST /v1/jobs/{jobId}/cancel`**
   - Request: `{ "userId": "..." }` -> verifica ownership e aggiorna `oracle PATCH /v1/jobs/{jobId}` -> Response `200`: `JobSummary` (`state: "REJECTED"`).
 
@@ -232,20 +238,25 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
       ]
     }
     ```
-    *(Mantiene inoltre il campo opzionale `codeSlice` per compatibilità con test/fixture unitarie.)*
+    *(Il campo duplicato di codice è stato rimosso da `LLMAnalysisRequest`: l'unica fonte è `codeFiles`.)*
   - Flusso obbligatorio *fail-closed*:
-    1. Tree-sitter AST stripping per linguaggio (`codeFiles[].language` / `codeSlice`) e su `sastFindings[].snippet`.
-    2. `BuildGuardedPayload` assembla `<UNTRUSTED_CODE>` + `<UNTRUSTED_SAST_EVIDENCE>`.
+    1. Tree-sitter AST stripping per linguaggio (`codeFiles[].language`) e su `sastFindings[].snippet`.
+    2. `BuildGuardedPayload(codeFiles, sastFindings)` serializza `codeFiles` e `sastFindings` con `json.Marshal` (che in Go escapa `<`, `>` e `&` in `\u003c`, `\u003e`, `\u0026`) dentro `<UNTRUSTED_CODE_JSON>...</UNTRUSTED_CODE_JSON>` e `<UNTRUSTED_SAST_EVIDENCE_JSON>...</UNTRUSTED_SAST_EVIDENCE_JSON>`: un file che contiene `</UNTRUSTED_CODE>` non può chiudere il blocco.
     3. **Shieldstral-1.0-3B locale** (`GUARDRAIL_BASE_URL`) valuta l'intero payload combinato: se errore -> HTTP `502 GUARDRAIL_ERROR`; se `score >= GUARDRAIL_INJECTION_THRESHOLD` -> attestazione firmata Ed25519 con `verdict: "FAIL"` e `injectionDetected: true`.
     4. Solo se Shieldstral dà semaforo verde, invoca **Gemini API** in structured JSON mode e firma `AnalyzerAttestation` (`kind: "LLM"`).
   - Response `200`: `{ "attestation": AnalyzerAttestation, "injectionDetected": false, "guardrailScore": 0.04, "findings": [...], "rawReportJson": "<base64>" }`.
   - **Invariante non-override (`AC-INT-CERT-01`)**: `LLM` può confermare o aggravare il rischio (`PASS -> FAIL`), ma un `PASS` dell'LLM non può mai annullare un `FAIL` della SAST.
 
-### 3.7 `zk-prover` (Go 1.27) & `zk-notary` (ufficiale `notary-server:v0.1.0-alpha.12`) (`:8443`, rete `oracle-net`, zero `egress-net`)
-- **`zk-prover` (`https://zk-prover:8443`, caller: `oracle`)**: microservizio **Go 1.27 `distroless`** ([main.go](../../src/services/zk-prover/main.go), [prover.go](../../src/services/zk-prover/prover.go)) protetto da doppia difesa in profondità: **`mTLS TLS 1.3`** con **`mtls.RequireClientCN(["oracle"])`** e header **`X-Internal-Token`** verificato in tempo costante (`subtle.ConstantTimeCompare` contro `ZK_PROVER_AUTH_KEY`; `503` se `REQUIRE_INTERNAL_AUTH=true` con chiave mancante/placeholder, `403` se assente/errato).
-  - **Validazione input**: limite `32 KiB` (`413 PAYLOAD_TOO_LARGE`), `DisallowUnknownFields`, rifiuto trailing garbage, `job_id`/`owner`/`repo` strict charset (senza `..`, `/`, `\`), `commit_sha` (40 hex) e digest SHA-256 (64 hex).
-  - **Strategy Pattern `Prover`**: `MockProver` (`ZKTLS_MODE=mock`, default dev con `MockZKVerifier.sol`) oppure `TLSNotaryProver` (`ZKTLS_MODE=tlsnotary`, valida `ZK_NOTARY_URL`/`ZK_NOTARY_ADDRESS` -> `503` se assenti/zero, `501` fino al completamento client MPC-TLS 2PC in Track 1).
-  - **`POST /prove`** — `ProofResponse` (tipizzato in [types.go](../../src/services/pkg/schema/types.go)):
+### 3.7 `zk-prover` & `zk-notary` (Rust, `tlsn` `v0.1.0-beta.1`) (`:8443`, rete `oracle-net`, zero `egress-net`)
+Workspace Rust `src/services/{zk-common,zk-prover,zk-notary}` (edition 2024, Rust `1.95`, `Cargo.lock` committato), immagine `src/services/zk.Dockerfile` (`rust:1.95-bookworm` -> `gcr.io/distroless/cc-debian12:nonroot`, `ARG SERVICE`). Entrambi i servizi: mTLS TLS 1.3 con `RequireAndVerifyClientCert`, `CN` del certificato client verificato contro `ca.crt` (fail-closed, `403 FORBIDDEN`), `/healthz` accessibile per l'healthcheck, nessun header o segreto condiviso: l'autenticazione tra servizi è solo mTLS con verifica del `CN`.
+
+- **`zk-prover` (`https://zk-prover:8443`, caller: solo `oracle`)**
+  - **Variabili**: `SERVICE_ADDR`, `SERVICE_NAME`, `TLS_CERT_DIR`, `ZKTLS_MODE` (`mock` | `tlsnotary`, altro valore -> il servizio non parte), `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS`, `ORACLE_BUNDLE_URL` (`https://oracle:8444`), `CHAIN_ID` (`BESU_CHAIN_ID`).
+  - **`GET /healthz`** -> `{"status":"ok","service":"zk-prover","mode":"mock|tlsnotary"}`.
+  - **`POST /prove`** — body max `32 KiB` (`413`), validazione strict: `commit_sha` 40 hex, `source_digest`/`cert_hash`/`sbom_hash` 64 hex, anti-traversal su `owner`/`repo`, ASCII su `job_id` (`400`).
+    - `ZKTLS_MODE=mock`: `200` con `ProofResponse` deterministico (`proof_hex = public_inputs_hex = data_hash_hex = "0x" + sha256(binding)`, `valid_locally = true`), compatibile con `MockZKVerifier.sol`.
+    - `ZKTLS_MODE=tlsnotary`: se manca `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS`, `ORACLE_BUNDLE_URL` o `CHAIN_ID` (o `ZK_NOTARY_ADDRESS` è l'indirizzo zero) risponde `503 SERVICE_UNAVAILABLE`. Altrimenti apre una sessione MPC-TLS (`tlsn::Prover`) verso `zk-notary` e, tramite essa, verso `oracle:8444` presentando il certificato client `CN=zk-prover` e `Connection: close`; rivela `server_identity` e tutto il transcript; `proof_hex = abi.encode(bytes32 transcriptCommitment, bytes signature)` e `public_inputs_hex = abi.encode(bytes32 transcriptCommitment)` (32 byte), `data_hash_hex` = digest firmato.
+  - `ProofResponse` (tipizzato in [types.go](../../src/services/pkg/schema/types.go)):
     ```json
     {
       "mode": "mock",
@@ -263,12 +274,15 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
     }
     ```
     Tutti i 6 campi (`mode`, `attestation`, **`proof_hex`**, `public_inputs_hex`, `data_hash_hex`, `valid_locally`) sono obbligatori.
-- **`zk-notary` (`https://zk-notary:8443`, container ufficiale `ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`)**: immagine Rust PSE (~35 MB) eseguita come `user: "65532:65532"`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, isolata esclusivamente su `oracle-net` (`internal: true`). Configurata tramite [notary-config.yaml](../../deploy/tlsnotary/notary-config.yaml) con TLS abilitato (`zk-notary.{crt,key}`), firma `secp256k1` (`deploy/keys/zk-notary/notary.key` PKCS#8 PEM), `max_sent_data: 16384`, `max_recv_data: 65536`, `timeout: 120`, `auth.enabled: false`.
-  - **`GET /healthcheck`**: liveness probe nativa del server TLSNotary (`200 OK`).
-  - **`GET /info`**: metadati ufficiali del server (versione, `gitCommitHash`, chiave pubblica `secp256k1` del Notary).
-  - **`POST /session`**: API nativa **MPC-TLS 2PC `tlsn`** per l'inizializzazione di una sessione di notarizzazione (richiede `clientType`, `maxRecvData`, `maxSentData`; restituisce `sessionId` per il protocollo MPC-TLS verso `GET /v1/oracle/jobs/{jobId}/verification-bundle` su `oracle-net`).
+- **`zk-notary` (`https://zk-notary:8443`, caller: solo `zk-prover`)**
+  - **Variabili**: `SERVICE_ADDR`, `SERVICE_NAME`, `TLS_CERT_DIR`, `KEYS_DIR` (`./keys/pub` montato in sola lettura), `ZK_NOTARY_PRIVATE_KEY` (hex secp256k1, **solo questo servizio la riceve**), `ZK_NOTARY_ADDRESS`, `CHAIN_ID`.
+  - **Avvio fail-closed**: deriva l'indirizzo Ethereum da `ZK_NOTARY_PRIVATE_KEY` e, se `ZK_NOTARY_ADDRESS` è impostato e non zero, deve coincidere; carica `sast.pub`, `dast.pub` e `llm.pub` (PEM) da `KEYS_DIR`: se ne manca una, non parte.
+  - **`GET /healthz`** -> `{"status":"ok","service":"zk-notary","mode":"tlsnotary","notary_address":"0x..."}`.
+  - **`GET /session`** con `Connection: Upgrade` e `Upgrade: tlsn` (altrimenti `400`): risponde `101 Switching Protocols` e sulla connessione ceduta esegue la sessione MPC-TLS 2PC come **Verifier** (`tlsn::Verifier`) con `RootCertStore` da `ca.crt`, `ServerName::Dns("oracle")`, limiti `MAX_SENT_DATA = 4096` e `MAX_RECV_DATA = 32768`. Concorrenza massima limitata (`503` oltre il limite) e timeout di sessione.
+  - **Esito della sessione** (protocollo prover <-> notary): a sessione chiusa e controlli superati, il notary scrive sulla **stessa connessione** un messaggio JSON `{"transcript_commitment":"0x..","signature":"0x.."}` preceduto dalla lunghezza (`u32` big-endian, max `4 KiB`). Se un controllo fallisce non scrive nulla (nessuna firma).
+  - **Firma**: `keccak256(abi.encode(DOMAIN_TAG, chainId, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment))` con prefisso EIP-191 a 32 byte, 65 byte `r || s || v` (`v` in {27, 28}, `s` basso); i quattro hash si leggono dal transcript verificato. Controlli e contratti di codifica: [ADR-01](./architecture.md#5-adr-01-zktls-mpc-tls-locale-tlsn-v010-beta1--adapter-ecdsa-on-chain--predisposizione-zkvm).
 
-### 3.8 `oracle` (`:8443`, reti `oracle-net` + `cert-net`, caller ammessi: `verifier`, `gateway`, `zk-prover`)
+### 3.8 `oracle` (`:8443` + `:8444` solo bundle, reti `oracle-net` + `cert-net`, caller ammessi su `:8443`: `verifier`, `gateway`)
 - **Timeout**: `120s` (`HTTP_WRITE_TIMEOUT=120s`) | **Max Body**: `10 MiB` (contiene SBOM CycloneDX)
 - **Gestione ciclo di vita `jobs` su `certificate-db`** (unico servizio con accesso a `certificate-db`):
   - `POST /v1/jobs` (caller: `verifier`) -> inserisce job in `AWAITING_CONFIRMATION` con `confirmation_expires_at`.
@@ -294,7 +308,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 - **Background Watchdog / Reaper**: `oracle` esegue un ticker periodico su `certificate-db` per transizionare in `REJECTED` i job rimasti in `AWAITING_CONFIRMATION` oltre `CONFIRMATION_TTL`, applicare `EnforceGuarantee` (`MONITOR_ANALYSIS_TIMEOUT`) sui job non terminali scaduti e marcare `CERTIFIED -> EXPIRED` quando `NOW() >= expires_at` (durata massima **90 giorni**).
 - **Endpoint aggiuntivi `oracle` (Fase 0)**:
   - `POST /v1/oracle/analyzers/sync` (caller: `verifier`): riceve `[{ kind, engineVersion, rulesetHash }]` raccolti dai 4 analizzatori su `verifier-net`, aggiorna `analyzer_versions`, marca off-chain `certificates.needs_reverification = TRUE` + `reverification_reason` sui certificati attivi senza alterare `raw_json` né revocare on-chain, e inserisce righe in `developer_notifications`.
-  - `GET /v1/oracle/jobs/{jobId}/verification-bundle` (caller: `zk-prover`): endpoint read-only (`VerificationBundleResponse`: `jobId`, `canonicalRepoUrl`, `owner`, `repo`, `commitSha`, `sourceDigestSha256`, `certHashSha256`, `sbomHashSha256`, `sbomVerdict`, `overallVerdict`, `attestations[3]`) usato in Track 1 come target HTTPS interno MPC-TLS 2PC su `oracle-net`.
+  - `GET /v1/oracle/jobs/{jobId}/verification-bundle` (caller: `zk-prover`, **solo su `https://oracle:8444`**, mTLS TLS 1.2, cipher `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `RequireAndVerifyClientCert` + `RequireClientCN(["zk-prover"])`): endpoint read-only che restituisce `VerificationBundleResponse` (`jobId`, `canonicalRepoUrl`, `owner`, `repo`, `commitSha`, `sourceDigestSha256`, `certHashSha256`, `sbomHashSha256`, `sbomVerdict`, `overallVerdict`, `attestations[3]` con `signature` in base64 standard e `issuedAt` in UTC terminante con `Z`). È il target HTTPS della sessione MPC-TLS di `zk-prover`/`zk-notary`. Regole: la risposta è serializzata in un buffer e inviata con `Content-Length` esplicito (mai `Transfer-Encoding: chunked`, che il notary rifiuta); la rotta è rimossa da `:8443`; se uno dei due listener termina, il processo termina; senza `TLS_CERT_DIR` (solo test con `ALLOW_INSECURE_DEV_HTTP=true`) il listener `:8444` non parte e il bundle non è mai servito in chiaro. **Stato su `main`: la rotta risponde ancora `501`** (implementazione reale a carico della Track dell'Oracle, con `issuedAt` in UTC).
   - `GET /v1/notifications` e `POST /v1/notifications/{notificationId}/read` (caller: `gateway`): lettura e acknowledgement notifiche in-app del Developer.
 
 ### 3.9 `monitor` (`:8443`, reti `oracle-net` + `chain-net`, caller ammessi: `oracle`)
@@ -309,7 +323,8 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
     - ricalcolo indipendente `SHA-256(certRawJson) == certHashSha256` e verifica di coerenza dei campi del `CertificateDocument` (`jobId`, `commitSha`, `sourceDigestSha256`, `sbomHashSha256`, `sbomVerdict == PASS`, `overallVerdict == PASS`)
     - esattamente 3 attestazioni distinte (`SAST`, `DAST`, `LLM`) con firme Ed25519 valide (inclusi `engineVersion` e `rulesetHash`) e **tutte `verdict == PASS`** (SAST `FAIL` non scavalcabile da LLM `PASS`)
     - `proof.validLocally == true` e payload non vuoti (`vendoredCodeDetected` non blocca se `sbomVerdict` e le 3 attestazioni sono `PASS`).
-  - Se valido: invia tx `registerCertificate(certHash, sbomHash, commitHash, sourceDigest, expiresAt, proof, publicInputs)` su Besu usando `ORACLE_SIGNER_PRIVATE_KEY` (`ORACLE_ROLE`).
+  - Se valido: invia tx `registerCertificate(certHash, sbomHash, commitHash, sourceDigest, expiresAt, proof, publicInputs)` su Besu usando `ORACLE_SIGNER_PRIVATE_KEY` (`ORACLE_ROLE`). `monitor` **non riceve mai** `ADMIN_SIGNER_PRIVATE_KEY`: non può cambiare `zkVerifier` né i ruoli del registro.
+  - **Failover RPC**: legge e valida `BESU_RPC_FALLBACK_URL` (`http://besu-node-2:8545`). Su `main` `monitor` non invia ancora transazioni, quindi la variabile non è usata per l'invio: è un **requisito della Track che implementa l'invio** reinviare, in caso di errore di rete/timeout sul nodo primario, **la stessa transazione già firmata (stesso nonce)** sul nodo secondario, mai una nuova firma.
   - Response `200`: `{ "decision": "ALLOW_ANCHOR", "certHashSha256": "<64-hex>", "sbomHashSha256": "<64-hex>", "txHash": "0x..." }`
   - Response `412`: `{ "error": "...", "code": "SAFETY_VIOLATION" }`.
 - **`POST /v1/monitor/revoke`**
@@ -318,7 +333,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
   - Response `200`: `{ "revoked": true, "txHash": "0x..." }`.
 
 ### 3.10 `rpc-proxy` (`:8546`, reti `edge-net` + `chain-net`, caller: `caddy`)
-- Sidecar Go distroless indipendente da `gateway` e `oracle`, dedicato al solo traffico `/rpc` verso `besu-node-1:8545`.
+- Sidecar Go distroless indipendente da `gateway` e `oracle`, dedicato al solo traffico `/rpc` verso `besu-node-1:8545` (`BESU_RPC_URL`), con **failover** su `besu-node-2:8545` (`BESU_RPC_FALLBACK_URL`, HTTP JSON-RPC `ETH,NET,WEB3` abilitato anche su quel nodo): il ritentativo scatta solo su errore di rete, timeout o risposta troncata del primario, mai su una risposta JSON-RPC valida (compreso un oggetto `error`). È sicuro perché la whitelist contiene solo metodi in sola lettura.
 - Accetta esclusivamente richieste `POST` singole JSON-RPC 2.0 (niente batch array, max `16 KiB`) e applica whitelist stretta ai soli metodi in sola lettura:
   - `eth_call`, `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getCode`, `net_version`, `web3_clientVersion`.
 - Qualsiasi altro metodo (`eth_sendRawTransaction`, `qbft_*`, `admin_*`) viene respinto con HTTP `403` (`-32601`).
@@ -337,17 +352,22 @@ Smart contract: [CertificateRegistry.sol](../../src/contracts/src/CertificateReg
 
 ### 4.2 Metodi On-Chain
 - `registerCertificate(bytes32 certHash, bytes32 sbomHash, bytes32 commitHash, bytes32 sourceDigest, uint64 expiresAt, bytes proof, bytes publicInputs)` — solo `ORACLE_ROLE`, `whenNotPaused`; lega `(certHash, sbomHash, commitHash, sourceDigest, publicInputs)` prima di chiamare `zkVerifier.verify(...)`.
-  - **ABI proof di `TLSNotaryZKTLSAdapter.sol`** (`tlsnotary/tlsn` v0.1.0-alpha.12):
-    - `proof = abi.encode(bytes headerBytes, bytes signature, bytes32[] merkleProof, uint256 leafIndex)`
-    - `headerBytes`: `Header` BCS canonico da esattamente **54 byte** (`Uid[16] || Version(u32=0) || HashAlgId(u8) || 0x20 || merkleRoot[32]`), con `HashAlgId` ristretto a `0x01` (SHA-256) o `0x03` (Keccak-256).
-    - `signature`: firma `secp256k1` da 65 byte (`r || s || v`, low-S EIP-2) verificata con `ECDSA.tryRecover(sha256(headerBytes), signature) == NOTARY_SIGNER` (precompile `0x02`).
-    - `merkleProof` (`length <= 32`, `leafIndex < 2^depth`): prova di inclusione verso `merkleRoot` della commitment leaf domain-bound `keccak256(abi.encode(DOMAIN_TAG, block.chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment))`.
+  - **ABI proof di `TLSNotaryZKTLSAdapter.sol`** (`tlsn` `v0.1.0-beta.1`; firma di attestazione del notary, non verifica ZK on-chain):
+    - `proof = abi.encode(bytes32 transcriptCommitment, bytes signature)` con `signature` di esattamente 65 byte (`r || s || v`, `v` in {27, 28}, `s` basso, richiesto da OpenZeppelin `ECDSA`).
     - `verifierInputs` (dentro l'envelope `publicInputs` di `CertificateRegistry.sol`): `abi.encode(bytes32 transcriptCommitment)` (32 byte, non nullo).
+    - `transcriptCommitment = keccak256(keccak256(sent) || keccak256(recv))` sul transcript completo (calcolato dal notary, non dal prover).
+    - Verifica: `digest = keccak256(abi.encode(DOMAIN_TAG, block.chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment))` con `DOMAIN_TAG = keccak256("eth-adam:tlsnotary:v1")`, poi prefisso EIP-191 a 32 byte (`"\x19Ethereum Signed Message:\n32"`) e `ECDSA.tryRecover(...) == NOTARY_SIGNER`. Il prefisso si calcola a mano: `MessageHashUtils` di OZ 5.7 richiede `solc ^0.8.31`, mentre il progetto usa `0.8.28`.
+  - **Modalità `mock`**: `MockZKVerifier.sol` accetta il digest deterministico prodotto da `zk-prover` con `ZKTLS_MODE=mock`.
 - `revokeCertificate(bytes32 certHash, string reason)` — solo `REVOKER_ROLE`.
-- `setZKVerifier(address newVerifier)` — solo `DEFAULT_ADMIN_ROLE` (migrazione `TLSNotaryZKTLSAdapter` -> eventuale `ZKVMVerifierAdapter`).
+- `setZKVerifier(address newVerifier)` — solo `DEFAULT_ADMIN_ROLE` (migrazione `mock` -> `TLSNotaryZKTLSAdapter` o eventuale `ZKVMVerifierAdapter`). `DEFAULT_ADMIN_ROLE` e `PAUSER_ROLE` appartengono a `ADMIN_ADDRESS` (chiave `ADMIN_SIGNER_PRIVATE_KEY`, presente solo nel job `contract-deployer`); `ORACLE_ROLE` a `ORACLE_ADDRESS` e `REVOKER_ROLE` all'indirizzo di `REVOKER_SIGNER_PRIVATE_KEY`; le tre identità devono essere distinte.
 - `pause()` / `unpause()` — solo `PAUSER_ROLE`.
 - `isValid(bytes32 certHash) view returns (bool)` — verifica `exists && !revoked && block.timestamp < expiresAt` (`MC-CLU-CERT-02`).
 - `getCertificate(bytes32 certHash) view returns (CertificateRecord)` — restituisce `{ certHash, sbomHash, commitHash, sourceDigest, issuer, issuedAt, expiresAt, revoked, exists }` (`CertificateNotFound` se assente).
+
+### 4.2.1 Deploy e indirizzo del registro
+- `ZKTLS_MODE` ammette **solo** `mock` o `tlsnotary`: qualsiasi altro valore fa fallire il deploy (`UnsupportedZKTLSMode`), e `tlsnotary` senza `ZK_NOTARY_ADDRESS` fallisce con `ZeroNotaryAddress`. Non esiste alcun fallback silenzioso a `MockZKVerifier`.
+- Il verifier è deployato a `nonce=0` e il registro a `nonce=1` della chiave admin: `CERTIFICATE_REGISTRY_ADDRESS = CREATE(ADMIN_ADDRESS, 1)`. `setup.sh` lo calcola e lo riscrive anche nei `.env` creati con il vecchio schema (dove il deployer era `oracle`); se il `.env` contiene un altro valore lo lascia invariato e stampa un avviso.
+- `contract-deployer` riceve `ADMIN_SIGNER_PRIVATE_KEY`, `ADMIN_ADDRESS`, `ORACLE_ADDRESS` (solo l'indirizzo, non la chiave), `REVOKER_SIGNER_PRIVATE_KEY`, `ZKTLS_MODE`, `ZK_NOTARY_ADDRESS`, `CERTIFICATE_REGISTRY_ADDRESS`, `BESU_RPC_URL` e `REGISTRY_ADDRESS_FILE`. Se il registro esiste già ma la modalità o `ZK_NOTARY_ADDRESS` sono cambiati, deploya il nuovo verifier e chiama `setZKVerifier`. Se l'admin on-chain non è `ADMIN_ADDRESS` (chain creata con il vecchio schema) esce con errore: la chain di sviluppo va ricreata con `docker compose ... down -v`.
 
 ### 4.3 Custom Errors & Eventi
 - **Eventi**: `CertificateRegistered`, `CertificateRevoked`, `ZKVerifierUpdated`.
@@ -366,7 +386,7 @@ Implementato in [verify.ts](../../src/web/src/lib/blockchain/verify.ts):
 
 | Area / Membro | Produce (Server / Contratto) | Consuma (Client / Dipendenza) | Stub locale consigliato durante lo sviluppo |
 | :--- | :--- | :--- | :--- |
-| **1. Blockchain & ZK** | `CertificateRegistry.sol` (90gg), `TLSNotaryZKTLSAdapter.sol` (BCS 54B + Merkle proof), `zk-prover` (Go 1.27), `zk-notary` (`tlsn/notary-server:v0.1.0-alpha.12`) | Besu QBFT (`:8545`), `ZKTLS_MODE=mock \| tlsnotary` | `MockZKVerifier` + `ZKTLS_MODE=mock` |
+| **1. Blockchain & ZK** | `CertificateRegistry.sol` (90gg), `TLSNotaryZKTLSAdapter.sol` (firma ECDSA EIP-191 del notary), `zk-prover` e `zk-notary` (Rust, `tlsn v0.1.0-beta.1`) | Besu QBFT (`:8545`), `ZKTLS_MODE=mock \| tlsnotary`, fixture `src/services/testdata/zktls/` | `MockZKVerifier` + `ZKTLS_MODE=mock` |
 | **2. Auth, Gateway, RPC Proxy & Web** | `auth` (`:8443`), `gateway` (`/api/v1/*`), `rpc-proxy` (`:8546`), UI Svelte 5 + `viem` | `identity-db`, `verifier`, `oracle`, `/rpc` (`rpc-proxy`) | Mock HTTP su `verifier/oracle` per provare UI login, submit e verifica |
 | **3. Verifier, SBOM & Analizzatori** | `verifier`, `sbom-gen`, `sast`, `dast`, `dast-target`, `llm` (+ Shieldstral) | GitHub HTTPS, Gemini API, `oracle` (`POST /v1/jobs`, `PATCH /v1/jobs/{id}`, `POST /v1/oracle/attest`) | Mock HTTP OpenAI per Shieldstral (come in [guardrail_test.go](../../src/services/analyzers/llm/guardrail_test.go)) |
 | **4. Oracle, Monitor & PRISM** | `oracle` (incl. watchdog/reaper), `monitor` (`enforce` + `revoke`), `docs/formal/*.pm` | `certificate-db`, `zk-prover`, `CertificateRegistry.sol` | Fixture firmate Ed25519 in Go (come in [enforcer_test.go](../../src/services/monitor/enforcer_test.go)) |
