@@ -125,6 +125,26 @@ jobs:
         working-directory: src/services
         run: cargo test --locked --release --workspace
 
+      - name: Test prova Noir reale su fixture (artefatti precompilati)
+        env:
+          HOME: ${{ runner.temp }}/noir-tools/home
+          NARGO_HOME: ${{ runner.temp }}/noir-tools/home/nargo
+          BB_CRS_PATH: ${{ runner.temp }}/noir-tools/crs
+        run: |
+          ./src/services/zk-circuit/scripts/install-tools.sh "${RUNNER_TEMP}/noir-tools"
+          export PATH="${RUNNER_TEMP}/noir-tools/bin:${PATH}"
+          ./src/services/zk-circuit/scripts/build.sh "${RUNNER_TEMP}/noir-out"
+          mkdir -p "${RUNNER_TEMP}/noir-test-dir"
+          ln -sf "${RUNNER_TEMP}/noir-tools/bin/noir-execute" "${RUNNER_TEMP}/noir-test-dir/noir-execute"
+          ln -sf "${RUNNER_TEMP}/noir-tools/bin/bb" "${RUNNER_TEMP}/noir-test-dir/bb"
+          ln -sf "${RUNNER_TEMP}/noir-out/attestation.json" "${RUNNER_TEMP}/noir-test-dir/attestation.json"
+          ln -sf "${RUNNER_TEMP}/noir-out/vk" "${RUNNER_TEMP}/noir-test-dir/vk"
+          ln -sf "${RUNNER_TEMP}/noir-out/vk_hash" "${RUNNER_TEMP}/noir-test-dir/vk_hash"
+          ln -sf "${RUNNER_TEMP}/noir-tools/crs" "${RUNNER_TEMP}/noir-test-dir/crs"
+          NOIR_TEST_ARTIFACT_DIR="${RUNNER_TEMP}/noir-test-dir" \
+            cargo test --manifest-path src/services/Cargo.toml --locked --release -p zk-prover \
+            noir::tests::real_fixture_proof_succeeds_and_matches_request -- --ignored --exact
+
       - name: Audit dipendenze Rust (cargo-audit 0.23.0, eccezioni in src/services/.cargo/audit.toml)
         working-directory: src/services
         run: |
