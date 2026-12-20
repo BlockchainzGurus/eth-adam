@@ -17,8 +17,29 @@ contract TLSNotaryZKTLSAdapterTest is Test {
     address internal oracle = address(0x02AC1E);
     address internal revoker = address(0x2E70CE);
 
-    bytes16 internal constant SAMPLE_UID = 0x0102030405060708090a0b0c0d0e0f10;
     uint256 internal constant SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141;
+
+    // Fixture condivisa con Rust e Go: src/services/testdata/zktls/expected.json (docs/piano_correzione_main.md, 1.3).
+    // `forge` non puo' leggere quel percorso (CI e hook montano solo src/contracts): i valori sono copiati qui.
+    uint256 internal constant FIXTURE_CHAIN_ID = 13370;
+    bytes32 internal constant FIXTURE_DOMAIN_TAG = 0x675d980cffa05c8ed8bf335c9bfefaaeb4cd022f980f148ca048991d3a52ef14;
+    bytes32 internal constant FIXTURE_CERT_HASH = 0xd460735196861dff799765ed94ab3708434f74309ca0c79e4cb5b6589c3fca53;
+    bytes32 internal constant FIXTURE_SBOM_HASH = 0xccd9c102536c7020d482b52faf72e841ccf8d1512af14d0919bc793ce0b595e3;
+    bytes32 internal constant FIXTURE_COMMIT_HASH = 0x0000000000000000000000000123456789abcdef0123456789abcdef01234567;
+    bytes32 internal constant FIXTURE_SOURCE_DIGEST =
+        0x7e1338a0a9c1c535968286f9392e742b8d5526ebadb3bf93bd6701daebc62e51;
+    bytes32 internal constant FIXTURE_TRANSCRIPT_COMMITMENT =
+        0x2bffd6f8929965c7d25bcb2cb22663f0d637c7cdaa8ef5343f65e996b1a713b9;
+    bytes32 internal constant FIXTURE_DIGEST = 0x58957eadc03ff46660a7c7480e98c28c08aaadcdf333a642b4b143b54a44a2d1;
+    bytes32 internal constant FIXTURE_ETH_SIGNED_HASH =
+        0x5e98fdb2577a040593a149ca0cd17b08768dae94ad7107e86064558b4407b057;
+    address internal constant FIXTURE_NOTARY = 0xfdaF6389e2960ac94E5F4Cf759CB2E27dA833Fb1;
+    bytes internal constant FIXTURE_SIGNATURE =
+        hex"f5eea6c3d61ac69405dd16afd1d38853c117f4fffc289bca8f54f986c079da50633d87d73c0d9d5669bf847c693492806b4642f484799b3d90591a8c382d90861c";
+    bytes internal constant FIXTURE_PROOF =
+        hex"2bffd6f8929965c7d25bcb2cb22663f0d637c7cdaa8ef5343f65e996b1a713b900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000041f5eea6c3d61ac69405dd16afd1d38853c117f4fffc289bca8f54f986c079da50633d87d73c0d9d5669bf847c693492806b4642f484799b3d90591a8c382d90861c00000000000000000000000000000000000000000000000000000000000000";
+    bytes internal constant FIXTURE_PUBLIC_INPUTS =
+        hex"2bffd6f8929965c7d25bcb2cb22663f0d637c7cdaa8ef5343f65e996b1a713b9";
 
     function setUp() public {
         notaryAddr = vm.addr(notaryKey);
@@ -26,7 +47,7 @@ contract TLSNotaryZKTLSAdapterTest is Test {
         registry = new CertificateRegistry(admin, oracle, revoker, address(adapter));
     }
 
-    function _computeLeaf(
+    function _digest(
         bytes32 certHash,
         bytes32 sbomHash,
         bytes32 commitHash,
@@ -40,93 +61,126 @@ contract TLSNotaryZKTLSAdapterTest is Test {
         );
     }
 
-    function _hashPair(uint8 hashAlg, bytes32 left, bytes32 right) internal pure returns (bytes32) {
-        if (hashAlg == 0x01) {
-            return sha256(abi.encodePacked(left, right));
-        }
-        return keccak256(abi.encodePacked(left, right));
-    }
-
-    function _buildHeader(bytes16 uid, bytes4 versionLE, uint8 hashAlg, uint8 lenByte, bytes32 merkleRoot)
-        internal
-        pure
-        returns (bytes memory)
-    {
-        return abi.encodePacked(uid, versionLE, hashAlg, lenByte, merkleRoot);
-    }
-
-    function _signHeader(uint256 privKey, bytes memory headerBytes) internal pure returns (bytes memory) {
-        bytes32 digest = sha256(headerBytes);
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(privKey, digest);
-        return abi.encodePacked(r, s, v);
-    }
-
-    function _buildSingleLeafProof(
+    function _signCommitment(
         uint256 privKey,
-        uint8 hashAlg,
         bytes32 certHash,
         bytes32 sbomHash,
         bytes32 commitHash,
         bytes32 sourceDigest,
         bytes32 transcriptCommitment
     ) internal view returns (bytes memory proof, bytes memory verifierInputs) {
-        bytes32 leaf = _computeLeaf(certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment);
-        bytes memory headerBytes = _buildHeader(SAMPLE_UID, bytes4(0), hashAlg, 0x20, leaf);
-        bytes memory signature = _signHeader(privKey, headerBytes);
-        bytes32[] memory emptyMerkleProof = new bytes32[](0);
-        proof = abi.encode(headerBytes, signature, emptyMerkleProof, uint256(0));
+        bytes32 digest = _digest(certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment);
+        bytes32 ethSigned = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", digest));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(privKey, ethSigned);
+        proof = abi.encode(transcriptCommitment, abi.encodePacked(r, s, v));
         verifierInputs = abi.encode(transcriptCommitment);
     }
 
-    function _buildFourLeafTree(uint8 hashAlg, bytes32[4] memory leaves)
-        internal
-        pure
-        returns (bytes32 root, bytes32[2] memory level1)
-    {
-        level1[0] = _hashPair(hashAlg, leaves[0], leaves[1]);
-        level1[1] = _hashPair(hashAlg, leaves[2], leaves[3]);
-        root = _hashPair(hashAlg, level1[0], level1[1]);
+    function _envelope(
+        bytes32 certHash,
+        bytes32 sbomHash,
+        bytes32 commitHash,
+        bytes32 sourceDigest,
+        bytes memory verifierInputs
+    ) internal pure returns (bytes memory) {
+        return abi.encode(certHash, sbomHash, commitHash, sourceDigest, verifierInputs);
     }
 
-    function _proofForFourLeafIndex(uint256 index, bytes32[4] memory leaves, bytes32[2] memory level1)
-        internal
-        pure
-        returns (bytes32[] memory merkleProof)
-    {
-        merkleProof = new bytes32[](2);
-        if (index == 0) {
-            merkleProof[0] = leaves[1];
-            merkleProof[1] = level1[1];
-        } else if (index == 1) {
-            merkleProof[0] = leaves[0];
-            merkleProof[1] = level1[1];
-        } else if (index == 2) {
-            merkleProof[0] = leaves[3];
-            merkleProof[1] = level1[0];
-        } else {
-            merkleProof[0] = leaves[2];
-            merkleProof[1] = level1[0];
-        }
+    /// @dev Firma valida per un set di hash fissi, con il commitment scelto dal chiamante.
+    function _validCase() internal view returns (bytes memory proof, bytes memory boundInputs) {
+        bytes32 certHash = keccak256("cert-tlsn-v");
+        bytes32 sbomHash = keccak256("sbom-tlsn-v");
+        bytes32 commitHash = keccak256("commit-tlsn-v");
+        bytes32 sourceDigest = keccak256("source-tlsn-v");
+        bytes memory verifierInputs;
+        (proof, verifierInputs) =
+            _signCommitment(notaryKey, certHash, sbomHash, commitHash, sourceDigest, keccak256("transcript-tlsn-v"));
+        boundInputs = _envelope(certHash, sbomHash, commitHash, sourceDigest, verifierInputs);
     }
+
+    function _fixtureEnvelope() internal pure returns (bytes memory) {
+        return _envelope(
+            FIXTURE_CERT_HASH, FIXTURE_SBOM_HASH, FIXTURE_COMMIT_HASH, FIXTURE_SOURCE_DIGEST, FIXTURE_PUBLIC_INPUTS
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // Fixture condivisa (Go / Rust / Solidity devono produrre gli stessi byte)
+    // ---------------------------------------------------------------------
+
+    function testFixtureDomainTagAndNotary() public view {
+        assertEq(adapter.DOMAIN_TAG(), FIXTURE_DOMAIN_TAG);
+        assertEq(adapter.DOMAIN_TAG(), keccak256("eth-adam:tlsnotary:v1"));
+        assertEq(vm.addr(notaryKey), notaryAddr);
+        assertEq(adapter.NOTARY_SIGNER(), notaryAddr);
+    }
+
+    function testFixtureDigestMatchesExpectedJson() public {
+        vm.chainId(FIXTURE_CHAIN_ID);
+        bytes32 digest = _digest(
+            FIXTURE_CERT_HASH,
+            FIXTURE_SBOM_HASH,
+            FIXTURE_COMMIT_HASH,
+            FIXTURE_SOURCE_DIGEST,
+            FIXTURE_TRANSCRIPT_COMMITMENT
+        );
+        assertEq(digest, FIXTURE_DIGEST);
+        assertEq(keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", digest)), FIXTURE_ETH_SIGNED_HASH);
+        assertEq(abi.encode(FIXTURE_TRANSCRIPT_COMMITMENT, FIXTURE_SIGNATURE), FIXTURE_PROOF);
+        assertEq(abi.encode(FIXTURE_TRANSCRIPT_COMMITMENT), FIXTURE_PUBLIC_INPUTS);
+    }
+
+    function testFixtureSignatureAcceptedAndRegisteredThroughRegistry() public {
+        vm.chainId(FIXTURE_CHAIN_ID);
+        TLSNotaryZKTLSAdapter fixtureAdapter = new TLSNotaryZKTLSAdapter(FIXTURE_NOTARY);
+        CertificateRegistry fixtureRegistry = new CertificateRegistry(admin, oracle, revoker, address(fixtureAdapter));
+
+        assertTrue(fixtureAdapter.verify(FIXTURE_PROOF, _fixtureEnvelope()));
+
+        vm.prank(oracle);
+        fixtureRegistry.registerCertificate(
+            FIXTURE_CERT_HASH,
+            FIXTURE_SBOM_HASH,
+            FIXTURE_COMMIT_HASH,
+            FIXTURE_SOURCE_DIGEST,
+            uint64(block.timestamp + 30 days),
+            FIXTURE_PROOF,
+            FIXTURE_PUBLIC_INPUTS
+        );
+        assertTrue(fixtureRegistry.isValid(FIXTURE_CERT_HASH));
+    }
+
+    function testFixtureSignatureRejectedOnOtherChainOrNotary() public {
+        TLSNotaryZKTLSAdapter fixtureAdapter = new TLSNotaryZKTLSAdapter(FIXTURE_NOTARY);
+        vm.chainId(1);
+        assertFalse(fixtureAdapter.verify(FIXTURE_PROOF, _fixtureEnvelope()));
+
+        vm.chainId(FIXTURE_CHAIN_ID);
+        assertTrue(fixtureAdapter.verify(FIXTURE_PROOF, _fixtureEnvelope()));
+        // Stessa firma, adapter legato a un altro Notary.
+        assertFalse(adapter.verify(FIXTURE_PROOF, _fixtureEnvelope()));
+    }
+
+    // ---------------------------------------------------------------------
+    // Casi funzionali
+    // ---------------------------------------------------------------------
 
     function testConstructorRejectsZeroAddress() public {
         vm.expectRevert(TLSNotaryZKTLSAdapter.ZeroNotaryAddress.selector);
         new TLSNotaryZKTLSAdapter(address(0));
     }
 
-    function testVerifySingleLeafSHA256AndRegister() public {
-        bytes32 certHash = keccak256("cert-tlsn-sha256-1");
-        bytes32 sbomHash = keccak256("sbom-tlsn-sha256-1");
+    function testVerifyValidNotarySignatureAndRegister() public {
+        bytes32 certHash = keccak256("cert-tlsn-1");
+        bytes32 sbomHash = keccak256("sbom-tlsn-1");
         bytes32 commitHash = 0x0000000000000000000000000123456789abcdef0123456789abcdef01234567;
-        bytes32 sourceDigest = keccak256("source-tlsn-sha256-1");
-        bytes32 commitment = keccak256("transcript-tlsn-sha256-1");
+        bytes32 sourceDigest = keccak256("source-tlsn-1");
+        bytes32 commitment = keccak256("transcript-tlsn-1");
 
-        (bytes memory proof, bytes memory verifierInputs) = _buildSingleLeafProof(
-            notaryKey, adapter.HASH_ALG_SHA256(), certHash, sbomHash, commitHash, sourceDigest, commitment
-        );
-        bytes memory boundInputs = abi.encode(certHash, sbomHash, commitHash, sourceDigest, verifierInputs);
+        (bytes memory proof, bytes memory verifierInputs) =
+            _signCommitment(notaryKey, certHash, sbomHash, commitHash, sourceDigest, commitment);
 
-        assertTrue(adapter.verify(proof, boundInputs));
+        assertTrue(adapter.verify(proof, _envelope(certHash, sbomHash, commitHash, sourceDigest, verifierInputs)));
 
         uint64 expiresAt = uint64(block.timestamp + 90 days);
         vm.prank(oracle);
@@ -134,160 +188,23 @@ contract TLSNotaryZKTLSAdapterTest is Test {
         assertTrue(registry.isValid(certHash));
     }
 
-    function testVerifySingleLeafKeccak256AndRegister() public {
-        bytes32 certHash = keccak256("cert-tlsn-keccak-1");
-        bytes32 sbomHash = keccak256("sbom-tlsn-keccak-1");
-        bytes32 commitHash = 0x000000000000000000000000fedcba9876543210fedcba9876543210fedcba98;
-        bytes32 sourceDigest = keccak256("source-tlsn-keccak-1");
-        bytes32 commitment = keccak256("transcript-tlsn-keccak-1");
-
-        (bytes memory proof, bytes memory verifierInputs) = _buildSingleLeafProof(
-            notaryKey, adapter.HASH_ALG_KECCAK256(), certHash, sbomHash, commitHash, sourceDigest, commitment
-        );
-        bytes memory boundInputs = abi.encode(certHash, sbomHash, commitHash, sourceDigest, verifierInputs);
-
-        assertTrue(adapter.verify(proof, boundInputs));
-
-        uint64 expiresAt = uint64(block.timestamp + 60 days);
-        vm.prank(oracle);
-        registry.registerCertificate(certHash, sbomHash, commitHash, sourceDigest, expiresAt, proof, verifierInputs);
-        assertTrue(registry.isValid(certHash));
-    }
-
-    function _buildMultiLeafFixture(uint8 hashAlg, uint256 idx, bytes32 targetLeaf)
-        internal
-        view
-        returns (bytes memory headerBytes, bytes memory signature, bytes32[] memory merkleProof)
-    {
-        bytes32[4] memory leaves = [keccak256("leaf-0"), keccak256("leaf-1"), keccak256("leaf-2"), keccak256("leaf-3")];
-        leaves[idx] = targetLeaf;
-
-        (bytes32 root, bytes32[2] memory level1) = _buildFourLeafTree(hashAlg, leaves);
-        headerBytes = _buildHeader(SAMPLE_UID, bytes4(0), hashAlg, 0x20, root);
-        signature = _signHeader(notaryKey, headerBytes);
-        merkleProof = _proofForFourLeafIndex(idx, leaves, level1);
-    }
-
-    function _assertMultiLeafCase(uint8 hashAlg, uint256 idx, bytes32 targetLeaf, bytes memory boundInputs)
-        internal
-        view
-    {
-        (bytes memory headerBytes, bytes memory signature, bytes32[] memory merkleProof) =
-            _buildMultiLeafFixture(hashAlg, idx, targetLeaf);
-
-        assertTrue(adapter.verify(abi.encode(headerBytes, signature, merkleProof, idx), boundInputs));
-
-        // Wrong leaf index must fail
-        assertFalse(adapter.verify(abi.encode(headerBytes, signature, merkleProof, (idx + 1) % 4), boundInputs));
-
-        // Tampered sibling must fail
-        merkleProof[0] ^= bytes32(uint256(1));
-        assertFalse(adapter.verify(abi.encode(headerBytes, signature, merkleProof, idx), boundInputs));
-    }
-
-    function testVerifyMultiLeafMerkleTreeBothAlgorithms() public view {
-        uint8[2] memory algs = [adapter.HASH_ALG_SHA256(), adapter.HASH_ALG_KECCAK256()];
-        bytes32 certHash = keccak256("cert-multi");
-        bytes32 sbomHash = keccak256("sbom-multi");
-        bytes32 commitHash = keccak256("commit-multi");
-        bytes32 sourceDigest = keccak256("source-multi");
-        bytes32 commitment = keccak256("transcript-multi");
-        bytes32 targetLeaf = _computeLeaf(certHash, sbomHash, commitHash, sourceDigest, commitment);
-        bytes memory boundInputs = abi.encode(certHash, sbomHash, commitHash, sourceDigest, abi.encode(commitment));
-
-        for (uint256 a = 0; a < algs.length; ++a) {
-            for (uint256 idx = 0; idx < 4; ++idx) {
-                _assertMultiLeafCase(algs[a], idx, targetLeaf, boundInputs);
-            }
-        }
-    }
-
-    function testRejectsWrongSignerAndHighSMalleability() public {
+    function testRejectsWrongSigner() public {
         bytes32 certHash = keccak256("cert-tlsn-2");
         bytes32 sbomHash = keccak256("sbom-tlsn-2");
         bytes32 commitHash = keccak256("commit-tlsn-2");
         bytes32 sourceDigest = keccak256("source-tlsn-2");
         bytes32 commitment = keccak256("transcript-tlsn-2");
 
-        (bytes memory proof, bytes memory verifierInputs) = _buildSingleLeafProof(
-            wrongKey, adapter.HASH_ALG_SHA256(), certHash, sbomHash, commitHash, sourceDigest, commitment
-        );
-        bytes memory boundInputs = abi.encode(certHash, sbomHash, commitHash, sourceDigest, verifierInputs);
+        (bytes memory proof, bytes memory verifierInputs) =
+            _signCommitment(wrongKey, certHash, sbomHash, commitHash, sourceDigest, commitment);
 
-        assertFalse(adapter.verify(proof, boundInputs));
+        assertFalse(adapter.verify(proof, _envelope(certHash, sbomHash, commitHash, sourceDigest, verifierInputs)));
 
         uint64 expiresAt = uint64(block.timestamp + 30 days);
         vm.prank(oracle);
         vm.expectRevert(CertificateRegistry.InvalidZKProof.selector);
         registry.registerCertificate(certHash, sbomHash, commitHash, sourceDigest, expiresAt, proof, verifierInputs);
-
-        // Malleated high-S signature derived from a valid Notary signature must be rejected
-        bytes32 leaf = _computeLeaf(certHash, sbomHash, commitHash, sourceDigest, commitment);
-        bytes memory headerBytes = _buildHeader(SAMPLE_UID, bytes4(0), adapter.HASH_ALG_SHA256(), 0x20, leaf);
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(notaryKey, sha256(headerBytes));
-        uint8 flippedV = v == 27 ? 28 : 27;
-        bytes32 highS = bytes32(SECP256K1_N - uint256(s));
-        bytes memory malleableProof = abi.encode(headerBytes, abi.encodePacked(r, highS, flippedV), new bytes32[](0), 0);
-        assertFalse(adapter.verify(malleableProof, boundInputs));
-    }
-
-    function testRejectsTamperedHeaders() public view {
-        bytes32 certHash = keccak256("cert-hdr");
-        bytes32 sbomHash = keccak256("sbom-hdr");
-        bytes32 commitHash = keccak256("commit-hdr");
-        bytes32 sourceDigest = keccak256("source-hdr");
-        bytes32 commitment = keccak256("transcript-hdr");
-        bytes32 leaf = _computeLeaf(certHash, sbomHash, commitHash, sourceDigest, commitment);
-        bytes memory boundInputs = abi.encode(certHash, sbomHash, commitHash, sourceDigest, abi.encode(commitment));
-        bytes32[] memory emptyProof = new bytes32[](0);
-
-        // Wrong header lengths: 53 bytes and 55 bytes
-        bytes memory shortHeader = abi.encodePacked(SAMPLE_UID, bytes4(0), uint8(0x01), uint8(0x20), bytes31(leaf));
-        bytes memory longHeader = abi.encodePacked(SAMPLE_UID, bytes4(0), uint8(0x01), uint8(0x20), leaf, bytes1(0x00));
-        assertFalse(
-            adapter.verify(abi.encode(shortHeader, _signHeader(notaryKey, shortHeader), emptyProof, 0), boundInputs)
-        );
-        assertFalse(
-            adapter.verify(abi.encode(longHeader, _signHeader(notaryKey, longHeader), emptyProof, 0), boundInputs)
-        );
-
-        // Non-zero version (version = 1 little-endian)
-        bytes memory badVersionHeader = _buildHeader(SAMPLE_UID, bytes4(hex"01000000"), 0x01, 0x20, leaf);
-        assertFalse(
-            adapter.verify(
-                abi.encode(badVersionHeader, _signHeader(notaryKey, badVersionHeader), emptyProof, 0), boundInputs
-            )
-        );
-
-        // Unsupported hash algorithms: 0x00, 0x02 (BLAKE3), 0x99
-        uint8[3] memory badAlgs = [uint8(0x00), uint8(0x02), uint8(0x99)];
-        for (uint256 i = 0; i < badAlgs.length; ++i) {
-            bytes memory badAlgHeader = _buildHeader(SAMPLE_UID, bytes4(0), badAlgs[i], 0x20, leaf);
-            assertFalse(
-                adapter.verify(
-                    abi.encode(badAlgHeader, _signHeader(notaryKey, badAlgHeader), emptyProof, 0), boundInputs
-                )
-            );
-        }
-
-        // Invalid digest length bytes: 0x1f and 0x21
-        uint8[2] memory badLens = [uint8(0x1f), uint8(0x21)];
-        for (uint256 i = 0; i < badLens.length; ++i) {
-            bytes memory badLenHeader = _buildHeader(SAMPLE_UID, bytes4(0), 0x01, badLens[i], leaf);
-            assertFalse(
-                adapter.verify(
-                    abi.encode(badLenHeader, _signHeader(notaryKey, badLenHeader), emptyProof, 0), boundInputs
-                )
-            );
-        }
-
-        // Zero merkleRoot
-        bytes memory zeroRootHeader = _buildHeader(SAMPLE_UID, bytes4(0), 0x01, 0x20, bytes32(0));
-        assertFalse(
-            adapter.verify(
-                abi.encode(zeroRootHeader, _signHeader(notaryKey, zeroRootHeader), emptyProof, 0), boundInputs
-            )
-        );
+        assertFalse(registry.isValid(certHash));
     }
 
     function testRejectsTamperedBoundInputs() public view {
@@ -297,127 +214,190 @@ contract TLSNotaryZKTLSAdapterTest is Test {
         bytes32 sourceDigest = keccak256("source-tlsn-3");
         bytes32 commitment = keccak256("transcript-tlsn-3");
 
-        (bytes memory proof, bytes memory verifierInputs) = _buildSingleLeafProof(
-            notaryKey, adapter.HASH_ALG_SHA256(), certHash, sbomHash, commitHash, sourceDigest, commitment
-        );
+        (bytes memory proof, bytes memory verifierInputs) =
+            _signCommitment(notaryKey, certHash, sbomHash, commitHash, sourceDigest, commitment);
+        bytes32 tampered = keccak256("tampered");
 
-        assertFalse(
-            adapter.verify(proof, abi.encode(keccak256("tampered"), sbomHash, commitHash, sourceDigest, verifierInputs))
-        );
-        assertFalse(
-            adapter.verify(proof, abi.encode(certHash, keccak256("tampered"), commitHash, sourceDigest, verifierInputs))
-        );
-        assertFalse(
-            adapter.verify(proof, abi.encode(certHash, sbomHash, keccak256("tampered"), sourceDigest, verifierInputs))
-        );
-        assertFalse(
-            adapter.verify(proof, abi.encode(certHash, sbomHash, commitHash, keccak256("tampered"), verifierInputs))
-        );
-        assertFalse(
-            adapter.verify(
-                proof, abi.encode(certHash, sbomHash, commitHash, sourceDigest, abi.encode(keccak256("tampered")))
-            )
-        );
+        assertFalse(adapter.verify(proof, _envelope(tampered, sbomHash, commitHash, sourceDigest, verifierInputs)));
+        assertFalse(adapter.verify(proof, _envelope(certHash, tampered, commitHash, sourceDigest, verifierInputs)));
+        assertFalse(adapter.verify(proof, _envelope(certHash, sbomHash, tampered, sourceDigest, verifierInputs)));
+        assertFalse(adapter.verify(proof, _envelope(certHash, sbomHash, commitHash, tampered, verifierInputs)));
     }
 
-    function testRejectsBoundsEmptyZeroAndMalformedLengths() public view {
+    function testRejectsMismatchedCommitmentAndZeroHashes() public view {
         bytes32 certHash = keccak256("cert-tlsn-4");
         bytes32 sbomHash = keccak256("sbom-tlsn-4");
         bytes32 commitHash = keccak256("commit-tlsn-4");
         bytes32 sourceDigest = keccak256("source-tlsn-4");
         bytes32 commitment = keccak256("transcript-tlsn-4");
-        bytes32 leaf = _computeLeaf(certHash, sbomHash, commitHash, sourceDigest, commitment);
-        bytes memory verifierInputs = abi.encode(commitment);
-        bytes memory boundInputs = abi.encode(certHash, sbomHash, commitHash, sourceDigest, verifierInputs);
-        bytes memory headerBytes = _buildHeader(SAMPLE_UID, bytes4(0), 0x01, 0x20, leaf);
-        bytes memory signature = _signHeader(notaryKey, headerBytes);
 
-        // Empty proof / publicInputs
-        assertFalse(adapter.verify(hex"", boundInputs));
-        assertFalse(adapter.verify(abi.encode(headerBytes, signature, new bytes32[](0), uint256(0)), hex""));
+        (bytes memory proof, bytes memory verifierInputs) =
+            _signCommitment(notaryKey, certHash, sbomHash, commitHash, sourceDigest, commitment);
+        bytes memory wrongInputs = abi.encode(keccak256("other-commitment"));
 
-        // Zero hashes in publicInputs / verifierInputs
-        bytes memory validProof = abi.encode(headerBytes, signature, new bytes32[](0), uint256(0));
-        assertFalse(
-            adapter.verify(validProof, abi.encode(bytes32(0), sbomHash, commitHash, sourceDigest, verifierInputs))
-        );
-        assertFalse(
-            adapter.verify(validProof, abi.encode(certHash, bytes32(0), commitHash, sourceDigest, verifierInputs))
-        );
-        assertFalse(
-            adapter.verify(validProof, abi.encode(certHash, sbomHash, bytes32(0), sourceDigest, verifierInputs))
-        );
-        assertFalse(adapter.verify(validProof, abi.encode(certHash, sbomHash, commitHash, bytes32(0), verifierInputs)));
-        assertFalse(
-            adapter.verify(validProof, abi.encode(certHash, sbomHash, commitHash, sourceDigest, abi.encode(bytes32(0))))
-        );
+        // Commitment del proof diverso da quello atteso dal registro.
+        assertFalse(adapter.verify(proof, _envelope(certHash, sbomHash, commitHash, sourceDigest, wrongInputs)));
+        // Controprova: con gli input corretti la stessa prova e' valida.
+        assertTrue(adapter.verify(proof, _envelope(certHash, sbomHash, commitHash, sourceDigest, verifierInputs)));
 
-        // Wrong verifierInputs length
-        assertFalse(adapter.verify(validProof, abi.encode(certHash, sbomHash, commitHash, sourceDigest, hex"0102")));
+        assertFalse(adapter.verify(hex"", _envelope(certHash, sbomHash, commitHash, sourceDigest, verifierInputs)));
+        assertFalse(adapter.verify(proof, hex""));
 
-        // Wrong signature length (64 bytes)
-        assertFalse(adapter.verify(abi.encode(headerBytes, new bytes(64), new bytes32[](0), uint256(0)), boundInputs));
-
-        // Depth > MAX_MERKLE_DEPTH (33)
-        bytes32[] memory tooDeepProof = new bytes32[](33);
-        assertFalse(adapter.verify(abi.encode(headerBytes, signature, tooDeepProof, uint256(0)), boundInputs));
-
-        // leafIndex out of bounds for depth 0 and depth 2
-        assertFalse(adapter.verify(abi.encode(headerBytes, signature, new bytes32[](0), uint256(1)), boundInputs));
-        bytes32[] memory depthTwoProof = new bytes32[](2);
-        assertFalse(adapter.verify(abi.encode(headerBytes, signature, depthTwoProof, uint256(4)), boundInputs));
+        // Hash nulli.
+        assertFalse(adapter.verify(proof, _envelope(bytes32(0), sbomHash, commitHash, sourceDigest, verifierInputs)));
+        assertFalse(adapter.verify(proof, _envelope(certHash, bytes32(0), commitHash, sourceDigest, verifierInputs)));
+        assertFalse(adapter.verify(proof, _envelope(certHash, sbomHash, bytes32(0), sourceDigest, verifierInputs)));
+        assertFalse(adapter.verify(proof, _envelope(certHash, sbomHash, commitHash, bytes32(0), verifierInputs)));
     }
 
-    function testFuzzVerifyValidSingleLeaf(
-        bytes16 uid,
-        bool useKeccak,
-        bytes32 certHash,
-        bytes32 sbomHash,
-        bytes32 commitHash,
-        bytes32 sourceDigest,
-        bytes32 transcriptCommitment
-    ) public view {
-        vm.assume(certHash != bytes32(0));
-        vm.assume(sbomHash != bytes32(0));
-        vm.assume(commitHash != bytes32(0));
-        vm.assume(sourceDigest != bytes32(0));
-        vm.assume(transcriptCommitment != bytes32(0));
+    function testRejectsBadVerifierInputsLengthAndZeroCommitment() public view {
+        bytes32 certHash = keccak256("cert-tlsn-5");
+        bytes32 sbomHash = keccak256("sbom-tlsn-5");
+        bytes32 commitHash = keccak256("commit-tlsn-5");
+        bytes32 sourceDigest = keccak256("source-tlsn-5");
 
-        uint8 hashAlg = useKeccak ? adapter.HASH_ALG_KECCAK256() : adapter.HASH_ALG_SHA256();
-        bytes32 leaf = _computeLeaf(certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment);
-        bytes memory headerBytes = _buildHeader(uid, bytes4(0), hashAlg, 0x20, leaf);
-        bytes memory signature = _signHeader(notaryKey, headerBytes);
-        bytes memory proof = abi.encode(headerBytes, signature, new bytes32[](0), uint256(0));
-        bytes memory boundInputs =
-            abi.encode(certHash, sbomHash, commitHash, sourceDigest, abi.encode(transcriptCommitment));
+        (bytes memory proof, bytes memory verifierInputs) =
+            _signCommitment(notaryKey, certHash, sbomHash, commitHash, sourceDigest, keccak256("transcript-tlsn-5"));
 
+        assertFalse(adapter.verify(proof, _envelope(certHash, sbomHash, commitHash, sourceDigest, hex"0102")));
+        assertFalse(adapter.verify(proof, _envelope(certHash, sbomHash, commitHash, sourceDigest, hex"")));
+        assertFalse(
+            adapter.verify(
+                proof,
+                _envelope(certHash, sbomHash, commitHash, sourceDigest, abi.encodePacked(verifierInputs, hex"00"))
+            )
+        );
+
+        // Commitment nullo: anche se firmato dal Notary non viene accettato.
+        (bytes memory zeroProof, bytes memory zeroInputs) =
+            _signCommitment(notaryKey, certHash, sbomHash, commitHash, sourceDigest, bytes32(0));
+        assertFalse(adapter.verify(zeroProof, _envelope(certHash, sbomHash, commitHash, sourceDigest, zeroInputs)));
+    }
+
+    function testRejectsSignatureWrongLengthHighSAndBadV() public view {
+        (bytes memory proof, bytes memory boundInputs) = _validCase();
         assertTrue(adapter.verify(proof, boundInputs));
+
+        (bytes32 commitment, bytes memory signature) = abi.decode(proof, (bytes32, bytes));
+        bytes32 r;
+        bytes32 s;
+        uint8 v;
+        (r, s, v) = (bytes32(_slice(signature, 0, 32)), bytes32(_slice(signature, 32, 32)), uint8(signature[64]));
+
+        // Lunghezza 64 e 66.
+        assertFalse(adapter.verify(abi.encode(commitment, abi.encodePacked(r, s)), boundInputs));
+        assertFalse(adapter.verify(abi.encode(commitment, abi.encodePacked(r, s, v, uint8(0))), boundInputs));
+
+        // Malleabilita': (r, n - s, v ^ 1) recupera lo stesso indirizzo ma OZ rifiuta `s` alto.
+        bytes32 highS = bytes32(SECP256K1_N - uint256(s));
+        uint8 flippedV = v == 27 ? 28 : 27;
+        assertFalse(adapter.verify(abi.encode(commitment, abi.encodePacked(r, highS, flippedV)), boundInputs));
+
+        // `v` fuori da {27, 28}.
+        assertFalse(adapter.verify(abi.encode(commitment, abi.encodePacked(r, s, uint8(0))), boundInputs));
+        assertFalse(adapter.verify(abi.encode(commitment, abi.encodePacked(r, s, uint8(1))), boundInputs));
+        assertFalse(adapter.verify(abi.encode(commitment, abi.encodePacked(r, s, uint8(29))), boundInputs));
+        // `v` invertito: recupera un altro indirizzo.
+        assertFalse(adapter.verify(abi.encode(commitment, abi.encodePacked(r, s, flippedV)), boundInputs));
+    }
+
+    function testRejectsSignatureForOtherChain() public {
+        vm.chainId(13370);
+        (bytes memory proof, bytes memory boundInputs) = _validCase();
+        assertTrue(adapter.verify(proof, boundInputs));
+
+        vm.chainId(13371);
+        assertFalse(adapter.verify(proof, boundInputs));
+    }
+
+    // ---------------------------------------------------------------------
+    // Input malformati: mai `true` (revert di decodifica oppure `false`)
+    // ---------------------------------------------------------------------
+
+    function testMalformedProofRevertsOrReturnsFalseNeverTrue() public {
+        (bytes memory proof, bytes memory boundInputs) = _validCase();
+
+        // Vuoti: false.
+        assertFalse(adapter.verify(hex"", boundInputs));
+        assertFalse(adapter.verify(proof, hex""));
+
+        // ABI non decodificabile: revert (stesso esito tramite il registro, che non registra nulla).
+        bytes memory truncatedProof = _slice(proof, 0, 40);
+        vm.expectRevert();
+        adapter.verify(truncatedProof, boundInputs);
+        vm.expectRevert();
+        adapter.verify(hex"0102", boundInputs);
+        vm.expectRevert();
+        adapter.verify(proof, hex"0102");
+        vm.expectRevert();
+        adapter.verify(proof, _slice(boundInputs, 0, 100));
+
+        // Offset della firma fuori dal payload: revert.
+        bytes memory badOffset =
+            abi.encodePacked(_slice(proof, 0, 32), uint256(0x1000), _slice(proof, 64, proof.length - 64));
+        vm.expectRevert();
+        adapter.verify(badOffset, boundInputs);
+
+        // Stesso comportamento attraverso CertificateRegistry: nessuna registrazione.
+        bytes32 certHash = keccak256("cert-tlsn-v");
+        vm.prank(oracle);
+        vm.expectRevert();
+        registry.registerCertificate(
+            certHash,
+            keccak256("sbom-tlsn-v"),
+            keccak256("commit-tlsn-v"),
+            keccak256("source-tlsn-v"),
+            uint64(block.timestamp + 1 days),
+            truncatedProof,
+            abi.encode(keccak256("transcript-tlsn-v"))
+        );
+        assertFalse(registry.isValid(certHash));
+    }
+
+    function testFuzzNeverAcceptsArbitraryBytes(bytes calldata proof, bytes calldata publicInputs) public view {
+        bytes memory envelope = _envelope(keccak256("a"), keccak256("b"), keccak256("c"), keccak256("d"), publicInputs);
+        assertFalse(_acceptedOrFalse(proof, publicInputs));
+        assertFalse(_acceptedOrFalse(proof, envelope));
+    }
+
+    /// @dev `true` solo se `verify` restituisce `true`; un revert di decodifica conta come rifiuto.
+    function _acceptedOrFalse(bytes memory proof, bytes memory publicInputs) internal view returns (bool accepted) {
+        try adapter.verify(proof, publicInputs) returns (bool ok) {
+            accepted = ok;
+        } catch {
+            accepted = false;
+        }
     }
 
     function testFuzzRejectsWrongSignerOrTamperedHash(
-        uint256 attackerKey,
+        uint256 otherKey,
         bytes32 certHash,
         bytes32 sbomHash,
         bytes32 commitHash,
         bytes32 sourceDigest,
-        bytes32 transcriptCommitment,
-        bytes32 tamperedCertHash
+        bytes32 commitment,
+        bytes32 tampered
     ) public view {
-        vm.assume(attackerKey > 0 && attackerKey < SECP256K1_N && attackerKey != notaryKey);
+        otherKey = bound(otherKey, 1, SECP256K1_N - 1);
+        vm.assume(otherKey != notaryKey);
         vm.assume(certHash != bytes32(0) && sbomHash != bytes32(0));
         vm.assume(commitHash != bytes32(0) && sourceDigest != bytes32(0));
-        vm.assume(transcriptCommitment != bytes32(0) && tamperedCertHash != certHash);
+        vm.assume(commitment != bytes32(0));
+        vm.assume(tampered != certHash && tampered != bytes32(0));
 
-        (bytes memory wrongSignerProof, bytes memory verifierInputs) = _buildSingleLeafProof(
-            attackerKey, adapter.HASH_ALG_SHA256(), certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment
-        );
-        bytes memory boundInputs = abi.encode(certHash, sbomHash, commitHash, sourceDigest, verifierInputs);
-        assertFalse(adapter.verify(wrongSignerProof, boundInputs));
+        (bytes memory wrongProof, bytes memory inputs) =
+            _signCommitment(otherKey, certHash, sbomHash, commitHash, sourceDigest, commitment);
+        assertFalse(adapter.verify(wrongProof, _envelope(certHash, sbomHash, commitHash, sourceDigest, inputs)));
 
-        (bytes memory validProof,) = _buildSingleLeafProof(
-            notaryKey, adapter.HASH_ALG_SHA256(), certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment
-        );
-        bytes memory tamperedInputs = abi.encode(tamperedCertHash, sbomHash, commitHash, sourceDigest, verifierInputs);
-        assertFalse(adapter.verify(validProof, tamperedInputs));
+        (bytes memory goodProof,) = _signCommitment(notaryKey, certHash, sbomHash, commitHash, sourceDigest, commitment);
+        assertTrue(adapter.verify(goodProof, _envelope(certHash, sbomHash, commitHash, sourceDigest, inputs)));
+        assertFalse(adapter.verify(goodProof, _envelope(tampered, sbomHash, commitHash, sourceDigest, inputs)));
+    }
+
+    function _slice(bytes memory data, uint256 start, uint256 len) internal pure returns (bytes memory out) {
+        out = new bytes(len);
+        for (uint256 i = 0; i < len; ++i) {
+            out[i] = data[start + i];
+        }
     }
 }
