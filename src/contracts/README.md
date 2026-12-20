@@ -28,10 +28,19 @@ forge install --no-git foundry-rs/forge-std@v1.18.0 OpenZeppelin/openzeppelin-co
 ```bash
 forge fmt --check
 forge test -vvv
-solhint 'src/**/*.sol'
+solhint --max-warnings 0 'src/**/*.sol'
+./scripts/run-static-analysis.sh
 ```
 
-Prima della consegna finale verificare i contratti anche con **Remix Solidity Analyzer** e mirare alla conformità **EthTrust SL v2**.
+Motivi delle regole Solhint disabilitate in [`.solhint.json`](./.solhint.json) (il formato JSON non ammette commenti):
+
+- `not-rely-on-time: "off"`: `CertificateRegistry` e `NoirVerifierAdapter` confrontano intenzionalmente scadenza e finestra temporale delle attestazioni con `block.timestamp` (tolleranza tipica di Besu QBFT nell'ordine dei secondi, ampiamente inferiore a `MAX_VALIDITY_DURATION` e `MAX_AGE`).
+- `import-path-check: "off"`: Solhint non risolve i remapping Foundry (`@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/`).
+- `gas-strict-inequalities: "off"`: i controlli di bordo inclusivi/esclusivi (`expiresAt <= block.timestamp`, `expiresAt > block.timestamp + MAX_VALIDITY_DURATION`) sono intenzionali e verificati dai test sui valori limite.
+
+`src/verifiers/HonkVerifier.sol` è escluso in [`.solhintignore`](./.solhintignore) e dall'analisi statica perché auto-generato da Barretenberg (`bb 6.0.0`) e verificato bit-a-bit in CI.
+
+I report generati (`forge-test-gas.txt`, `forge-coverage.txt`, `solhint.txt`, `remix-analyzer.md`) e l'autovalutazione `ethtrust-sl-v2.md` sono raccolti in [`reports/`](./reports/README.md).
 
 `test/TLSNotaryZKTLSAdapter.t.sol` contiene come costanti i valori di `src/services/testdata/zktls/expected.json` (digest, firma, `proofHex`, `publicInputsHex`), così Go, Rust e Solidity sono verificati sugli stessi byte: `forge` monta solo `src/contracts` e non può leggere quel file.
 

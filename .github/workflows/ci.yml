@@ -145,15 +145,17 @@ jobs:
         with:
           version: v1.11.0
 
-      - name: Install dependencies, format check, build, and test
+      - name: Install dependencies, format check, build, test, and coverage
         working-directory: src/contracts
         run: |
           if [ ! -d lib/forge-std ] || [ ! -d lib/openzeppelin-contracts ]; then
-            forge install --no-git foundry-rs/forge-std@v1.18.0 OpenZeppelin/openzeppelin-contracts@v5.7.0
+            forge install --no-git foundry-rs/forge-std@429be6ed31a005436cf769b5919680a53d3cefac OpenZeppelin/openzeppelin-contracts@cab19933c33c2ad1d4c7a84864a3601dddfd16f3
           fi
           forge fmt --check
           forge build
           forge test -vvv
+          forge coverage --report lcov --report-file /tmp/lcov.info
+          ../../scripts/check-lcov-coverage.sh /tmp/lcov.info src/ src/verifiers/HonkVerifier.sol
 
       - name: Setup Node.js for Solhint
         uses: actions/setup-node@v4
@@ -162,7 +164,7 @@ jobs:
 
       - name: Run Solhint
         working-directory: src/contracts
-        run: npx --yes solhint@6.2.5 'src/**/*.sol'
+        run: npx --yes solhint@6.2.5 --max-warnings 0 'src/**/*.sol'
 
   web-frontend:
     name: web-frontend
