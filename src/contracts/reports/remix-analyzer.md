@@ -15,16 +15,16 @@
 - **File**: `unknown` (`n/a`) - INTERNAL ERROR in module Constant/View/Pure functions: Cannot read properties of undefined (reading 'name')
 
 ### Block timestamp: 
-- **File**: `src/CertificateRegistry.sol` (`5774:15:32`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
-- **File**: `src/CertificateRegistry.sol` (`5805:15:32`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
-- **File**: `src/CertificateRegistry.sol` (`5896:15:32`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
-- **File**: `src/CertificateRegistry.sol` (`6385:15:32`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
-- **File**: `src/CertificateRegistry.sol` (`8846:15:32`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
-- **File**: `src/verifiers/NoirVerifierAdapter.sol` (`4103:15:36`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
-- **File**: `src/verifiers/NoirVerifierAdapter.sol` (`4131:15:36`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
+- **File**: `src/CertificateRegistry.sol` (`5774:15:33`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
+- **File**: `src/CertificateRegistry.sol` (`5805:15:33`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
+- **File**: `src/CertificateRegistry.sol` (`5896:15:33`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
+- **File**: `src/CertificateRegistry.sol` (`6385:15:33`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
+- **File**: `src/CertificateRegistry.sol` (`8846:15:33`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
+- **File**: `src/verifiers/NoirVerifierAdapter.sol` (`4103:15:37`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
+- **File**: `src/verifiers/NoirVerifierAdapter.sol` (`4131:15:37`) - Use of "block.timestamp": "block.timestamp" can be influenced by miners to a certain degree. That means that a miner can "choose" the block.timestamp, to a certain degree, to change the outcome of a transaction in the mined block.
 
 ### No return: 
-- **File**: `src/interfaces/IZKVerifier.sol` (`581:102:33`) - IZKVerifier.verify(bytes,bytes): Defines a return type but never explicitly returns a value.
+- **File**: `src/interfaces/IZKVerifier.sol` (`581:102:34`) - IZKVerifier.verify(bytes,bytes): Defines a return type but never explicitly returns a value.
 
 ## Riepilogo
 
