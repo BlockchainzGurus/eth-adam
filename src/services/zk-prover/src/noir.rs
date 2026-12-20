@@ -1239,6 +1239,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "richiede gli artefatti Noir precompilati (NOIR_TEST_ARTIFACT_DIR o /var/tmp/noir-trial)"]
     async fn real_fixture_proof_succeeds_and_matches_request() {
         let dir = TestDir::new("real");
         let work_root = dir.path().join("work");
