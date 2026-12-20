@@ -399,8 +399,8 @@ services:
     networks:
       - oracle-net
 
-  # Rust (tlsn v0.1.0-beta.1, distroless/cc): Prover MPC-TLS. Accetta su :8443 solo CN=oracle (mTLS 1.3) e
-  # raggiunge oracle:8444 (mTLS 1.2) con il certificato client CN=zk-prover. Nessuna chiave privata on-chain.
+  # Rust (tlsn v0.1.0-beta.1 + Noir/Barretenberg, distroless/cc): Prover dietro POST /prove (mock, tlsnotary o noir).
+  # Accetta su :8443 solo CN=oracle (mTLS 1.3) e raggiunge oracle:8444 (mTLS 1.2) con CN=zk-prover. Nessuna chiave privata on-chain.
   zk-prover:
     build:
       context: ../src/services
@@ -409,16 +409,18 @@ services:
         SERVICE: zk-prover
     restart: unless-stopped
     read_only: true
+    mem_limit: 2g
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /tmp
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=zk-prover
       - TLS_CERT_DIR=/etc/eth-adam/certs
+      - KEYS_DIR=/etc/eth-adam/keys
       - ZKTLS_MODE=${ZKTLS_MODE:-mock}
       - ZK_NOTARY_URL=${ZK_NOTARY_URL:-https://zk-notary:8443}
       - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
@@ -426,6 +428,7 @@ services:
       - CHAIN_ID=${BESU_CHAIN_ID:-13370}
     volumes:
       - ./certs/zk-prover:/etc/eth-adam/certs:ro
+      - ./keys/pub:/etc/eth-adam/keys:ro
     depends_on:
       - zk-notary
     networks:

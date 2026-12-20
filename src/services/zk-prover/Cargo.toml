@@ -16,6 +16,8 @@ name = "zk-prover"
 path = "src/main.rs"
 
 [dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
 hex.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true

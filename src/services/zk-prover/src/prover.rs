@@ -1,4 +1,7 @@
-//! Strategie di prova dietro `POST /prove`: `mock` deterministico e MPC-TLS reale con `tlsn`.
+//! Strategie di prova dietro `POST /prove`: `mock` deterministico, MPC-TLS reale con `tlsn`
+//! e prove UltraHonk offline con `noir` (`noir-execute` + `bb`).
+
+pub mod noir;
 
 use std::{
     future::{Future, IntoFuture},
@@ -40,6 +43,8 @@ use zk_common::{
     recover_eip191, to_hex, transcript_commitment,
 };
 
+pub use noir::{Noir, NoirPaths};
+
 const MAX_CONCURRENT_PROOFS: usize = 4;
 const PROVE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -48,19 +53,35 @@ pub enum Prover {
     Mock,
     /// Con configurazione incompleta ogni prova risponde 503: nessun ripiego su `Mock`.
     TlsNotary(Result<Box<TlsNotary>, ConfigError>),
+    /// Con configurazione incompleta ogni prova risponde 503: nessun ripiego su `Mock`.
+    Noir(Result<Box<Noir>, ConfigError>),
 }
 
 impl Prover {
-    /// Solo `mock` o `tlsnotary`: qualsiasi altro valore, anche vuoto, impedisce l'avvio.
+    /// Solo `mock`, `tlsnotary` o `noir`: qualsiasi altro valore, anche vuoto, impedisce l'avvio.
     pub fn from_mode(
         mode: &str,
         tlsnotary: impl FnOnce() -> Result<TlsNotary, ConfigError>,
     ) -> Result<Self, ConfigError> {
+        Self::from_mode_with_noir(mode, tlsnotary, || {
+            Err(ConfigError(
+                "configurazione della modalità noir non fornita".into(),
+            ))
+        })
+    }
+
+    /// Come `from_mode`, con costruttore dedicato per la modalità `noir`.
+    pub fn from_mode_with_noir(
+        mode: &str,
+        tlsnotary: impl FnOnce() -> Result<TlsNotary, ConfigError>,
+        noir: impl FnOnce() -> Result<Noir, ConfigError>,
+    ) -> Result<Self, ConfigError> {
         match mode {
             "mock" => Ok(Self::Mock),
             "tlsnotary" => Ok(Self::TlsNotary(tlsnotary().map(Box::new))),
+            "noir" => Ok(Self::Noir(noir().map(Box::new))),
             other => Err(ConfigError(format!(
-                "ZKTLS_MODE non supportato: {other:?} (atteso \"mock\" o \"tlsnotary\")"
+                "ZKTLS_MODE non supportato: {other:?} (atteso \"mock\", \"tlsnotary\" o \"noir\")"
             ))),
         }
     }
@@ -69,6 +90,7 @@ impl Prover {
         match self {
             Self::Mock => "mock",
             Self::TlsNotary(_) => "tlsnotary",
+            Self::Noir(_) => "noir",
         }
     }
 
@@ -78,6 +100,11 @@ impl Prover {
             Self::TlsNotary(Ok(prover)) => prover.prove(request).await,
             Self::TlsNotary(Err(e)) => Err(ApiError::unavailable(
                 "Configurazione della modalità tlsnotary mancante o non valida.",
+            )
+            .with_detail(e)),
+            Self::Noir(Ok(prover)) => prover.prove(request).await,
+            Self::Noir(Err(e)) => Err(ApiError::unavailable(
+                "Configurazione della modalità noir mancante o non valida.",
             )
             .with_detail(e)),
         }
@@ -146,7 +173,7 @@ impl Endpoint {
         })
     }
 
-    async fn connect(&self) -> io::Result<TcpStream> {
+    pub async fn connect(&self) -> io::Result<TcpStream> {
         let stream = TcpStream::connect((self.host.as_str(), self.port)).await?;
         stream.set_nodelay(true)?;
         Ok(stream)

@@ -18,7 +18,7 @@ info:
        - `monitor` (`oracle-net` + `chain-net`, caller CN ammesso: `oracle`)
        *(gli altri 3 microservizi Go sono `gateway`, `dast-target` su `dast-sandbox-net` e `rpc-proxy` tra `edge-net` e `chain-net`)*
     2. **2 servizi Rust `tlsn` `v0.1.0-beta.1` (`distroless/cc`, `oracle-net` `internal: true`, mTLS TLS 1.3 con `CN` obbligatorio)**:
-       - `zk-prover` (`https://zk-prover:8443`, caller CN ammesso: `oracle`; `ZKTLS_MODE=mock|tlsnotary`)
+       - `zk-prover` (`https://zk-prover:8443`, caller CN ammesso: `oracle`; `ZKTLS_MODE=mock|tlsnotary|noir`)
        - `zk-notary` (`https://zk-notary:8443`, caller CN ammesso: `zk-prover`; Verifier MPC-TLS 2PC che verifica il transcript e le 3 firme Ed25519 e firma con `ZK_NOTARY_PRIVATE_KEY`)
        La prova che arriva on-chain è una **firma di attestazione del notary** verificata da `TLSNotaryZKTLSAdapter.sol`, non una verifica ZK on-chain.
     3. **Sandbox DAST isolata senza `docker.sock`**:
@@ -45,7 +45,7 @@ servers:
   - url: https://llm-analyzer:8443
     description: LLM Analyzer — Tree-sitter + Shieldstral-1.0-3B + Gemini (verifier-net, mTLS TLS 1.3)
   - url: https://zk-prover:8443
-    description: ZK Prover — Rust (tlsn v0.1.0-beta.1, distroless/cc), ZKTLS_MODE mock | tlsnotary (oracle-net, mTLS TLS 1.3, caller CN=oracle)
+    description: ZK Prover — Rust (tlsn v0.1.0-beta.1 + Noir/Barretenberg, distroless/cc), ZKTLS_MODE mock | tlsnotary | noir (oracle-net, mTLS TLS 1.3, caller CN=oracle)
   - url: https://zk-notary:8443
     description: Local ZK Notary — Rust (tlsn v0.1.0-beta.1, distroless/cc), Verifier MPC-TLS 2PC (oracle-net, mTLS TLS 1.3, caller CN=zk-prover)
   - url: https://oracle:8443
@@ -683,7 +683,7 @@ paths:
     post:
       tags: [ZKProverInternal]
       operationId: internalGenerateZKProof
-      summary: Genera la prova (`ZKTLS_MODE=mock` deterministica, oppure `tlsnotary` con sessione MPC-TLS e firma di attestazione del notary)
+      summary: Genera la prova (`ZKTLS_MODE=mock` deterministica, `tlsnotary` con sessione MPC-TLS, oppure `noir` UltraHonk offline)
       description: |
         Accetta solo il certificato client `CN=oracle` (mTLS TLS 1.3, nessun header o token condiviso).
         Body massimo 32 KiB; `commit_sha` 40 hex, `source_digest`/`cert_hash`/`sbom_hash` 64 hex, `owner`/`repo` senza path traversal, `job_id` ASCII.
@@ -693,6 +693,13 @@ paths:
           `proof_hex = abi.encode(bytes32 transcriptCommitment, bytes signature)` (firma di 65 byte `r || s || v`),
           `public_inputs_hex = abi.encode(bytes32 transcriptCommitment)`, `data_hash_hex` = digest firmato.
           Risponde `503` se mancano `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS` (o è l'indirizzo zero), `ORACLE_BUNDLE_URL` o `CHAIN_ID`.
+        - `noir`: scarica il bundle da `oracle:8444` in mTLS TLS 1.2 (limite 30 KiB, `Content-Length` esatto, nessun `Transfer-Encoding`), verifica corrispondenza
+          con `ProofRequest` (inclusi `owner` e `repo`), regole e firme Ed25519 contro `KEYS_DIR/{sast,dast,llm}.pub`, quindi genera e verifica offline una prova
+          UltraHonk (`noir-execute` + `bb prove --verify` in directory temporanea `0700` poi rimossa, semaforo a 1 slot, timeout 60s).
+          `proof_hex` = prova binaria `bb`, `public_inputs_hex` = `abi.encode(uint64 oldest, uint64 newest)` (64 byte),
+          `data_hash_hex` = `keccak256(public_inputs_512_bytes)`, `attestation` contiene `circuit_vk_hash`, `oldest`, `newest`, `job_id`, `commit_sha`, `source_digest`, `chain_id`.
+          On-chain `NoirVerifierAdapter.sol` rifiuta le prove la cui attestazione più vecchia supera le **24 ore**: oltre tale finestra va rifatta l'analisi.
+          Risponde `503` se mancano `ORACLE_BUNDLE_URL`, `CHAIN_ID`, `KEYS_DIR`, una chiave `.pub`, un file in `/opt/noir` oppure se un'altra prova `noir` è già in corso.
 
         Stato su `main`: la rotta del bundle su `oracle:8444` risponde ancora `501`, quindi in `tlsnotary` la pipeline completa
         non è ancora provabile end-to-end con `oracle` (lo è con `cargo test --release`).
@@ -709,7 +716,7 @@ paths:
               $ref: "#/components/schemas/ProofRequest"
       responses:
         "200":
-          description: Prova generata (e verificata localmente nel caso `tlsnotary`)
+          description: Prova generata (e verificata localmente nei casi `tlsnotary` e `noir`)
           content:
             application/json:
               schema:
@@ -1570,7 +1577,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     ServiceUnavailable:
-      description: Servizio o slot concorrente temporaneamente non disponibile (DB, `ZK_NOTARY_ADDRESS` mancante in modalità `tlsnotary`, coda DAST esaurita)
+      description: Servizio o slot concorrente temporaneamente non disponibile (DB, configurazione/file mancanti in `tlsnotary` o `noir`, slot `noir` occupato, coda DAST esaurita)
       content:
         application/json:
           schema:
@@ -1698,8 +1705,8 @@ components:
           description: Presente sui 4 motori di analisi
         mode:
           type: string
-          enum: [mock, tlsnotary]
-          description: Presente su `zk-prover` (`mock` | `tlsnotary`) e `zk-notary` (sempre `tlsnotary`)
+          enum: [mock, tlsnotary, noir]
+          description: Presente su `zk-prover` (`mock` | `tlsnotary` | `noir`) e `zk-notary` (sempre `tlsnotary`)
         notary_address:
           $ref: "#/components/schemas/EthAddress"
           description: Presente solo su `zk-notary` (indirizzo derivato da `ZK_NOTARY_PRIVATE_KEY`)
@@ -2544,19 +2551,19 @@ components:
       properties:
         mode:
           type: string
-          enum: [mock, tlsnotary]
+          enum: [mock, tlsnotary, noir]
         attestation:
           type: object
           additionalProperties: true
         proof_hex:
           $ref: "#/components/schemas/HexBytes"
-          description: Prova codificata in hex (`0x` + 32 byte digest in `mock`, oppure `abi.encode(bytes32 transcriptCommitment, bytes signature)` con firma EIP-191 di 65 byte in `tlsnotary`)
+          description: Prova codificata in hex (`0x` + 32 byte digest in `mock`, `abi.encode(bytes32 transcriptCommitment, bytes signature)` con firma EIP-191 di 65 byte in `tlsnotary`, oppure prova binaria UltraHonk generata da `bb` in `noir`)
         public_inputs_hex:
           $ref: "#/components/schemas/EVMHashHex"
-          description: In `tlsnotary` è `abi.encode(bytes32 transcriptCommitment)` (32 byte)
+          description: In `tlsnotary` è `abi.encode(bytes32 transcriptCommitment)` (32 byte); in `noir` è `abi.encode(uint64 oldest, uint64 newest)` (64 byte, finestra temporale verificata entro 24 ore on-chain; oltre 24 ore va rifatta l'analisi)
         data_hash_hex:
           $ref: "#/components/schemas/EVMHashHex"
-          description: In `tlsnotary` è il digest firmato dal notary; in `mock` coincide con `proof_hex`
+          description: In `tlsnotary` è il digest firmato dal notary; in `noir` è `keccak256` dei 512 byte di `public_inputs` (16 field BE); in `mock` coincide con `proof_hex`
         valid_locally:
           type: boolean
       example:
@@ -2579,7 +2586,7 @@ components:
       properties:
         mode:
           type: string
-          enum: [mock, tlsnotary]
+          enum: [mock, tlsnotary, noir]
         proofBytes:
           type: string
           contentEncoding: base64

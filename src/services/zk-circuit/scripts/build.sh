@@ -75,20 +75,6 @@ if [ "$CIRCUIT_SIZE" -ge "$MAX_GATES" ]; then
   exit 1
 fi
 
-# Verifica impronta del CRS bn254_g1.dat scaricato da bb
-CRS_PATH="$CRS_DIR/$CRS_FILE"
-if [ ! -f "$CRS_PATH" ]; then
-  echo "Errore: CRS non trovato dopo bb gates: $CRS_PATH" >&2
-  exit 1
-fi
-ACTUAL_CRS_SIZE="$(wc -c < "$CRS_PATH" | tr -d ' ')"
-ACTUAL_CRS_SHA256="$(sha256sum "$CRS_PATH" | awk '{print $1}')"
-if [ "$ACTUAL_CRS_SIZE" != "$CRS_SIZE" ] || [ "$ACTUAL_CRS_SHA256" != "$CRS_SHA256" ]; then
-  echo "Errore: CRS non valido ($CRS_PATH): size=$ACTUAL_CRS_SIZE (atteso $CRS_SIZE), sha256=$ACTUAL_CRS_SHA256 (atteso $CRS_SHA256)" >&2
-  exit 1
-fi
-echo "[build] CRS verificato: $CRS_PATH ($ACTUAL_CRS_SIZE byte, sha256 ok)"
-
 echo "[build] Genero vk e vk_hash..."
 bb -c "$CRS_DIR" write_vk -b "$BYTECODE" -t evm -o "$OUT_DIR"
 
@@ -99,6 +85,20 @@ fi
 if [ ! -f "$OUT_DIR/vk_hash" ]; then
   sha256sum "$OUT_DIR/vk" | awk '{print "0x" $1}' > "$OUT_DIR/vk_hash"
 fi
+
+# Verifica impronta del CRS bn254_g1.dat scaricato da bb write_vk (bb gates non lo scarica).
+CRS_PATH="$CRS_DIR/$CRS_FILE"
+if [ ! -f "$CRS_PATH" ]; then
+  echo "Errore: CRS non trovato dopo bb write_vk: $CRS_PATH" >&2
+  exit 1
+fi
+ACTUAL_CRS_SIZE="$(wc -c < "$CRS_PATH" | tr -d ' ')"
+ACTUAL_CRS_SHA256="$(sha256sum "$CRS_PATH" | awk '{print $1}')"
+if [ "$ACTUAL_CRS_SIZE" != "$CRS_SIZE" ] || [ "$ACTUAL_CRS_SHA256" != "$CRS_SHA256" ]; then
+  echo "Errore: CRS non valido ($CRS_PATH): size=$ACTUAL_CRS_SIZE (atteso $CRS_SIZE), sha256=$ACTUAL_CRS_SHA256 (atteso $CRS_SHA256)" >&2
+  exit 1
+fi
+echo "[build] CRS verificato: $CRS_PATH ($ACTUAL_CRS_SIZE byte, sha256 ok)"
 
 echo "[build] Genero HonkVerifier.sol (senza --optimized)..."
 bb -c "$CRS_DIR" write_solidity_verifier -k "$OUT_DIR/vk" -t evm -o "$OUT_DIR/HonkVerifier.sol"

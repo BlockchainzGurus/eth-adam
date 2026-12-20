@@ -36,7 +36,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo degli **11 mi
 - **Verifica identità chiamante (Least Privilege)**: ogni servizio applica `mtls.RequireClientCN(allowedCNs, ...)` verificando che il `CommonName` del certificato client rientri tra i soli chiamanti autorizzati in matrice (fail-closed `403 FORBIDDEN`).
 - **Timeout HTTP configurabili**: [mtls.go](../../src/services/pkg/mtls/mtls.go) legge `HTTP_WRITE_TIMEOUT` (default `60s`) per supportare analisi lunghe (`sbom-gen`: `150s`, `sast-analyzer`: `210s`, `dast-analyzer`: `330s`, `llm-analyzer`: `150s`, `oracle`: `120s`).
 - **Correlazione**: `gateway` genera o propaga `X-Request-ID` (UUIDv4) verso tutti i microservizi.
-- **Healthcheck condiviso (`GET /healthz`)**: gli 11 microservizi Go espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`, con `engineVersion` e `rulesetHash` sui 4 motori di analisi); i 2 servizi Rust espongono `GET /healthz` con `mode` (`zk-prover`: `mock|tlsnotary`; `zk-notary`: `tlsnotary` e `notary_address`).
+- **Healthcheck condiviso (`GET /healthz`)**: gli 11 microservizi Go espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`, con `engineVersion` e `rulesetHash` sui 4 motori di analisi); i 2 servizi Rust espongono `GET /healthz` con `mode` (`zk-prover`: `mock|tlsnotary|noir`; `zk-notary`: `tlsnotary` e `notary_address`).
 - **Sanitizzazione Input & Anti-SQLi (`CWE-89`)**: ogni body JSON viene decodificato con `http.MaxBytesReader`, validato tramite [validate.go](../../src/services/pkg/validate/validate.go) rifiutando byte nulli `\x00` e caratteri di controllo non ammessi, e salvato esclusivamente tramite query SQL parametrizzate (`pgx/v5`).
 
 ### 1.3 Tabella Codici Errore Standard
@@ -57,7 +57,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo degli **11 mi
 | `429` | `RATE_LIMITED` | Superata la soglia di richieste per IP/sessione. |
 | `502` | `GUARDRAIL_ERROR` | Shieldstral non raggiungibile o risposta ambigua (*fail-closed*). |
 | `502` | `UPSTREAM_ERROR` | Errore su GitHub API, Besu o microservizio a valle. |
-| `503` | `SERVICE_UNAVAILABLE` | Dipendenza critica non pronta (DB, `zk-prover` senza `ZK_NOTARY_URL`/`ZK_NOTARY_ADDRESS` in modalità `tlsnotary`). |
+| `503` | `SERVICE_UNAVAILABLE` | Dipendenza critica non pronta (DB, `zk-prover` con configurazione/file mancanti in `tlsnotary` o `noir`, o con una prova `noir` già in corso). |
 
 ---
 
@@ -251,11 +251,17 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 Workspace Rust `src/services/{zk-common,zk-prover,zk-notary}` (edition 2024, Rust `1.95`, `Cargo.lock` committato), immagine `src/services/zk.Dockerfile` (`rust:1.95-bookworm` -> `gcr.io/distroless/cc-debian12:nonroot`, `ARG SERVICE`). Entrambi i servizi: mTLS TLS 1.3 con `RequireAndVerifyClientCert`, `CN` del certificato client verificato contro `ca.crt` (fail-closed, `403 FORBIDDEN`), `/healthz` accessibile per l'healthcheck, nessun header o segreto condiviso: l'autenticazione tra servizi è solo mTLS con verifica del `CN`.
 
 - **`zk-prover` (`https://zk-prover:8443`, caller: solo `oracle`)**
-  - **Variabili**: `SERVICE_ADDR`, `SERVICE_NAME`, `TLS_CERT_DIR`, `ZKTLS_MODE` (`mock` | `tlsnotary`, altro valore -> il servizio non parte), `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS`, `ORACLE_BUNDLE_URL` (`https://oracle:8444`), `CHAIN_ID` (`BESU_CHAIN_ID`).
-  - **`GET /healthz`** -> `{"status":"ok","service":"zk-prover","mode":"mock|tlsnotary"}`.
+  - **Variabili**: `SERVICE_ADDR`, `SERVICE_NAME`, `TLS_CERT_DIR`, `KEYS_DIR` (`./keys/pub` in modalità `noir`), `ZKTLS_MODE` (`mock` | `tlsnotary` | `noir`, altro valore -> il servizio non parte), `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS`, `ORACLE_BUNDLE_URL` (`https://oracle:8444`), `CHAIN_ID` (`BESU_CHAIN_ID`).
+  - **`GET /healthz`** -> `{"status":"ok","service":"zk-prover","mode":"mock|tlsnotary|noir"}`.
   - **`POST /prove`** — body max `32 KiB` (`413`), validazione strict: `commit_sha` 40 hex, `source_digest`/`cert_hash`/`sbom_hash` 64 hex, anti-traversal su `owner`/`repo`, ASCII su `job_id` (`400`).
     - `ZKTLS_MODE=mock`: `200` con `ProofResponse` deterministico (`proof_hex = public_inputs_hex = data_hash_hex = "0x" + sha256(binding)`, `valid_locally = true`), compatibile con `MockZKVerifier.sol`.
     - `ZKTLS_MODE=tlsnotary`: se manca `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS`, `ORACLE_BUNDLE_URL` o `CHAIN_ID` (o `ZK_NOTARY_ADDRESS` è l'indirizzo zero) risponde `503 SERVICE_UNAVAILABLE`. Altrimenti apre una sessione MPC-TLS (`tlsn::Prover`) verso `zk-notary` e, tramite essa, verso `oracle:8444` presentando il certificato client `CN=zk-prover` e `Connection: close`; rivela `server_identity` e tutto il transcript; `proof_hex = abi.encode(bytes32 transcriptCommitment, bytes signature)` e `public_inputs_hex = abi.encode(bytes32 transcriptCommitment)` (32 byte), `data_hash_hex` = digest firmato.
+    - `ZKTLS_MODE=noir`: se manca `ORACLE_BUNDLE_URL`, `CHAIN_ID`, `KEYS_DIR`, una delle chiavi `{sast,dast,llm}.pub` o uno dei file `/opt/noir/{noir-execute,bb,attestation.json,vk,vk_hash,crs/bn254_g1.dat}` risponde `503 SERVICE_UNAVAILABLE` (nessun ripiego su `mock`). Semaforo a **1 solo slot** (seconda richiesta contemporanea -> `503 SERVICE_UNAVAILABLE`). Scarica il bundle da `oracle:8444` via mTLS **TLS 1.2** (`ServerName::Dns("oracle")`, max `30 KiB`, `HTTP/1.1 200`, un solo `Content-Length` esatto, nessun `Transfer-Encoding`), controlla la corrispondenza con `ProofRequest` (`job_id`, `owner`, `repo`, `commit_sha`, `source_digest`, `cert_hash`, `sbom_hash`), le regole del bundle e le 3 firme Ed25519 prima di avviare qualsiasi processo figlio (`502` generico se qualcosa fallisce). Esegue poi `noir-execute` e `bb prove --verify` offline (`env_clear`, `kill_on_drop`, timeout `60s`) in una directory temporanea `0700` sotto `/tmp` (sempre rimossa al `Drop`), e confronta byte-per-byte i 512 byte di `public_inputs` prima di rispondere:
+      - `mode`: `"noir"`;
+      - `proof_hex`: prova binaria UltraHonk generata da `bb` (`0x...`);
+      - `public_inputs_hex`: `abi.encode(uint64 oldest, uint64 newest)` (64 byte; on-chain `NoirVerifierAdapter.sol` richiede `oldest + 24h >= block.timestamp`: **oltre 24 ore va rifatta l'analisi**);
+      - `data_hash_hex`: `keccak256` dei 512 byte di `public_inputs` (16 valori pubblici big-endian);
+      - `attestation`: `circuit_vk_hash`, `oldest`, `newest`, `job_id`, `commit_sha`, `source_digest`, `chain_id`.
   - `ProofResponse` (tipizzato in [types.go](../../src/services/pkg/schema/types.go)):
     ```json
     {
