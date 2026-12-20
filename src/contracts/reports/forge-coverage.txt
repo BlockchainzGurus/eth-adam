@@ -1,31 +1,15 @@
-Compiling 40 files with Solc 0.8.28
-Solc 0.8.28 finished in 538.86ms
+Compiling 41 files with Solc 0.8.28
+Solc 0.8.28 finished in 621.51ms
 Compiler run successful!
 Analysing contracts...
 Running tests...
-
-Ran 13 tests for test/Deploy.t.sol:DeployScriptTest
-[PASS] testDeployMockModeAssignsSeparatedRoles() (gas: 2021200)
-[PASS] testDeployNoirModeUsesAnalyzerKeysAndDeterministicNonces() (gas: 7602128)
-[PASS] testDeployRejectsAdminAsOracleOrRevoker() (gas: 108628)
-[PASS] testDeployRejectsNoirWithoutAllAnalyzerKeys() (gas: 157658)
-[PASS] testDeployRejectsTLSNotaryWithoutNotaryAddress() (gas: 43920)
-[PASS] testDeployRejectsUnsupportedModesWithoutFallingBackToMock() (gas: 327409)
-[PASS] testDeployRejectsZeroOracleOrRevoker() (gas: 75806)
-[PASS] testDeployTLSNotaryModeUsesNotarySigner() (gas: 2466369)
-[PASS] testDeployUsesDeterministicNonces() (gas: 1880039)
-[PASS] testRunReadsConfigurationFromEnvironment() (gas: 18576436)
-[PASS] testSyncRejectsUnsupportedModeAndKeepsVerifier() (gas: 1971595)
-[PASS] testSyncRequiresAdminRoleAndDeployedRegistry() (gas: 2515979)
-[PASS] testSyncSwitchesVerifierBetweenModesWithoutChangingRoles() (gas: 9397336)
-Suite result: ok. 13 passed; 0 failed; 0 skipped; finished in 21.59ms (9.32ms CPU time)
 
 Ran 22 tests for test/CertificateRegistry.t.sol:CertificateRegistryTest
 [PASS] testAcceptsExactMaxValidityDuration() (gas: 195898)
 [PASS] testConstructorRejectsZeroAddresses() (gas: 918121)
 [PASS] testExpiresAndRevokes() (gas: 202221)
-[PASS] testFuzzRejectZeroHashes(bytes32,bytes32,bytes32) (runs: 256, μ: 42558, ~: 42769)
-[PASS] testFuzzRejectsNonCanonicalCommitHash(bytes32) (runs: 256, μ: 44116, ~: 44140)
+[PASS] testFuzzRejectZeroHashes(bytes32,bytes32,bytes32) (runs: 256, μ: 42549, ~: 42769)
+[PASS] testFuzzRejectsNonCanonicalCommitHash(bytes32) (runs: 256, μ: 44109, ~: 44140)
 [PASS] testGetCertificateNotFound() (gas: 26363)
 [PASS] testOnlyOracleCanRegister() (gas: 40329)
 [PASS] testOnlyPauserCanPauseAndUnpause() (gas: 101245)
@@ -43,7 +27,43 @@ Ran 22 tests for test/CertificateRegistry.t.sol:CertificateRegistryTest
 [PASS] testRevokeErrors() (gas: 283738)
 [PASS] testSetZKVerifierPermissionsAndEvent() (gas: 307923)
 [PASS] testValidityBoundary() (gas: 203083)
-Suite result: ok. 22 passed; 0 failed; 0 skipped; finished in 21.59ms (13.17ms CPU time)
+Suite result: ok. 22 passed; 0 failed; 0 skipped; finished in 35.59ms (24.94ms CPU time)
+
+Ran 15 tests for test/Deploy.t.sol:DeployScriptTest
+[PASS] testDeployMockModeAssignsSeparatedRoles() (gas: 2024460)
+[PASS] testDeployNoirModeUsesBootstrapVerifierAndDeterministicNonces() (gas: 2064449)
+[PASS] testDeployNoirScriptRejectsInvalidRegistryKeysAndNonAdmin() (gas: 7778168)
+[PASS] testDeployNoirScriptReplacesBootstrapVerifier() (gas: 7800519)
+[PASS] testDeployRejectsAdminAsOracleOrRevoker() (gas: 108628)
+[PASS] testDeployRejectsNoirWithoutAllAnalyzerKeys() (gas: 157723)
+[PASS] testDeployRejectsTLSNotaryWithoutNotaryAddress() (gas: 43964)
+[PASS] testDeployRejectsUnsupportedModesWithoutFallingBackToMock() (gas: 327409)
+[PASS] testDeployRejectsZeroOracleOrRevoker() (gas: 75829)
+[PASS] testDeployTLSNotaryModeUsesNotarySigner() (gas: 2466364)
+[PASS] testDeployUsesDeterministicNonces() (gas: 1880035)
+[PASS] testRunReadsConfigurationFromEnvironment() (gas: 19499712)
+[PASS] testSyncRejectsNoirAndUnsupportedModeAndKeepsVerifier() (gas: 2012263)
+[PASS] testSyncRequiresAdminRoleAndDeployedRegistry() (gas: 2515977)
+[PASS] testSyncSwitchesVerifierBetweenModesWithoutChangingRoles() (gas: 20903078)
+Suite result: ok. 15 passed; 0 failed; 0 skipped; finished in 35.62ms (16.10ms CPU time)
+
+Ran 15 tests for test/TLSNotaryZKTLSAdapter.t.sol:TLSNotaryZKTLSAdapterTest
+[PASS] testConstructorRejectsZeroAddress() (gas: 137402)
+[PASS] testFixtureDigestMatchesExpectedJson() (gas: 16031)
+[PASS] testFixtureDomainTagAndNotary() (gas: 26605)
+[PASS] testFixtureSignatureAcceptedAndRegisteredThroughRegistry() (gas: 2792102)
+[PASS] testFixtureSignatureRejectedOnOtherChainOrNotary() (gas: 719877)
+[PASS] testFuzzNeverAcceptsArbitraryBytes(bytes,bytes) (runs: 256, μ: 17745, ~: 17849)
+[PASS] testFuzzRejectsWrongSignerOrTamperedHash(uint256,bytes32,bytes32,bytes32,bytes32,bytes32,bytes32) (runs: 256, μ: 84565, ~: 84493)
+[PASS] testMalformedProofRevertsOrReturnsFalseNeverTrue() (gas: 257692)
+[PASS] testRejectsBadVerifierInputsLengthAndZeroCommitment() (gas: 68419)
+[PASS] testRejectsMismatchedCommitmentAndZeroHashes() (gas: 94542)
+[PASS] testRejectsSignatureForOtherChain() (gas: 52647)
+[PASS] testRejectsSignatureWrongLengthHighSAndBadV() (gas: 157815)
+[PASS] testRejectsTamperedBoundInputs() (gas: 80131)
+[PASS] testRejectsWrongSigner() (gas: 96332)
+[PASS] testVerifyValidNotarySignatureAndRegister() (gas: 231766)
+Suite result: ok. 15 passed; 0 failed; 0 skipped; finished in 35.64ms (40.50ms CPU time)
 
 Ran 9 tests for test/NoirVerifierAdapter.t.sol:NoirVerifierAdapterTest
 [PASS] testAcceptsRealProof() (gas: 4437466)
@@ -55,25 +75,7 @@ Ran 9 tests for test/NoirVerifierAdapter.t.sol:NoirVerifierAdapterTest
 [PASS] testFutureBoundary() (gas: 7223205)
 [PASS] testOtherChainOrKeyIsRejected() (gas: 30144427)
 [PASS] testWrongInputLengthIsRejected() (gas: 1453130)
-Suite result: ok. 9 passed; 0 failed; 0 skipped; finished in 105.54ms (170.57ms CPU time)
-
-Ran 15 tests for test/TLSNotaryZKTLSAdapter.t.sol:TLSNotaryZKTLSAdapterTest
-[PASS] testConstructorRejectsZeroAddress() (gas: 137402)
-[PASS] testFixtureDigestMatchesExpectedJson() (gas: 16031)
-[PASS] testFixtureDomainTagAndNotary() (gas: 26605)
-[PASS] testFixtureSignatureAcceptedAndRegisteredThroughRegistry() (gas: 2792102)
-[PASS] testFixtureSignatureRejectedOnOtherChainOrNotary() (gas: 719877)
-[PASS] testFuzzNeverAcceptsArbitraryBytes(bytes,bytes) (runs: 256, μ: 17745, ~: 17849)
-[PASS] testFuzzRejectsWrongSignerOrTamperedHash(uint256,bytes32,bytes32,bytes32,bytes32,bytes32,bytes32) (runs: 256, μ: 84570, ~: 84493)
-[PASS] testMalformedProofRevertsOrReturnsFalseNeverTrue() (gas: 257692)
-[PASS] testRejectsBadVerifierInputsLengthAndZeroCommitment() (gas: 68419)
-[PASS] testRejectsMismatchedCommitmentAndZeroHashes() (gas: 94542)
-[PASS] testRejectsSignatureForOtherChain() (gas: 52647)
-[PASS] testRejectsSignatureWrongLengthHighSAndBadV() (gas: 157815)
-[PASS] testRejectsTamperedBoundInputs() (gas: 80131)
-[PASS] testRejectsWrongSigner() (gas: 96332)
-[PASS] testVerifyValidNotarySignatureAndRegister() (gas: 231766)
-Suite result: ok. 15 passed; 0 failed; 0 skipped; finished in 105.54ms (37.70ms CPU time)
+Suite result: ok. 9 passed; 0 failed; 0 skipped; finished in 114.68ms (189.43ms CPU time)
 
 Ran 1 test for test/CertificateRegistry.invariant.t.sol:CertificateRegistryInvariantTest
 [PASS]
@@ -95,14 +97,16 @@ CertificateRegistryInvariantTest invariants:
 | RegistryHandler | warp        | 32063 | 0       | 0        |
 ╰-----------------+-------------+-------+---------+----------╯
 
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 139.61s (139.60s CPU time)
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 142.54s (142.54s CPU time)
 
-Ran 5 test suites in 139.61s (139.86s CPU time): 60 tests passed, 0 failed, 0 skipped (60 total tests)
+Ran 5 test suites in 142.54s (142.76s CPU time): 62 tests passed, 0 failed, 0 skipped (62 total tests)
 
 ╭------------------------------------------+--------------------+--------------------+-----------------+-----------------╮
 | File                                     | % Lines            | % Statements       | % Branches      | % Funcs         |
 +========================================================================================================================+
-| script/Deploy.s.sol                      | 100.00% (67/67)    | 100.00% (89/89)    | 100.00% (18/18) | 100.00% (13/13) |
+| script/Deploy.s.sol                      | 100.00% (68/68)    | 100.00% (93/93)    | 100.00% (19/19) | 100.00% (13/13) |
+|------------------------------------------+--------------------+--------------------+-----------------+-----------------|
+| script/DeployNoir.s.sol                  | 100.00% (17/17)    | 100.00% (26/26)    | 100.00% (3/3)   | 100.00% (3/3)   |
 |------------------------------------------+--------------------+--------------------+-----------------+-----------------|
 | src/CertificateRegistry.sol              | 100.00% (53/53)    | 100.00% (70/70)    | 100.00% (16/16) | 100.00% (8/8)   |
 |------------------------------------------+--------------------+--------------------+-----------------+-----------------|
@@ -116,5 +120,5 @@ Ran 5 test suites in 139.61s (139.86s CPU time): 60 tests passed, 0 failed, 0 sk
 |------------------------------------------+--------------------+--------------------+-----------------+-----------------|
 | test/CertificateRegistry.invariant.t.sol | 80.00% (40/50)     | 85.71% (42/49)     | 75.00% (6/8)    | 50.00% (5/10)   |
 |------------------------------------------+--------------------+--------------------+-----------------+-----------------|
-| Total                                    | 92.45% (1004/1086) | 93.92% (1283/1366) | 77.45% (79/102) | 88.12% (89/101) |
+| Total                                    | 92.57% (1022/1104) | 94.05% (1313/1396) | 78.30% (83/106) | 88.46% (92/104) |
 ╰------------------------------------------+--------------------+--------------------+-----------------+-----------------╯
