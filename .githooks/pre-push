@@ -63,15 +63,23 @@ if [ "${has_rust}" -eq 1 ]; then
     cargo test --locked --release --workspace
 fi
 
+# Stessa immagine di CI e src/contracts/Dockerfile (SEC-10).
+FOUNDRY_IMAGE="ghcr.io/foundry-rs/foundry:v1.11.0@sha256:73cea6c040a2389ba81024b192450226be495638e390d3aa1a943c69b4d94610"
+
 if [ -d "${ROOT_DIR}/src/contracts/lib/forge-std" ]; then
   echo "[pre-push] Running Solidity tests (forge test via Docker)..."
+  # NoirVerifierAdapter.t.sol legge src/services/testdata/noir/proof.json: si monta tutta src/
+  # in sola lettura; build e cache restano in /tmp del container, nulla viene scritto nel repo.
   docker run --rm \
+    --user "$(id -u):$(id -g)" \
     --entrypoint forge \
-    -v "${ROOT_DIR}/src/contracts:/app" \
-    -w /app \
-    ghcr.io/foundry-rs/foundry:v1.11.0 test
+    -v "${ROOT_DIR}/src:/w/src:ro" \
+    -w /w/src/contracts \
+    -e FOUNDRY_OUT=/tmp/out \
+    -e FOUNDRY_CACHE_PATH=/tmp/cache \
+    "${FOUNDRY_IMAGE}" test
 else
   echo "[pre-push] ATTENZIONE: src/contracts/lib/forge-std assente, forge test NON eseguito." >&2
-  echo "           Installa le dipendenze pinnate (stesse versioni di CI e src/contracts/Dockerfile):" >&2
-  echo "           docker run --rm --entrypoint forge -v \"\$(pwd)/src/contracts:/app\" -w /app ghcr.io/foundry-rs/foundry:v1.11.0 install --no-git foundry-rs/forge-std@v1.18.0 OpenZeppelin/openzeppelin-contracts@v5.7.0" >&2
+  echo "           Installa le dipendenze pinnate (stessi commit di CI e src/contracts/Dockerfile):" >&2
+  echo "           docker run --rm --entrypoint forge -v \"\$(pwd)/src/contracts:/app\" -w /app ${FOUNDRY_IMAGE} install --no-git foundry-rs/forge-std@429be6ed31a005436cf769b5919680a53d3cefac OpenZeppelin/openzeppelin-contracts@cab19933c33c2ad1d4c7a84864a3601dddfd16f3" >&2
 fi
