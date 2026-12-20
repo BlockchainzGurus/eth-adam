@@ -72,12 +72,13 @@ export_or_unset() {
 probe_err="$(mktemp)"
 trap 'rm -f "${probe_err}"' EXIT
 
-# Invoca un getter view/pure di DeployScript offline (la chiave privata passa solo via env, mai su argv).
+# Invoca un getter view/pure dello script indicato offline (la chiave privata passa solo via env, mai su argv).
 script_return_value() {
-  sig="$1"
-  type_name="$2"
-  label="$3"
-  if ! raw="$(forge script script/Deploy.s.sol:DeployScript --sig "${sig}" --offline 2>"${probe_err}")"; then
+  script_target="$1"
+  sig="$2"
+  type_name="$3"
+  label="$4"
+  if ! raw="$(forge script "${script_target}" --sig "${sig}" --offline 2>"${probe_err}")"; then
     die "esecuzione offline di ${label} fallita."
   fi
   printf '%s\n' "${raw}" | awk -v t="${type_name}" '
@@ -127,7 +128,8 @@ verifier_status() {
   if [ "${ZKTLS_MODE}" = "mock" ]; then
     active_signer="$(contract_getter_or_none "${active}" 'NOTARY_SIGNER()(address)' address)" || exit 1
     active_vk="$(contract_getter_or_none "${active}" 'CIRCUIT_VK_HASH()(bytes32)' bytes32)" || exit 1
-    if [ "${active_signer}" = "none" ] && [ "${active_vk}" = "none" ]; then
+    active_bootstrap="$(contract_getter_or_none "${active}" 'BOOTSTRAP_TAG()(bytes32)' bytes32)" || exit 1
+    if [ "${active_signer}" = "none" ] && [ "${active_vk}" = "none" ] && [ "${active_bootstrap}" = "none" ]; then
       status="match"
     fi
   elif [ "${ZKTLS_MODE}" = "tlsnotary" ]; then
@@ -208,15 +210,15 @@ export_or_unset ORACLE_SIGNER_PRIVATE_KEY "${ORACLE_SIGNER_PRIVATE_KEY}"
 export_or_unset REVOKER_SIGNER_PRIVATE_KEY "${REVOKER_SIGNER_PRIVATE_KEY}"
 
 # SEC-08: ADMIN_ADDR viene derivato via DeployScript.adminAddress() leggendo la chiave solo dall'ambiente (mai argv).
-ADMIN_ADDR="$(script_return_value 'adminAddress()' address 'adminAddress()')"
+ADMIN_ADDR="$(script_return_value 'script/Deploy.s.sol:DeployScript' 'adminAddress()' address 'adminAddress()')"
 is_address "${ADMIN_ADDR}" || die "impossibile derivare l'indirizzo da ADMIN_SIGNER_PRIVATE_KEY."
 if [ -n "${ADMIN_ADDRESS:-}" ] && ! same_address "${ADMIN_ADDRESS}" "${ADMIN_ADDR}"; then
   die "ADMIN_ADDRESS (${ADMIN_ADDRESS}) non corrisponde a ADMIN_SIGNER_PRIVATE_KEY (${ADMIN_ADDR}): rilancia ./deploy/scripts/setup.sh."
 fi
 
 if [ "${ZKTLS_MODE}" = "noir" ]; then
-  EXPECTED_VK_HASH="$(script_return_value 'expectedCircuitVkHash()' bytes32 'expectedCircuitVkHash()')"
-  is_bytes32 "${EXPECTED_VK_HASH}" || die "impossibile derivare expectedCircuitVkHash() da DeployScript."
+  EXPECTED_VK_HASH="$(script_return_value 'script/DeployNoir.s.sol:DeployNoirScript' 'expectedCircuitVkHash()' bytes32 'expectedCircuitVkHash()')"
+  is_bytes32 "${EXPECTED_VK_HASH}" || die "impossibile derivare expectedCircuitVkHash() da DeployNoirScript."
 fi
 
 CONFIGURED_REGISTRY="$(optional_address CERTIFICATE_REGISTRY_ADDRESS "${CERTIFICATE_REGISTRY_ADDRESS:-}")"
@@ -283,7 +285,12 @@ fi
 STATUS="$(verifier_status)"
 if [ "${STATUS}" != "match" ]; then
   log "Verifier attivo non coerente con ZKTLS_MODE=${ZKTLS_MODE}: deploy del nuovo verifier e setZKVerifier..."
-  forge script script/Deploy.s.sol:DeployScript \
+  if [ "${ZKTLS_MODE}" = "noir" ]; then
+    SYNC_SCRIPT="script/DeployNoir.s.sol:DeployNoirScript"
+  else
+    SYNC_SCRIPT="script/Deploy.s.sol:DeployScript"
+  fi
+  forge script "${SYNC_SCRIPT}" \
     --sig 'syncVerifier(address)' "${TARGET_ADDR}" \
     --offline \
     --rpc-url "${BESU_RPC_URL}" \
