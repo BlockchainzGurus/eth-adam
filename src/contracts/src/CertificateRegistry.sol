@@ -69,10 +69,19 @@ contract CertificateRegistry is AccessControl, Pausable {
     error CertificateNotFound(bytes32 certHash);
     error CertificateAlreadyRevoked(bytes32 certHash);
     error InvalidZKProof();
+    /// @notice Emesso quando l'indirizzo del verifier ZK non contiene codice bytecode.
+    /// @param verifier Indirizzo fornito come verifier ZK.
+    error InvalidVerifierContract(address verifier);
+    /// @notice Emesso quando `commitHash` non è codificato come bytes20 big-endian zero-left-padded.
+    /// @param commitHash Valore non canonico fornito per `commitHash`.
+    error InvalidCommitHash(bytes32 commitHash);
+    /// @notice Emesso quando si tenta di revocare un certificato con una motivazione vuota.
+    error EmptyRevocationReason();
 
     constructor(address admin, address initialOracle, address initialRevoker, address initialVerifier) {
         if (admin == address(0) || initialOracle == address(0)) revert ZeroAddress();
         if (initialRevoker == address(0) || initialVerifier == address(0)) revert ZeroAddress();
+        if (initialVerifier.code.length == 0) revert InvalidVerifierContract(initialVerifier);
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(ORACLE_ROLE, initialOracle);
         _grantRole(REVOKER_ROLE, initialRevoker);
@@ -101,6 +110,7 @@ contract CertificateRegistry is AccessControl, Pausable {
     ) external onlyRole(ORACLE_ROLE) whenNotPaused {
         if (certHash == bytes32(0) || sbomHash == bytes32(0)) revert ZeroHash();
         if (commitHash == bytes32(0) || sourceDigest == bytes32(0)) revert ZeroHash();
+        if (uint256(commitHash) >> 160 != 0) revert InvalidCommitHash(commitHash);
         if (expiresAt <= block.timestamp || expiresAt > block.timestamp + MAX_VALIDITY_DURATION) {
             revert InvalidExpiration(expiresAt, block.timestamp);
         }
@@ -142,6 +152,9 @@ contract CertificateRegistry is AccessControl, Pausable {
         if (record.revoked) {
             revert CertificateAlreadyRevoked(certHash);
         }
+        if (bytes(reason).length == 0) {
+            revert EmptyRevocationReason();
+        }
 
         record.revoked = true;
         emit CertificateRevoked(certHash, msg.sender, reason);
@@ -151,6 +164,7 @@ contract CertificateRegistry is AccessControl, Pausable {
     /// @param newVerifier Indirizzo del nuovo contratto verifier ZK.
     function setZKVerifier(address newVerifier) external onlyRole(DEFAULT_ADMIN_ROLE) {
         if (newVerifier == address(0)) revert ZeroAddress();
+        if (newVerifier.code.length == 0) revert InvalidVerifierContract(newVerifier);
         address previous = address(zkVerifier);
         zkVerifier = IZKVerifier(newVerifier);
         emit ZKVerifierUpdated(previous, newVerifier);

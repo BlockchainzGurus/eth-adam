@@ -90,7 +90,7 @@ contract TLSNotaryZKTLSAdapterTest is Test {
     function _validCase() internal view returns (bytes memory proof, bytes memory boundInputs) {
         bytes32 certHash = keccak256("cert-tlsn-v");
         bytes32 sbomHash = keccak256("sbom-tlsn-v");
-        bytes32 commitHash = keccak256("commit-tlsn-v");
+        bytes32 commitHash = bytes32(uint256(uint160(uint256(keccak256("commit-tlsn-v")))));
         bytes32 sourceDigest = keccak256("source-tlsn-v");
         bytes memory verifierInputs;
         (proof, verifierInputs) =
@@ -191,7 +191,7 @@ contract TLSNotaryZKTLSAdapterTest is Test {
     function testRejectsWrongSigner() public {
         bytes32 certHash = keccak256("cert-tlsn-2");
         bytes32 sbomHash = keccak256("sbom-tlsn-2");
-        bytes32 commitHash = keccak256("commit-tlsn-2");
+        bytes32 commitHash = bytes32(uint256(uint160(uint256(keccak256("commit-tlsn-2")))));
         bytes32 sourceDigest = keccak256("source-tlsn-2");
         bytes32 commitment = keccak256("transcript-tlsn-2");
 
@@ -345,7 +345,7 @@ contract TLSNotaryZKTLSAdapterTest is Test {
         registry.registerCertificate(
             certHash,
             keccak256("sbom-tlsn-v"),
-            keccak256("commit-tlsn-v"),
+            bytes32(uint256(uint160(uint256(keccak256("commit-tlsn-v"))))),
             keccak256("source-tlsn-v"),
             uint64(block.timestamp + 1 days),
             truncatedProof,
