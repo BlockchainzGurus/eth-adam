@@ -7,20 +7,22 @@ info:
     Specifica formale OpenAPI 3.1.0 delle API interne di **eth-adam** (*Oracles for Software Bill of Materials on DLT*).
     Copre tutti i canali interni definiti in `docs/development/api-contracts.md` e tipizzati in `src/services/pkg/schema/types.go`:
 
-    1. **Microservizi Go e Python in mTLS TLS 1.3** (`:8443` su reti Docker `internal: true`):
+    1. **12 microservizi Go 1.27 (control plane zero-Python)** — 10 in mTLS TLS 1.3 (`:8443` su reti Docker `internal: true`):
        - `auth` (`auth-net`, caller CN ammesso: `gateway`)
        - `verifier` (`verifier-net`, caller CN ammesso: `gateway`)
        - `sbom-gen` (`verifier-net`, caller CN ammesso: `verifier`)
        - `sast-analyzer` (`verifier-net`, caller CN ammesso: `verifier`)
        - `dast-analyzer` (`verifier-net` + `dast-sandbox-net`, caller CN ammesso: `verifier`)
        - `llm-analyzer` (`verifier-net`, caller CN ammesso: `verifier`)
-       - `zk-prover` (`oracle-net`, caller ammesso: `oracle` tramite mTLS + header `X-Internal-Token`)
-       - `zk-notary` (`oracle-net`, caller ammesso: `zk-prover` tramite mTLS + header `X-Internal-Token`)
+       - `zk-prover` (`oracle-net`, caller CN ammesso: `oracle` tramite mTLS + header `X-Internal-Token` `subtle.ConstantTimeCompare`)
        - `oracle` (`oracle-net` + `cert-net`, caller CN ammessi: `verifier`, `gateway`, `zk-prover`)
        - `monitor` (`oracle-net` + `chain-net`, caller CN ammesso: `oracle`)
-    2. **Sandbox DAST isolata senza `docker.sock`**:
+       *(gli altri 3 microservizi Go sono `gateway`, `dast-target` su `dast-sandbox-net` e `rpc-proxy` tra `edge-net` e `chain-net`)*
+    2. **Notary ufficiale TLSNotary (Rust PSE)**:
+       - `zk-notary` (`https://zk-notary:8443` — **`ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`**, `user: "65532:65532"`, `read_only: true`, TLS abilitato, isolato su `oracle-net` `internal: true`)
+    3. **Sandbox DAST isolata senza `docker.sock`**:
        - `dast-target` (`http://dast-target:8081` su `dast-sandbox-net`, caller ammesso: `dast-analyzer`, mutua esclusione `sandboxSlot`)
-    3. **Sidecar Blockchain Read-Only**:
+    4. **Sidecar Blockchain Read-Only**:
        - `rpc-proxy` (`http://rpc-proxy:8546` tra `edge-net` e `chain-net`, caller: `caddy`, whitelist stretta JSON-RPC 2.0 sola lettura)
 
     Ogni operazione indica tramite `servers` il microservizio destinatario e tramite `x-allowed-client-cn` la lista dei `CommonName`
@@ -42,9 +44,9 @@ servers:
   - url: https://llm-analyzer:8443
     description: LLM Analyzer — Tree-sitter + Shieldstral-1.0-3B + Gemini (verifier-net, mTLS TLS 1.3)
   - url: https://zk-prover:8443
-    description: ZK Prover Service — TLSNotary MPC-TLS client / ZKProver abstraction (oracle-net, mTLS + X-Internal-Token)
+    description: ZK Prover Service — Go 1.27 distroless, Strategy Pattern MockProver / TLSNotaryProver (oracle-net, mTLS + X-Internal-Token)
   - url: https://zk-notary:8443
-    description: Local ZK Notary — TLSNotary MPC-TLS 2PC (oracle-net, mTLS + X-Internal-Token)
+    description: Local ZK Notary — official ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12 (Rust PSE, oracle-net internal, TLS)
   - url: https://oracle:8443
     description: Off-Chain Oracle & Watchdog/Reaper (oracle-net + cert-net, mTLS TLS 1.3)
   - url: https://monitor:8443
@@ -54,7 +56,9 @@ servers:
 
 tags:
   - name: Health
-    description: Endpoint di liveness/readiness condiviso (`mtls.ServeService` e FastAPI `zk-prover`)
+    description: Endpoint di liveness/readiness condiviso dei 12 microservizi Go (`mtls.ServeService`)
+  - name: ZKNotaryInternal
+    description: API nativa MPC-TLS 2PC del container ufficiale `ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12` (`zk-notary:8443`)
   - name: AuthInternal
     description: Gestione identità Argon2id, check HIBP, sessioni e audit log append-only (`auth:8443`)
   - name: VerifierInternal
@@ -82,7 +86,7 @@ paths:
     get:
       tags: [Health]
       operationId: getInternalServiceHealth
-      summary: Verifica disponibilità di qualsiasi microservizio Go (`mtls.ServeService`) o di `zk-prover`
+      summary: Verifica disponibilità di uno qualsiasi dei 12 microservizi Go (`mtls.ServeService`, incluso `zk-prover`)
       responses:
         "200":
           description: Microservizio attivo
@@ -664,13 +668,14 @@ paths:
           $ref: "#/components/responses/BadGateway"
 
   # ============================================================================
-  # 3.7 ZK Prover Service (https://zk-prover:8443, caller: oracle)
+  # 3.7 ZK Prover Service (Go 1.27, https://zk-prover:8443, caller: oracle)
+  #     & Official TLSNotary Notary Server (https://zk-notary:8443)
   # ============================================================================
   /prove:
     post:
       tags: [ZKProverInternal]
       operationId: internalGenerateZKProof
-      summary: Genera e verifica localmente la prova Zero-Knowledge (`ZKTLS_MODE=mock|tlsnotary`) dietro l'astrazione `ZKProver`
+      summary: Genera e verifica localmente la prova Zero-Knowledge (`ZKTLS_MODE=mock|tlsnotary`) dietro l'astrazione Go `Prover`
       servers:
         - url: https://zk-prover:8443
       security:
@@ -694,58 +699,76 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/InternalServerError"
+        "501":
+          description: Client MPC-TLS 2PC `TLSNotaryProver` non ancora completato (Track 1)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "502":
           $ref: "#/components/responses/BadGateway"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
-  /v1/notarize:
-    post:
-      tags: [ZKProverInternal]
-      operationId: internalZKNotarize
-      summary: Stub Notary MPC-TLS locale (TLSNotary) invocato da `zk-prover` su `oracle-net` (Track 1)
+  /healthcheck:
+    get:
+      tags: [ZKNotaryInternal]
+      operationId: notaryServerHealthcheck
+      summary: Liveness probe nativa del container ufficiale `ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`
       servers:
         - url: https://zk-notary:8443
-      security:
-        - internalMTLS: []
-          internalToken: []
-      x-allowed-client-cn: [zk-prover]
+      responses:
+        "200":
+          description: Server TLSNotary operativo
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: OK
+
+  /info:
+    get:
+      tags: [ZKNotaryInternal]
+      operationId: notaryServerInfo
+      summary: Restituisce versione server, commit hash e chiave pubblica `secp256k1` del Notary ufficiale `notary-server:v0.1.0-alpha.12`
+      servers:
+        - url: https://zk-notary:8443
+      responses:
+        "200":
+          description: Metadati pubblici del Notary server
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotaryInfoResponse"
+
+  /session:
+    post:
+      tags: [ZKNotaryInternal]
+      operationId: createNotarySession
+      summary: Crea una sessione MPC-TLS 2PC nativa su `notary-server:v0.1.0-alpha.12` (isolato su `oracle-net`, TLS abilitato)
+      servers:
+        - url: https://zk-notary:8443
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [job_id, commit_sha, source_digest, cert_hash, sbom_hash]
-              additionalProperties: false
-              properties:
-                job_id:
-                  type: string
-                commit_sha:
-                  $ref: "#/components/schemas/CommitSHA"
-                source_digest:
-                  $ref: "#/components/schemas/SHA256Hex"
-                cert_hash:
-                  $ref: "#/components/schemas/SHA256Hex"
-                sbom_hash:
-                  $ref: "#/components/schemas/SHA256Hex"
+              $ref: "#/components/schemas/NotarySessionRequest"
       responses:
         "200":
-          description: Presentazione zkTLS firmata dal Notary MPC-TLS locale (compatibile con `TLSNotaryZKTLSAdapter.sol`)
+          description: Sessione di notarizzazione MPC-TLS inizializzata
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NotarizeResponse"
+                $ref: "#/components/schemas/NotarySessionResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "501":
-          description: Stub Fase 0 — implementazione MPC-TLS in Track 1
+          description: "Parametri sessione non validi o superiori ai limiti di `notary-config.yaml` (`max_sent_data: 16384`, `max_recv_data: 65536`)"
         "503":
-          $ref: "#/components/responses/ServiceUnavailable"
+          description: "Limite di concorrenza del Notary raggiunto (`concurrency: 32`)"
 
   # ============================================================================
   # 3.8 Off-Chain Oracle (https://oracle:8443, callers: verifier, gateway, zk-prover)
@@ -1410,7 +1433,7 @@ components:
       type: apiKey
       in: header
       name: X-Internal-Token
-      description: Segreto condiviso verificato in tempo costante (`hmac.compare_digest`) utilizzato tra `oracle -> zk-prover` e `zk-prover -> zk-notary`.
+      description: Segreto condiviso verificato in tempo costante (`subtle.ConstantTimeCompare`) utilizzato tra `oracle -> zk-prover`.
 
   parameters:
     RequestIdHeader:
@@ -1492,6 +1515,12 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     UnprocessableEntity:
       description: Validazione semantica fallita (`BREACHED_PASSWORD`, `PROMPT_INJECTION_DETECTED`, commit/repo privato inaccessibile)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PayloadTooLarge:
+      description: Payload superiore al limite `http.MaxBytesReader` (32 KiB su `zk-prover /prove`)
       content:
         application/json:
           schema:
@@ -1605,6 +1634,11 @@ components:
       type: string
       pattern: "^0x[0-9a-f]{64}$"
 
+    HexBytes:
+      type: string
+      pattern: "^0x([0-9a-fA-F]{2})+$"
+      description: Sequenza di byte codificata in esadecimale con prefisso `0x`
+
     SnapshotPath:
       type: string
       pattern: "^/work/shared-snapshots/[A-Za-z0-9_-]{8,64}$"
@@ -1619,14 +1653,6 @@ components:
           enum: [ok]
         service:
           type: string
-        mode:
-          type: string
-          enum: [mock, tlsnotary, stub]
-          description: Presente su `zk-prover` (`mock|tlsnotary`) e `zk-notary` (`stub`)
-        notary_address:
-          type: string
-          pattern: "^0x[0-9a-fA-F]{40}$"
-          description: Presente su `zk-notary` (indirizzo ECDSA/secp256k1 del Notary MPC-TLS)
         engineVersion:
           type: string
           description: Presente sui 4 motori di analisi
@@ -2443,7 +2469,7 @@ components:
           type: string
           contentEncoding: base64
 
-    # --- ZK Prover Domain (snake_case Python/Pydantic wire format) ---
+    # --- ZK Prover & Official TLSNotary Domain (Go zk-prover + notary-server:v0.1.0-alpha.12) ---
     ProofRequest:
       type: object
       required: [job_id, owner, repo, commit_sha, source_digest, cert_hash, sbom_hash]
@@ -2472,7 +2498,7 @@ components:
 
     ProofResponse:
       type: object
-      required: [mode, attestation, public_inputs_hex, data_hash_hex, valid_locally]
+      required: [mode, attestation, proof_hex, public_inputs_hex, data_hash_hex, valid_locally]
       additionalProperties: false
       properties:
         mode:
@@ -2481,12 +2507,27 @@ components:
         attestation:
           type: object
           additionalProperties: true
+        proof_hex:
+          $ref: "#/components/schemas/HexBytes"
+          description: Prova codificata in hex (`0x` + 32 byte digest in `mock`, oppure ABI-encoded `(bytes headerBytes, bytes signature, bytes32[] merkleProof, uint256 leafIndex)` in `tlsnotary`)
         public_inputs_hex:
           $ref: "#/components/schemas/EVMHashHex"
         data_hash_hex:
           $ref: "#/components/schemas/EVMHashHex"
         valid_locally:
           type: boolean
+      example:
+        mode: mock
+        attestation:
+          mock: true
+          job_id: job_01j8x2k9
+          commit_sha: "0123456789abcdef0123456789abcdef01234567"
+          source_digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          binding_digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        proof_hex: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        public_inputs_hex: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        data_hash_hex: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        valid_locally: true
 
     ProofArtifact:
       type: object
@@ -2505,20 +2546,47 @@ components:
         validLocally:
           type: boolean
 
-    NotarizeResponse:
+    NotaryInfoResponse:
       type: object
-      required: [notary_address, transcript_commitment_hex, signature_hex]
+      required: [version, publicKey]
+      additionalProperties: true
+      properties:
+        version:
+          type: string
+          example: "0.1.0-alpha.12"
+        publicKey:
+          type: string
+          description: Chiave pubblica `secp256k1` PEM esposta dal container ufficiale `notary-server`
+        gitCommitHash:
+          type: string
+        gitCommitTimestamp:
+          type: string
+
+    NotarySessionRequest:
+      type: object
+      required: [clientType]
+      additionalProperties: true
+      properties:
+        clientType:
+          type: string
+          enum: [Tcp, Websocket]
+        maxSentData:
+          type: integer
+          minimum: 1
+          maximum: 16384
+        maxRecvData:
+          type: integer
+          minimum: 1
+          maximum: 65536
+
+    NotarySessionResponse:
+      type: object
+      required: [sessionId]
       additionalProperties: false
       properties:
-        notary_address:
+        sessionId:
           type: string
-          pattern: "^0x[0-9a-fA-F]{40}$"
-        transcript_commitment_hex:
-          $ref: "#/components/schemas/EVMHashHex"
-        signature_hex:
-          type: string
-          pattern: "^0x[0-9a-f]{130}$"
-          description: Firma ECDSA/secp256k1 (65 byte, r||s||v) compatibile con `TLSNotaryZKTLSAdapter.sol`
+          description: Identificativo sessione per l'handshake MPC-TLS 2PC `tlsn`
 
     VerificationBundleResponse:
       type: object

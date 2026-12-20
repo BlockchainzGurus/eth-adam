@@ -1,6 +1,6 @@
 # Contratti delle API Pubbliche, Interne (mTLS) & RPC Blockchain — `eth-adam`
 
-Documento contrattuale di riferimento per lo sviluppo in parallelo dei microservizi Go, del prover Python/Node, degli smart contract Solidity e del frontend Svelte 5.
+Documento contrattuale di riferimento per lo sviluppo in parallelo dei 12 microservizi Go (incluso `zk-prover`), del container ufficiale TLSNotary `notary-server`, degli smart contract Solidity e del frontend Svelte 5.
 
 - Specifica formale delle API pubbliche (OpenAPI 3.1.0): [openapi.yaml](./openapi.yaml)
 - Specifica formale delle API interne mTLS, sandbox & RPC (OpenAPI 3.1.0): [openapi-internal.yaml](./openapi-internal.yaml)
@@ -35,7 +35,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 - **Verifica identità chiamante (Least Privilege)**: ogni servizio applica `mtls.RequireClientCN(allowedCNs, ...)` verificando che il `CommonName` del certificato client rientri tra i soli chiamanti autorizzati in matrice (fail-closed `403 FORBIDDEN`).
 - **Timeout HTTP configurabili**: [mtls.go](../../src/services/pkg/mtls/mtls.go) legge `HTTP_WRITE_TIMEOUT` (default `60s`) per supportare analisi lunghe (`sbom-gen`: `150s`, `sast-analyzer`: `210s`, `dast-analyzer`: `330s`, `llm-analyzer`: `150s`, `oracle`: `120s`).
 - **Correlazione**: `gateway` genera o propaga `X-Request-ID` (UUIDv4) verso tutti i microservizi.
-- **Healthcheck condiviso (`GET /healthz`)**: tutti i microservizi Go espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`, con `engineVersion` e `rulesetHash` sui 4 motori di analisi); `zk-prover` espone `GET /healthz` (`mode: "mock|tlsnotary"`) e `zk-notary` espone `GET /healthz` (`mode: "stub"`, `notary_address`).
+- **Healthcheck condiviso (`GET /healthz`)**: tutti i 12 microservizi Go (incluso `zk-prover`) espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`, con `engineVersion` e `rulesetHash` sui 4 motori di analisi); il container ufficiale `zk-notary` (`notary-server:v0.1.0-alpha.12`) espone `GET /healthcheck`.
 - **Sanitizzazione Input & Anti-SQLi (`CWE-89`)**: ogni body JSON viene decodificato con `http.MaxBytesReader`, validato tramite [validate.go](../../src/services/pkg/validate/validate.go) rifiutando byte nulli `\x00` e caratteri di controllo non ammessi, e salvato esclusivamente tramite query SQL parametrizzate (`pgx/v5`).
 
 ### 1.3 Tabella Codici Errore Standard
@@ -241,15 +241,32 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
   - Response `200`: `{ "attestation": AnalyzerAttestation, "injectionDetected": false, "guardrailScore": 0.04, "findings": [...], "rawReportJson": "<base64>" }`.
   - **Invariante non-override (`AC-INT-CERT-01`)**: `LLM` può confermare o aggravare il rischio (`PASS -> FAIL`), ma un `PASS` dell'LLM non può mai annullare un `FAIL` della SAST.
 
-### 3.7 `zk-prover` & `zk-notary` (`:8443`, rete `oracle-net`, zero `egress-net`)
-- **Implementazione Fase 0**: [zk-prover/app/main.py](../../src/services/zk-prover/app/main.py) (caller: `oracle`) e stub [zk-notary/app/main.py](../../src/services/zk-notary/app/main.py) (caller: `zk-prover`), entrambi con mTLS (`--ssl-cert-reqs 2`) e `X-Internal-Token` (`hmac.compare_digest` contro `ZK_PROVER_AUTH_KEY`, usato tra `oracle -> zk-prover` e `zk-prover -> zk-notary`).
-- **Modalità**: `ZKTLS_MODE=mock` (sviluppo locale con `MockZKVerifier.sol`) | `ZKTLS_MODE=tlsnotary` (sessione MPC-TLS 2PC locale verso `zk-notary` sull'endpoint HTTPS read-only `GET /v1/oracle/jobs/{jobId}/verification-bundle` esposto da `oracle` su `oracle-net`, senza bucare `verifier-net`, con verifica on-chain tramite `TLSNotaryZKTLSAdapter.sol`, valido per repository pubblici e privati).
-- **`zk-prover` — `POST /prove`**: restituisce `ProofResponse` in `mock`; verifica `ZK_NOTARY_URL`/`ZK_NOTARY_ADDRESS` (`503` se mancanti) e restituisce `501` in `tlsnotary` (handshake da completare in Track 1).
-- **`zk-notary` — `GET /healthz`**: `{ "status": "ok", "service": "zk-notary", "mode": "stub", "notary_address": "0x..." }`.
-- **`zk-notary` — `POST /v1/notarize`**:
-  - Request: `{ "job_id": "...", "commit_sha": "<40-hex>", "source_digest": "<64-hex>", "cert_hash": "<64-hex>", "sbom_hash": "<64-hex>" }`
-  - Response `200` (`NotarizeResponse`, Track 1, compatibile con `TLSNotaryZKTLSAdapter.sol`): `{ "notary_address": "0x...", "transcript_commitment_hex": "0x<64-hex>", "signature_hex": "0x<130-hex>" }`
-  - Errori / Stub: `400`, `403`, `501` (stub Fase 0 — implementazione MPC-TLS in Track 1), `503`.
+### 3.7 `zk-prover` (Go 1.27) & `zk-notary` (ufficiale `notary-server:v0.1.0-alpha.12`) (`:8443`, rete `oracle-net`, zero `egress-net`)
+- **`zk-prover` (`https://zk-prover:8443`, caller: `oracle`)**: microservizio **Go 1.27 `distroless`** ([main.go](../../src/services/zk-prover/main.go), [prover.go](../../src/services/zk-prover/prover.go)) protetto da doppia difesa in profondità: **`mTLS TLS 1.3`** con **`mtls.RequireClientCN(["oracle"])`** e header **`X-Internal-Token`** verificato in tempo costante (`subtle.ConstantTimeCompare` contro `ZK_PROVER_AUTH_KEY`; `503` se `REQUIRE_INTERNAL_AUTH=true` con chiave mancante/placeholder, `403` se assente/errato).
+  - **Validazione input**: limite `32 KiB` (`413 PAYLOAD_TOO_LARGE`), `DisallowUnknownFields`, rifiuto trailing garbage, `job_id`/`owner`/`repo` strict charset (senza `..`, `/`, `\`), `commit_sha` (40 hex) e digest SHA-256 (64 hex).
+  - **Strategy Pattern `Prover`**: `MockProver` (`ZKTLS_MODE=mock`, default dev con `MockZKVerifier.sol`) oppure `TLSNotaryProver` (`ZKTLS_MODE=tlsnotary`, valida `ZK_NOTARY_URL`/`ZK_NOTARY_ADDRESS` -> `503` se assenti/zero, `501` fino al completamento client MPC-TLS 2PC in Track 1).
+  - **`POST /prove`** — `ProofResponse` (tipizzato in [types.go](../../src/services/pkg/schema/types.go)):
+    ```json
+    {
+      "mode": "mock",
+      "attestation": {
+        "mock": true,
+        "job_id": "job_01j8x2k9...",
+        "commit_sha": "<40-hex>",
+        "source_digest": "<64-hex>",
+        "binding_digest": "<64-hex>"
+      },
+      "proof_hex": "0x<hex-bytes>",
+      "public_inputs_hex": "0x<64-hex>",
+      "data_hash_hex": "0x<64-hex>",
+      "valid_locally": true
+    }
+    ```
+    Tutti i 6 campi (`mode`, `attestation`, **`proof_hex`**, `public_inputs_hex`, `data_hash_hex`, `valid_locally`) sono obbligatori.
+- **`zk-notary` (`https://zk-notary:8443`, container ufficiale `ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`)**: immagine Rust PSE (~35 MB) eseguita come `user: "65532:65532"`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, isolata esclusivamente su `oracle-net` (`internal: true`). Configurata tramite [notary-config.yaml](../../deploy/tlsnotary/notary-config.yaml) con TLS abilitato (`zk-notary.{crt,key}`), firma `secp256k1` (`deploy/keys/zk-notary/notary.key` PKCS#8 PEM), `max_sent_data: 16384`, `max_recv_data: 65536`, `timeout: 120`, `auth.enabled: false`.
+  - **`GET /healthcheck`**: liveness probe nativa del server TLSNotary (`200 OK`).
+  - **`GET /info`**: metadati ufficiali del server (versione, `gitCommitHash`, chiave pubblica `secp256k1` del Notary).
+  - **`POST /session`**: API nativa **MPC-TLS 2PC `tlsn`** per l'inizializzazione di una sessione di notarizzazione (richiede `clientType`, `maxRecvData`, `maxSentData`; restituisce `sessionId` per il protocollo MPC-TLS verso `GET /v1/oracle/jobs/{jobId}/verification-bundle` su `oracle-net`).
 
 ### 3.8 `oracle` (`:8443`, reti `oracle-net` + `cert-net`, caller ammessi: `verifier`, `gateway`, `zk-prover`)
 - **Timeout**: `120s` (`HTTP_WRITE_TIMEOUT=120s`) | **Max Body**: `10 MiB` (contiene SBOM CycloneDX)
@@ -320,6 +337,12 @@ Smart contract: [CertificateRegistry.sol](../../src/contracts/src/CertificateReg
 
 ### 4.2 Metodi On-Chain
 - `registerCertificate(bytes32 certHash, bytes32 sbomHash, bytes32 commitHash, bytes32 sourceDigest, uint64 expiresAt, bytes proof, bytes publicInputs)` — solo `ORACLE_ROLE`, `whenNotPaused`; lega `(certHash, sbomHash, commitHash, sourceDigest, publicInputs)` prima di chiamare `zkVerifier.verify(...)`.
+  - **ABI proof di `TLSNotaryZKTLSAdapter.sol`** (`tlsnotary/tlsn` v0.1.0-alpha.12):
+    - `proof = abi.encode(bytes headerBytes, bytes signature, bytes32[] merkleProof, uint256 leafIndex)`
+    - `headerBytes`: `Header` BCS canonico da esattamente **54 byte** (`Uid[16] || Version(u32=0) || HashAlgId(u8) || 0x20 || merkleRoot[32]`), con `HashAlgId` ristretto a `0x01` (SHA-256) o `0x03` (Keccak-256).
+    - `signature`: firma `secp256k1` da 65 byte (`r || s || v`, low-S EIP-2) verificata con `ECDSA.tryRecover(sha256(headerBytes), signature) == NOTARY_SIGNER` (precompile `0x02`).
+    - `merkleProof` (`length <= 32`, `leafIndex < 2^depth`): prova di inclusione verso `merkleRoot` della commitment leaf domain-bound `keccak256(abi.encode(DOMAIN_TAG, block.chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment))`.
+    - `verifierInputs` (dentro l'envelope `publicInputs` di `CertificateRegistry.sol`): `abi.encode(bytes32 transcriptCommitment)` (32 byte, non nullo).
 - `revokeCertificate(bytes32 certHash, string reason)` — solo `REVOKER_ROLE`.
 - `setZKVerifier(address newVerifier)` — solo `DEFAULT_ADMIN_ROLE` (migrazione `TLSNotaryZKTLSAdapter` -> eventuale `ZKVMVerifierAdapter`).
 - `pause()` / `unpause()` — solo `PAUSER_ROLE`.
@@ -343,7 +366,7 @@ Implementato in [verify.ts](../../src/web/src/lib/blockchain/verify.ts):
 
 | Area / Membro | Produce (Server / Contratto) | Consuma (Client / Dipendenza) | Stub locale consigliato durante lo sviluppo |
 | :--- | :--- | :--- | :--- |
-| **1. Blockchain & ZK** | `CertificateRegistry.sol` (90gg), `TLSNotaryZKTLSAdapter.sol`, `zk-prover`, `zk-notary` | Besu QBFT (`:8545`), `ZKTLS_MODE=mock \| tlsnotary` | `MockZKVerifier` + `ZKTLS_MODE=mock` |
+| **1. Blockchain & ZK** | `CertificateRegistry.sol` (90gg), `TLSNotaryZKTLSAdapter.sol` (BCS 54B + Merkle proof), `zk-prover` (Go 1.27), `zk-notary` (`tlsn/notary-server:v0.1.0-alpha.12`) | Besu QBFT (`:8545`), `ZKTLS_MODE=mock \| tlsnotary` | `MockZKVerifier` + `ZKTLS_MODE=mock` |
 | **2. Auth, Gateway, RPC Proxy & Web** | `auth` (`:8443`), `gateway` (`/api/v1/*`), `rpc-proxy` (`:8546`), UI Svelte 5 + `viem` | `identity-db`, `verifier`, `oracle`, `/rpc` (`rpc-proxy`) | Mock HTTP su `verifier/oracle` per provare UI login, submit e verifica |
 | **3. Verifier, SBOM & Analizzatori** | `verifier`, `sbom-gen`, `sast`, `dast`, `dast-target`, `llm` (+ Shieldstral) | GitHub HTTPS, Gemini API, `oracle` (`POST /v1/jobs`, `PATCH /v1/jobs/{id}`, `POST /v1/oracle/attest`) | Mock HTTP OpenAI per Shieldstral (come in [guardrail_test.go](../../src/services/analyzers/llm/guardrail_test.go)) |
 | **4. Oracle, Monitor & PRISM** | `oracle` (incl. watchdog/reaper), `monitor` (`enforce` + `revoke`), `docs/formal/*.pm` | `certificate-db`, `zk-prover`, `CertificateRegistry.sol` | Fixture firmate Ed25519 in Go (come in [enforcer_test.go](../../src/services/monitor/enforcer_test.go)) |

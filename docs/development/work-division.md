@@ -8,7 +8,7 @@ Documento operativo post-**Fase 0 (Foundation Freeze)** per lo sviluppo indipend
 
 Contratti congelati in Fase 0:
 - API pubbliche (`/api/v1/*`): [openapi.yaml](./openapi.yaml)
-- API interne mTLS, sandbox, `zk-notary` & RPC: [openapi-internal.yaml](./openapi-internal.yaml) e [api-contracts.md](./api-contracts.md)
+- API interne mTLS, sandbox, `zk-notary` (`tlsn/notary-server:v0.1.0-alpha.12`) & RPC: [openapi-internal.yaml](./openapi-internal.yaml) e [api-contracts.md](./api-contracts.md)
 - Schemi PostgreSQL 19 e privilegi column-level: [database.md](./database.md)
 - Tipi Go e `go.mod`/`go.sum` congelati: [types.go](../../src/services/pkg/schema/types.go), [go.mod](../../src/services/go.mod)
 - Criteri obbligatori d'esame: [eval_criteria.md](./evaluation/eval_criteria.md)
@@ -19,7 +19,7 @@ Contratti congelati in Fase 0:
 
 | Track | Ambito Tecnico | Directory / Servizi di Proprietà | Assegnatario |
 | :--- | :--- | :--- | :--- |
-| **Track 1** | **Blockchain, Smart Contracts & zkTLS MPC-TLS locale (opzionale zkVM)** | `deploy/besu/`, `src/contracts/`, `src/services/zk-prover/`, `src/services/zk-notary/` | **Gabriele Vianello** |
+| **Track 1** | **Blockchain, Smart Contracts & zkTLS MPC-TLS locale (opzionale zkVM)** | `deploy/besu/`, `deploy/tlsnotary/`, `src/contracts/`, `src/services/zk-prover/` | **Gabriele Vianello** |
 | **Track 2** | **Edge, Auth (`AAL1`+`AAL2` WebAuthn), API Gateway, RPC Proxy & Web UI** | `deploy/proxy/`, `deploy/postgres/init-identity.sh`, `src/services/{auth,gateway,rpc-proxy}`, `src/web/` | `TBD` |
 | **Track 3** | **Verifier, SBOM (Lockfile+Syft+Trivy) & Analizzatori (SAST, DAST, LLM)** | `src/services/{verifier,sbom-gen}`, `src/services/analyzers/{sast,dast,dast-target,llm}`, `deploy/docker-compose.{cuda,macos}.yml`, `run-shieldstral-macos.sh` | `TBD` |
 | **Track 4** | **Off-Chain Oracle (Notifiche+DB), Runtime Monitor & PRISM** | `deploy/postgres/init-cert.sh`, `src/services/{oracle,monitor}`, `docs/formal/` | `TBD` |
@@ -32,13 +32,13 @@ Contratti congelati in Fase 0:
 
 #### Pronto da Fase 0
 - Rete **Hyperledger Besu QBFT deterministica** a 4 validatori (`deploy/besu/genesis.json` + `setup.sh` che non sovrascrive mai `genesis.json`).
-- [CertificateRegistry.sol](../../src/contracts/src/CertificateRegistry.sol) con `MAX_VALIDITY_DURATION = 90 days`, [TLSNotaryZKTLSAdapter.sol](../../src/contracts/src/verifiers/TLSNotaryZKTLSAdapter.sol) (verifica ECDSA `NOTARY_SIGNER` su `(DOMAIN_TAG, chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment)`), [MockZKVerifier.sol](../../src/contracts/src/verifiers/MockZKVerifier.sol), [Deploy.s.sol](../../src/contracts/script/Deploy.s.sol) con invariante `nonce=0` (1 verifier) e `nonce=1` (`CertificateRegistry`), e unit/fuzz test Foundry.
-- Stub `zk-prover` (`ZKTLS_MODE=mock|tlsnotary`, senza `egress-net` e senza residui Primus) e stub `zk-notary` su `oracle-net`.
+- [CertificateRegistry.sol](../../src/contracts/src/CertificateRegistry.sol) con `MAX_VALIDITY_DURATION = 90 days`, [TLSNotaryZKTLSAdapter.sol](../../src/contracts/src/verifiers/TLSNotaryZKTLSAdapter.sol) (verifica nativa `secp256k1` `ECDSA.tryRecover(sha256(headerBytes), signature) == NOTARY_SIGNER` sul `Header` BCS da 54 byte di `tlsnotary/tlsn` v0.1.0-alpha.12 + Merkle inclusion proof `depth <= 32` della leaf domain-bound `(DOMAIN_TAG, block.chainid, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment)`), [MockZKVerifier.sol](../../src/contracts/src/verifiers/MockZKVerifier.sol), [Deploy.s.sol](../../src/contracts/script/Deploy.s.sol) con invariante `nonce=0` (1 verifier) e `nonce=1` (`CertificateRegistry`), e unit/fuzz test Foundry.
+- `zk-prover` **Go 1.27 `distroless`** (`src/services/zk-prover/{main.go,prover.go,main_test.go}`, `pkg/mtls` `RequireClientCN(["oracle"])` + `X-Internal-Token` constant-time, Strategy Pattern `MockProver` / `TLSNotaryProver`, `ProofResponse` con `proof_hex` già tipizzato in `src/services/pkg/schema/types.go`, zero `egress-net`) e container ufficiale **`ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12`** per `zk-notary` su `oracle-net` (`deploy/tlsnotary/notary-config.yaml`, `deploy/keys/zk-notary/notary.key` PKCS#8 PEM generata da `setup.sh`).
 
 #### Task rimanenti (Track 1)
-1. Implementare handshake **MPC-TLS 2PC** tra `zk-prover` e `zk-notary` sui risultati di verifica cachati su `oracle-net`, generando la firma secp256k1 compatibile con `TLSNotaryZKTLSAdapter.sol`.
-2. Espandere test `pytest` su `zk-prover` + `zk-notary` e report `forge coverage`, **Solhint** e **Remix Solidity Analyzer** (conformità **EthTrust SL v2**).
-3. Validare bootstrap a 4 nodi Besu QBFT, tolleranza a 1 nodo spento e deploy offline automatico con `contract-deployer`.
+1. Implementare il client Go **MPC-TLS 2PC `tlsn` `v0.1.0-alpha.12`** all'interno di `TLSNotaryProver` (`src/services/zk-prover/`) verso il container ufficiale `notary-server:v0.1.0-alpha.12`, producendo la proof ABI-encoded `(headerBytes, signature, merkleProof, leafIndex)` compatibile con `TLSNotaryZKTLSAdapter.sol`.
+2. Espandere coverage e analisi statica Solidity (`forge coverage`, **Solhint** e **Remix Solidity Analyzer**, conformità **EthTrust SL v2** su `TLSNotaryZKTLSAdapter.sol` + `CertificateRegistry.sol`) e test Go su `zk-prover`.
+3. Validare bootstrap a 4 nodi Besu QBFT, fault-tolerance a 1 nodo spento e deploy offline automatico con `contract-deployer`.
 4. *(Opzionale a fine progetto)* Valutare migrazione a **zkVM** (`ZKVMVerifierAdapter.sol` dietro `IZKVerifier.sol`).
 5. Relazione LaTeX: sezioni Blockchain/ZK in [05_implementazione.tex](../latex/capitoli/05_implementazione.tex) e gas/coverage/tempi proving in [06_valutazione.tex](../latex/capitoli/06_valutazione.tex).
 
@@ -80,7 +80,7 @@ Contratti congelati in Fase 0:
 
 #### Task rimanenti (Track 4)
 1. **`monitor`**: caricare le 3 chiavi pubbliche Ed25519 (`keys/pub/`), integrare `go-ethereum` su Besu QBFT per `POST /v1/monitor/enforce` (`ORACLE_ROLE`) e `POST /v1/monitor/revoke` (`REVOKER_ROLE`).
-2. **`oracle`**: CRUD `jobs`, `POST /v1/oracle/attest` (ACID + `zk-prover /prove` + `monitor /enforce`), `POST /v1/oracle/analyzers/sync` (rileva nuova `engineVersion`/`rulesetHash`, marca `needs_reverification = TRUE` sui certificati attivi senza toccare `raw_json` né revocare on-chain, e crea righe in `developer_notifications`), endpoint lookup ristretto + notifiche + revoca, e watchdog/reaper (`CONFIRMATION_TTL`, timeout analisi, `CERTIFIED -> EXPIRED` dopo 90 giorni).
+2. **`oracle`**: CRUD `jobs`, `POST /v1/oracle/attest` (ACID + `zk-prover /prove` con `ProofResponse` inclusivo di `proof_hex` già tipizzato in `src/services/pkg/schema/types.go` + `monitor /enforce`), `POST /v1/oracle/analyzers/sync` (rileva nuova `engineVersion`/`rulesetHash`, marca `needs_reverification = TRUE` sui certificati attivi senza toccare `raw_json` né revocare on-chain, e crea righe in `developer_notifications`), endpoint lookup ristretto + notifiche + revoca, e watchdog/reaper (`CONFIRMATION_TTL`, timeout analisi, `CERTIFIED -> EXPIRED` dopo 90 giorni).
 3. **`docs/formal/`**: creare `eth_adam_monitor.pm` (DTMC 11 stati) e `properties.pctl` (Safety + Guarantee/Response), eseguire **PRISM** e archiviare i risultati per [06_valutazione.tex](../latex/capitoli/06_valutazione.tex).
 
 ---
@@ -88,8 +88,8 @@ Contratti congelati in Fase 0:
 ## 3. Definition of Done (DoD) per ogni Pull Request
 
 - [ ] Nessun segreto hardcoded (`gitleaks` verde).
-- [ ] Linter di sicurezza e complessità verdi (`golangci-lint`, `solhint`, `ruff` + `bandit`, `svelte-check`, `hadolint`, `shellcheck`).
-- [ ] Nessuna vulnerabilità nota nelle dipendenze (`govulncheck`, `pip-audit`, `npm audit`).
-- [ ] Unit test verdi (`go test -race ./...`, `forge test -vvv`, `pytest`).
+- [ ] Linter di sicurezza e complessità verdi (`golangci-lint`, `solhint`, `svelte-check`, `hadolint`, `shellcheck`).
+- [ ] Nessuna vulnerabilità nota nelle dipendenze (`govulncheck`, `npm audit`).
+- [ ] Unit test verdi (`go test -race ./...`, `forge test -vvv`).
 - [ ] Piena conformità a [openapi.yaml](./openapi.yaml) e [openapi-internal.yaml](./openapi-internal.yaml).
 - [ ] Conventional Commits rispettati (`./scripts/check-commit-msg.sh`).
