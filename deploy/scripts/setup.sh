@@ -20,7 +20,8 @@ for bin in openssl docker python3; do
 done
 
 mkdir -p "${CA_DIR}" "${CERTS_DIR}" "${KEYS_DIR}" "${BESU_NODES_DIR}"
-chmod 700 "${CA_DIR}" "${CERTS_DIR}" "${KEYS_DIR}"
+chmod 700 "${CA_DIR}"
+chmod 755 "${CERTS_DIR}" "${KEYS_DIR}"
 
 # 0. Attiva gli hook Git nativi in .githooks/ (zero tool extra oltre a Docker)
 if command -v git >/dev/null 2>&1 && [[ -d "${ROOT_DIR}/.git" ]]; then
@@ -226,7 +227,6 @@ txt = txt.replace("CHANGE_ME_AUDIT_IP_SALT", ip_salt)
 txt = txt.replace("CHANGE_ME_ZK_PROVER_AUTH_KEY", zk_auth_key)
 txt = txt.replace("CHANGE_ME_ORACLE_ETH_KEY", mat["oracle"]["priv"])
 txt = txt.replace("CHANGE_ME_REVOKER_ETH_KEY", mat["revoker"]["priv"])
-txt = txt.replace("CHANGE_ME_ZK_NOTARY_ETH_KEY", mat["zk_notary"]["priv"])
 txt = txt.replace("CHANGE_ME_BESU_BOOTNODE_ENODE", mat["bootnode_enode"])
 txt = txt.replace(
     "CERTIFICATE_REGISTRY_ADDRESS=0x0000000000000000000000000000000000000000",
@@ -262,8 +262,8 @@ def ensure_kv(content: str, key: str, value: str, placeholder: str = "") -> str:
 
 zero_addr = "0x0000000000000000000000000000000000000000"
 txt = ensure_kv(txt, "ZK_PROVER_AUTH_KEY", zk_auth_key, "CHANGE_ME_ZK_PROVER_AUTH_KEY")
+txt = ensure_kv(txt, "TLSNOTARY_IMAGE", "ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12")
 txt = ensure_kv(txt, "ZK_NOTARY_URL", "https://zk-notary:8443")
-txt = ensure_kv(txt, "ZK_NOTARY_PRIVATE_KEY", mat["zk_notary"]["priv"], "CHANGE_ME_ZK_NOTARY_ETH_KEY")
 txt = ensure_kv(txt, "ZK_NOTARY_ADDRESS", mat["zk_notary"]["addr"], zero_addr)
 txt = ensure_kv(txt, "ORACLE_SIGNER_PRIVATE_KEY", mat["oracle"]["priv"], "CHANGE_ME_ORACLE_ETH_KEY")
 txt = ensure_kv(txt, "REVOKER_SIGNER_PRIVATE_KEY", mat["revoker"]["priv"], "CHANGE_ME_REVOKER_ETH_KEY")
@@ -271,6 +271,7 @@ txt = ensure_kv(txt, "BESU_BOOTNODE_ENODE", mat["bootnode_enode"], "CHANGE_ME_BE
 txt = ensure_kv(txt, "CERTIFICATE_REGISTRY_ADDRESS", mat["registry_address"], zero_addr)
 p.write_text(txt)
 PY
+  chmod 600 "${ENV_FILE}"
 fi
 
 # 2. Genera CA interna (isolata in certs-ca/, mai montata nei container) e certificati mTLS per-servizio
@@ -280,9 +281,10 @@ if [[ ! -f "${CA_DIR}/ca.crt" ]]; then
     -keyout "${CA_DIR}/ca.key" \
     -out "${CA_DIR}/ca.crt" \
     -subj "/CN=eth-adam-internal-ca" >/dev/null 2>&1
-  chmod 600 "${CA_DIR}/ca.key"
-  chmod 644 "${CA_DIR}/ca.crt"
 fi
+chmod 700 "${CA_DIR}"
+[[ -f "${CA_DIR}/ca.key" ]] && chmod 600 "${CA_DIR}/ca.key"
+[[ -f "${CA_DIR}/ca.crt" ]] && chmod 644 "${CA_DIR}/ca.crt"
 
 echo "[2/5] Verifica certificati mTLS per-servizio..."
 SERVICES=(
@@ -294,9 +296,7 @@ for svc in "${SERVICES[@]}"; do
   SVC_CERT_DIR="${CERTS_DIR}/${svc}"
   if [[ ! -f "${SVC_CERT_DIR}/${svc}.crt" ]]; then
     mkdir -p "${SVC_CERT_DIR}"
-    chmod 700 "${SVC_CERT_DIR}"
     cp "${CA_DIR}/ca.crt" "${SVC_CERT_DIR}/ca.crt"
-    chmod 644 "${SVC_CERT_DIR}/ca.crt"
 
     openssl req -newkey rsa:2048 -nodes \
       -keyout "${SVC_CERT_DIR}/${svc}.key" \
@@ -310,29 +310,85 @@ for svc in "${SERVICES[@]}"; do
       >/dev/null 2>&1
 
     rm -f "${SVC_CERT_DIR}/${svc}.csr"
-    chmod 644 "${SVC_CERT_DIR}/${svc}.crt"
-    chmod 600 "${SVC_CERT_DIR}/${svc}.key"
   fi
+  chmod 755 "${SVC_CERT_DIR}"
+  chmod 644 "${SVC_CERT_DIR}/ca.crt" "${SVC_CERT_DIR}/${svc}.crt" "${SVC_CERT_DIR}/${svc}.key"
 done
 rm -f "${CA_DIR}/ca.srl"
 
 # 3. Genera chiavi Ed25519 isolate per la firma delle attestazioni (AC-EXT-CERT-02)
+#    e chiave secp256k1 PKCS#8 PEM deterministica per il notary TLSNotary ufficiale.
 # Ogni analizzatore monta solo keys/<analyzer>/ (chiave privata propria);
-# oracle e monitor montano solo keys/pub/ (sole chiavi pubbliche).
-echo "[3/5] Verifica chiavi Ed25519 isolate per SAST / DAST / LLM..."
-mkdir -p "${KEYS_DIR}/pub"
-chmod 755 "${KEYS_DIR}/pub"
+# oracle e monitor montano solo keys/pub/ (sole chiavi pubbliche);
+# zk-notary monta solo keys/zk-notary/ (chiave privata PKCS#8 secp256k1).
+echo "[3/5] Verifica chiavi Ed25519 (SAST / DAST / LLM) e chiave secp256k1 PKCS#8 (zk-notary)..."
+mkdir -p "${KEYS_DIR}/pub" "${KEYS_DIR}/zk-notary"
+chmod 755 "${KEYS_DIR}/pub" "${KEYS_DIR}/zk-notary"
 for analyzer in sast dast llm; do
   ANALYZER_KEY_DIR="${KEYS_DIR}/${analyzer}"
   mkdir -p "${ANALYZER_KEY_DIR}"
-  chmod 700 "${ANALYZER_KEY_DIR}"
   if [[ ! -f "${ANALYZER_KEY_DIR}/${analyzer}.key" ]]; then
     openssl genpkey -algorithm ed25519 -out "${ANALYZER_KEY_DIR}/${analyzer}.key"
     openssl pkey -in "${ANALYZER_KEY_DIR}/${analyzer}.key" -pubout -out "${KEYS_DIR}/pub/${analyzer}.pub"
-    chmod 600 "${ANALYZER_KEY_DIR}/${analyzer}.key"
-    chmod 644 "${KEYS_DIR}/pub/${analyzer}.pub"
   fi
+  chmod 755 "${ANALYZER_KEY_DIR}"
+  chmod 644 "${ANALYZER_KEY_DIR}/${analyzer}.key" "${KEYS_DIR}/pub/${analyzer}.pub"
 done
+
+python3 - "${KEYS_DIR}/zk-notary/notary.key" "${DEV_MATERIAL_JSON}" <<'PY'
+import base64, json, os, pathlib, sys
+
+def der_len(n: int) -> bytes:
+    if n < 0x80:
+        return bytes([n])
+    nb = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(nb)]) + nb
+
+def der_tlv(tag: int, value: bytes) -> bytes:
+    return bytes([tag]) + der_len(len(value)) + value
+
+key_path = pathlib.Path(sys.argv[1])
+mat = json.loads(sys.argv[2])
+priv_hex = mat["zk_notary"]["priv"].removeprefix("0x")
+pub_raw_hex = mat["zk_notary"]["pub"].removeprefix("0x")
+
+priv_bytes = bytes.fromhex(priv_hex)
+pub_raw = bytes.fromhex(pub_raw_hex)
+if len(priv_bytes) != 32:
+    raise ValueError(f"Expected 32-byte secp256k1 private key, got {len(priv_bytes)}")
+if len(pub_raw) != 64:
+    raise ValueError(f"Expected 64-byte raw secp256k1 public key, got {len(pub_raw)}")
+pub_uncompressed = b"\x04" + pub_raw
+
+# RFC 5915 ECPrivateKey
+ec_private_key = der_tlv(
+    0x30,
+    der_tlv(0x02, b"\x01")
+    + der_tlv(0x04, priv_bytes)
+    + der_tlv(0xA1, der_tlv(0x03, b"\x00" + pub_uncompressed)),
+)
+
+# RFC 5958 PrivateKeyInfo with AlgorithmIdentifier = { id-ecPublicKey, secp256k1 }
+oid_ec_public_key = bytes.fromhex("06072a8648ce3d0201")
+oid_secp256k1 = bytes.fromhex("06052b8104000a")
+alg_id = der_tlv(0x30, oid_ec_public_key + oid_secp256k1)
+pkcs8_der = der_tlv(
+    0x30,
+    der_tlv(0x02, b"\x00")
+    + alg_id
+    + der_tlv(0x04, ec_private_key),
+)
+
+b64 = base64.b64encode(pkcs8_der).decode("ascii")
+lines = [b64[i : i + 64] for i in range(0, len(b64), 64)]
+pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
+
+key_path.parent.mkdir(parents=True, exist_ok=True)
+if not key_path.exists() or key_path.read_text() != pem:
+    key_path.write_text(pem)
+os.chmod(key_path.parent, 0o755)
+os.chmod(key_path, 0o644)
+PY
 
 # 4. Scrive in modo deterministico e idempotente le 4 chiavi validatori QBFT Hyperledger Besu
 #    SENZA mai sovrascrivere deploy/besu/genesis.json (tracciato da Git).

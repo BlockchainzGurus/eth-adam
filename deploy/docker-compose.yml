@@ -349,9 +349,9 @@ services:
   # Oracle, zkTLS, Runtime Monitor & Certificate DB Domain
   # ============================================================================
   zk-notary:
-    build:
-      context: ../src/services/zk-notary
-      dockerfile: Dockerfile
+    image: ${TLSNOTARY_IMAGE:-ghcr.io/tlsnotary/tlsn/notary-server:v0.1.0-alpha.12}
+    user: "65532:65532"
+    command: ["--config", "/etc/eth-adam/notary/notary-config.yaml"]
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -360,22 +360,19 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
-    environment:
-      - PORT=8443
-      - TLS_CERT_DIR=/etc/eth-adam/certs
-      - REQUIRE_INTERNAL_AUTH=true
-      - ZK_PROVER_AUTH_KEY=${ZK_PROVER_AUTH_KEY:-CHANGE_ME_ZK_PROVER_AUTH_KEY}
-      - ZK_NOTARY_PRIVATE_KEY=${ZK_NOTARY_PRIVATE_KEY:-CHANGE_ME_ZK_NOTARY_ETH_KEY}
-      - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
     volumes:
+      - ./tlsnotary/notary-config.yaml:/etc/eth-adam/notary/notary-config.yaml:ro
       - ./certs/zk-notary:/etc/eth-adam/certs:ro
+      - ./keys/zk-notary:/etc/eth-adam/notary-key:ro
     networks:
       - oracle-net
 
   zk-prover:
     build:
-      context: ../src/services/zk-prover
-      dockerfile: Dockerfile
+      context: ../src/services
+      dockerfile: go.Dockerfile
+      args:
+        SERVICE: zk-prover
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -385,10 +382,11 @@ services:
     tmpfs:
       - /tmp
     environment:
+      - SERVICE_ADDR=:8443
+      - SERVICE_NAME=zk-prover
       - ZKTLS_MODE=${ZKTLS_MODE:-mock}
       - ZK_NOTARY_URL=${ZK_NOTARY_URL:-https://zk-notary:8443}
       - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
-      - PORT=8443
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - REQUIRE_INTERNAL_AUTH=true
       - ZK_PROVER_AUTH_KEY=${ZK_PROVER_AUTH_KEY:-CHANGE_ME_ZK_PROVER_AUTH_KEY}

@@ -1,0 +1,20 @@
+host: "0.0.0.0"
+port: 8443
+html_info: "eth-adam TLSNotary Notary Server"
+concurrency: 32
+notarization:
+  max_sent_data: 16384
+  max_recv_data: 65536
+  timeout: 120
+  private_key_path: "/etc/eth-adam/notary-key/notary.key"
+  signature_algorithm: "secp256k1"
+  allow_extensions: false
+tls:
+  enabled: true
+  private_key_path: "/etc/eth-adam/certs/zk-notary.key"
+  certificate_path: "/etc/eth-adam/certs/zk-notary.crt"
+log:
+  level: "INFO"
+  format: "JSON"
+auth:
+  enabled: false
