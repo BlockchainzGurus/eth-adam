@@ -2,24 +2,13 @@
 
 Progetto **Foundry** (Solidity `0.8.28`, OpenZeppelin v5) destinato a **Hyperledger Besu QBFT**. Dietro l'interfaccia comune `IZKVerifier` sono disponibili tre adapter espliciti:
 
-- **`NoirVerifierAdapter.sol` + `HonkVerifier.sol`** (`ZKTLS_MODE=noir`): verifica on-chain di prove ZK **UltraHonk** reali generate offline da Noir `1.0.0` / Barretenberg `bb 6.0.0` sulle 3 firme Ed25519 degli analizzatori (finestra temporale `24 ore` / tolleranza futuro `5 minuti`).
-- **`TLSNotaryZKTLSAdapter.sol`** (`ZKTLS_MODE=tlsnotary`): verifica on-chain di una firma di attestazione secp256k1 EIP-191 emessa dal `zk-notary` locale (`tlsn v0.1.0-beta.1`, modalità congelata).
-- **`MockZKVerifier.sol`** (`ZKTLS_MODE=mock`): solo per sviluppo locale e test unitari.
+- `NoirVerifierAdapter.sol` + `HonkVerifier.sol` (`ZKTLS_MODE=noir`): verifica una prova ZK che le 3 analisi sono firmate dagli analizzatori, hanno esito `PASS` e hanno meno di 24 ore (tolleranza di 5 minuti nel futuro).
+- `TLSNotaryZKTLSAdapter.sol` (`ZKTLS_MODE=tlsnotary`): verifica on-chain di una firma di attestazione secp256k1 EIP-191 emessa dal `zk-notary` locale (`tlsn v0.1.0-beta.1`, modalità congelata).
+- `MockZKVerifier.sol` (`ZKTLS_MODE=mock`): solo per sviluppo locale e test unitari.
 
-## Versioni pinnate
+## Versioni
 
-Le stesse versioni e i commit SHA (`SEC-10`) sono usati da [Dockerfile](./Dockerfile), [foundry.toml](./foundry.toml), CI e hook Git (`MC-CLU-SBOM-01`):
-
-| Componente | Versione / Pin |
-| :--- | :--- |
-| Foundry (`forge`, `cast`, `anvil`) | `v1.11.0` (`ghcr.io/foundry-rs/foundry:v1.11.0@sha256:73cea6c040a2389ba81024b192450226be495638e390d3aa1a943c69b4d94610`) |
-| Solidity (`solc`) | `0.8.28` |
-| `openzeppelin-contracts` | `v5.7.0` (`cab19933c33c2ad1d4c7a84864a3601dddfd16f3`) |
-| `forge-std` | `v1.18.0` (`429be6ed31a005436cf769b5919680a53d3cefac`) |
-| Noir (`nargo` / `noir-execute`) | `1.0.0` (solo `zk-circuit` e immagine `zk-prover`) |
-| Barretenberg (`bb`) | `6.0.0` (generatore di `HonkVerifier.sol`) |
-| `solhint` | `6.2.5` (`--max-warnings 0`) |
-| `@remix-project/remix-analyzer` | `0.5.100` |
+Foundry, `solc`, OpenZeppelin, `forge-std`, Noir, `bb`, Solhint e Remix Analyzer hanno versioni e commit fissati (`SEC-10`) in [Dockerfile](./Dockerfile), [foundry.toml](./foundry.toml) e CI. L'elenco completo è in [architecture.md §8](../../docs/development/architecture.md#8-quality-gate-swe-commit-checker--cicd).
 
 `MessageHashUtils` di OpenZeppelin 5.7 richiede `solc ^0.8.31`: `TLSNotaryZKTLSAdapter` calcola a mano il prefisso EIP-191.
 

@@ -669,7 +669,7 @@ In modalità **`noir`** (`src/services/zk-circuit/`), prima di avviare `noir-exe
 
 ### 5.4 Stato su `feat/track1` / `main` e limiti noti
 
-- Il flusso E2E completo in modalità **`noir`** su **Hyperledger Besu QBFT a 4 nodi** è **provato e ripetibile** tramite [`src/services/test/e2e/run.sh`](../../src/services/test/e2e/run.sh) (8/8 scenari `PASS`: bootstrap + verifica chiavi/`vk_hash`, rifiuto `stale` 25h, rifiuto `tampered` `502`, rifiuto prova alterata, registrazione valida + 4 hash, failover 3/4, revoca e recovery 4/4), usando però un **finto oracle confinato** (`//go:build e2e`) con credenziali e nodi effimeri.
+- Il flusso E2E completo in modalità **`noir`** su **Hyperledger Besu QBFT a 4 nodi** è provato da [`src/services/test/e2e/run.sh`](../../src/services/test/e2e/run.sh) (8/8 scenari `PASS`: bootstrap + verifica chiavi/`vk_hash`, rifiuto `stale` 25h, rifiuto `tampered` `502`, rifiuto prova alterata, registrazione valida + 4 hash, failover 3/4, revoca e recovery 4/4), usando però un **finto oracle confinato** (`//go:build e2e`) con credenziali e nodi effimeri.
 - La rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle` dell'**oracle vero (Track 4)** su `oracle:8444` **risponde ancora `501`**: l'integrazione con l'oracle reale resta ancora da provare.
 - `ZKTLS_MODE=mock` (default di sviluppo) è pienamente operativo e sblocca le Track 2–4; `ZKTLS_MODE=noir` e `ZKTLS_MODE=tlsnotary` sono entrambi selezionabili esplicitamente (nessun fallback silenzioso a `mock`). Se il registro esiste già su Besu e la modalità o le chiavi cambiano, `contract-deployer` (`verifier_status()`, `SEC-07`) deploya il nuovo verifier e chiama `setZKVerifier` (solo `DEFAULT_ADMIN_ROLE`, cioè `ADMIN_ADDRESS`).
 
@@ -737,6 +737,7 @@ Per garantire aderenza continua agli standard SWE (*Sommerville*, complessità c
 | Rust | `1.95.0` (`src/services/rust-toolchain.toml`, `rust:1.95-bookworm@sha256:6258907a...`, `dtolnay/rust-toolchain`) |
 | `cargo-audit` | `0.23.0` (eccezioni motivate in `src/services/.cargo/audit.toml`) |
 | Foundry | `v1.11.0` (`foundry-toolchain` con `version: v1.11.0`, `ghcr.io/foundry-rs/foundry:v1.11.0@sha256:73cea6c0...`) |
+| Solidity (`solc`) | `0.8.28` |
 | `openzeppelin-contracts` / `forge-std` | `v5.7.0` (`cab19933c33c2ad1d4c7a84864a3601dddfd16f3`) / `v1.18.0` (`429be6ed31a005436cf769b5919680a53d3cefac`) (`forge install --no-git`, `SEC-10`) |
 | Noir / Barretenberg (`bb`) | `1.0.0` / `6.0.0` (checksum verificati in `zk.Dockerfile` e `install-tools.sh`) |
 | `solhint` / `remix-analyzer` | `6.2.5` (`--max-warnings 0`) / `0.5.100` (`run-static-analysis.sh`) |
