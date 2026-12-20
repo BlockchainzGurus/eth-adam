@@ -18,6 +18,8 @@ func TestSignAndVerifyAttestation(t *testing.T) {
 	att := schema.AnalyzerAttestation{
 		JobID:            "job-1234",
 		Kind:             schema.AnalyzerSAST,
+		EngineVersion:    "semgrep-1.100.0",
+		RulesetHash:      SHA256Hex([]byte("ruleset-v1")),
 		CommitSHA:        "0123456789abcdef0123456789abcdef01234567",
 		SourceDigest:     SHA256Hex([]byte("snapshot")),
 		Verdict:          schema.VerdictPass,
@@ -33,9 +35,22 @@ func TestSignAndVerifyAttestation(t *testing.T) {
 		t.Fatal("expected signature verification to succeed")
 	}
 
-	signed.Verdict = schema.VerdictFail
-	if VerifyAttestation(signed, pub) {
-		t.Fatal("expected tampered attestation to fail verification")
+	tamperedVerdict := signed
+	tamperedVerdict.Verdict = schema.VerdictFail
+	if VerifyAttestation(tamperedVerdict, pub) {
+		t.Fatal("expected tampered attestation verdict to fail verification")
+	}
+
+	tamperedEngine := signed
+	tamperedEngine.EngineVersion = "semgrep-1.101.0"
+	if VerifyAttestation(tamperedEngine, pub) {
+		t.Fatal("expected tampered engineVersion to fail verification")
+	}
+
+	tamperedRuleset := signed
+	tamperedRuleset.RulesetHash = SHA256Hex([]byte("ruleset-v2"))
+	if VerifyAttestation(tamperedRuleset, pub) {
+		t.Fatal("expected tampered rulesetHash to fail verification")
 	}
 }
 

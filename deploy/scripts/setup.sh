@@ -8,6 +8,7 @@ CERTS_DIR="${DEPLOY_DIR}/certs"
 KEYS_DIR="${DEPLOY_DIR}/keys"
 BESU_NODES_DIR="${DEPLOY_DIR}/besu/nodes"
 ENV_FILE="${DEPLOY_DIR}/.env"
+DEV_SEED="eth-adam-local-dev-chain-13370-v1"
 
 echo "[eth-adam] Setup ambiente cross-platform (macOS / Linux)..."
 
@@ -23,11 +24,171 @@ chmod 700 "${CA_DIR}" "${CERTS_DIR}" "${KEYS_DIR}"
 
 # 0. Attiva gli hook Git nativi in .githooks/ (zero tool extra oltre a Docker)
 if command -v git >/dev/null 2>&1 && [[ -d "${ROOT_DIR}/.git" ]]; then
-  echo "[0/4] Attivazione Git hooks nativi (.githooks/)..."
+  echo "[0/5] Attivazione Git hooks nativi (.githooks/)..."
   git -C "${ROOT_DIR}" config core.hooksPath .githooks
 fi
 
-# 1. Genera deploy/.env se assente con segreti casuali locali
+# Deriva chiavi secp256k1 e indirizzi Ethereum deterministici da seed fisso dev (chainId: 13370).
+# Usa esclusivamente stdlib Python 3 (secp256k1 + Keccak-256 originale con padding 0x01 + RLP CREATE nonce=1).
+derive_dev_material() {
+  python3 - "${DEV_SEED}" <<'PY'
+import hashlib, json, sys
+
+SEED = sys.argv[1]
+
+# Parametri curva secp256k1
+P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798
+GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
+G = (GX, GY)
+
+def point_add(p1, p2):
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    x1, y1 = p1
+    x2, y2 = p2
+    if x1 == x2:
+        if (y1 + y2) % P == 0:
+            return None
+        lam = (3 * x1 * x1 * pow(2 * y1, P - 2, P)) % P
+    else:
+        lam = ((y2 - y1) * pow(x2 - x1, P - 2, P)) % P
+    x3 = (lam * lam - x1 - x2) % P
+    y3 = (lam * (x1 - x3) - y1) % P
+    return (x3, y3)
+
+def scalar_mul(k, point):
+    res = None
+    addend = point
+    while k:
+        if k & 1:
+            res = point_add(res, addend)
+        addend = point_add(addend, addend)
+        k >>= 1
+    return res
+
+# Keccak-256 originale (padding 0x01, NON NIST SHA3-256 0x06)
+RC = [
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
+    0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+    0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+    0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003,
+    0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
+    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+]
+RHO = [
+    [0, 36, 3, 41, 18],
+    [1, 44, 10, 45, 2],
+    [62, 6, 43, 15, 61],
+    [28, 55, 25, 21, 56],
+    [27, 20, 39, 8, 14],
+]
+MASK64 = (1 << 64) - 1
+
+def rotl64(x, n):
+    return ((x << n) | (x >> (64 - n))) & MASK64 if n else x
+
+def keccak_f1600(state):
+    for rc in RC:
+        c = [state[x][0] ^ state[x][1] ^ state[x][2] ^ state[x][3] ^ state[x][4] for x in range(5)]
+        d = [c[(x - 1) % 5] ^ rotl64(c[(x + 1) % 5], 1) for x in range(5)]
+        for x in range(5):
+            for y in range(5):
+                state[x][y] ^= d[x]
+        b = [[0] * 5 for _ in range(5)]
+        for x in range(5):
+            for y in range(5):
+                b[y][(2 * x + 3 * y) % 5] = rotl64(state[x][y], RHO[x][y])
+        for x in range(5):
+            for y in range(5):
+                state[x][y] = b[x][y] ^ ((~b[(x + 1) % 5][y]) & b[(x + 2) % 5][y])
+        state[0][0] ^= rc
+
+def keccak256(data: bytes) -> bytes:
+    rate = 136  # 1088 bits
+    buf = bytearray(data)
+    buf.append(0x01)
+    while len(buf) % rate != 0:
+        buf.append(0x00)
+    buf[-1] |= 0x80
+    state = [[0] * 5 for _ in range(5)]
+    for off in range(0, len(buf), rate):
+        block = buf[off:off + rate]
+        for i in range(rate // 8):
+            lane = int.from_bytes(block[i * 8:(i + 1) * 8], "little")
+            state[i % 5][i // 5] ^= lane
+        keccak_f1600(state)
+    out = bytearray()
+    for i in range(4):
+        out.extend(state[i % 5][i // 5].to_bytes(8, "little"))
+    return bytes(out)
+
+def to_checksum_address(addr_bytes: bytes) -> str:
+    hex_addr = addr_bytes.hex()
+    digest = keccak256(hex_addr.encode("ascii")).hex()
+    chars = []
+    for ch, h in zip(hex_addr, digest):
+        if ch in "abcdef" and int(h, 16) >= 8:
+            chars.append(ch.upper())
+        else:
+            chars.append(ch)
+    return "0x" + "".join(chars)
+
+def derive_keypair(label: str):
+    ctr = 0
+    while True:
+        digest = hashlib.sha256(f"{SEED}:{label}:{ctr}".encode("utf-8")).digest()
+        priv = int.from_bytes(digest, "big")
+        if 1 <= priv < N:
+            break
+        ctr += 1
+    x, y = scalar_mul(priv, G)
+    pub_bytes = x.to_bytes(32, "big") + y.to_bytes(32, "big")
+    addr_bytes = keccak256(pub_bytes)[12:]
+    return {
+        "priv": "0x" + priv.to_bytes(32, "big").hex(),
+        "pub": "0x" + pub_bytes.hex(),
+        "pub_raw": pub_bytes.hex(),
+        "addr_bytes_hex": addr_bytes.hex(),
+        "addr": to_checksum_address(addr_bytes),
+    }
+
+def compute_create_address(sender_hex: str, nonce: int) -> str:
+    sender = bytes.fromhex(sender_hex)
+    if nonce == 0:
+        nonce_rlp = b"\x80"
+    elif nonce < 128:
+        nonce_rlp = bytes([nonce])
+    else:
+        nb = nonce.to_bytes((nonce.bit_length() + 7) // 8, "big")
+        nonce_rlp = bytes([0x80 + len(nb)]) + nb
+    payload = b"\x94" + sender + nonce_rlp
+    rlp_list = bytes([0xC0 + len(payload)]) + payload
+    return to_checksum_address(keccak256(rlp_list)[12:])
+
+validators = [derive_keypair(f"besu-validator-{i}") for i in range(1, 5)]
+oracle = derive_keypair("oracle-signer")
+revoker = derive_keypair("revoker-signer")
+zk_notary = derive_keypair("zk-notary-signer")
+registry_addr = compute_create_address(oracle["addr_bytes_hex"], 1)
+
+print(json.dumps({
+    "validators": validators,
+    "oracle": oracle,
+    "revoker": revoker,
+    "zk_notary": zk_notary,
+    "registry_address": registry_addr,
+    "bootnode_enode": f"enode://{validators[0]['pub_raw']}@besu-node-1:30303",
+}))
+PY
+}
+
+DEV_MATERIAL_JSON="$(derive_dev_material)"
+
+# 1. Genera deploy/.env se assente (o aggiorna placeholder/nuove variabili senza sovrascrivere segreti random)
 rand_hex() { openssl rand -hex "$1"; }
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "[1/5] Creazione ${ENV_FILE} da .env.example..."
@@ -40,47 +201,76 @@ if [[ ! -f "${ENV_FILE}" ]]; then
     "$(rand_hex 32)" \
     "$(rand_hex 32)" \
     "$(rand_hex 32)" \
-    "$(rand_hex 32)" \
-    "$(rand_hex 32)" <<'PY'
-import pathlib, sys
+    "${DEV_MATERIAL_JSON}" <<'PY'
+import json, pathlib, sys
 (
     env_path,
     id_root,
     id_app,
     cert_root,
     cert_app,
-    eth_oracle_key,
-    eth_revoker_key,
     session_key,
     ip_salt,
     zk_auth_key,
+    mat_json,
 ) = sys.argv[1:]
+mat = json.loads(mat_json)
 p = pathlib.Path(env_path)
 txt = p.read_text()
 txt = txt.replace("CHANGE_ME_IDENTITY_ROOT", id_root)
 txt = txt.replace("CHANGE_ME_IDENTITY_APP", id_app)
 txt = txt.replace("CHANGE_ME_CERT_ROOT", cert_root)
 txt = txt.replace("CHANGE_ME_CERT_APP", cert_app)
-txt = txt.replace("CHANGE_ME_ORACLE_ETH_KEY", "0x" + eth_oracle_key)
-txt = txt.replace("CHANGE_ME_REVOKER_ETH_KEY", "0x" + eth_revoker_key)
 txt = txt.replace("CHANGE_ME_SESSION_SIGNING_KEY", session_key)
 txt = txt.replace("CHANGE_ME_AUDIT_IP_SALT", ip_salt)
 txt = txt.replace("CHANGE_ME_ZK_PROVER_AUTH_KEY", zk_auth_key)
+txt = txt.replace("CHANGE_ME_ORACLE_ETH_KEY", mat["oracle"]["priv"])
+txt = txt.replace("CHANGE_ME_REVOKER_ETH_KEY", mat["revoker"]["priv"])
+txt = txt.replace("CHANGE_ME_ZK_NOTARY_ETH_KEY", mat["zk_notary"]["priv"])
+txt = txt.replace("CHANGE_ME_BESU_BOOTNODE_ENODE", mat["bootnode_enode"])
+txt = txt.replace(
+    "CERTIFICATE_REGISTRY_ADDRESS=0x0000000000000000000000000000000000000000",
+    f"CERTIFICATE_REGISTRY_ADDRESS={mat['registry_address']}",
+)
+txt = txt.replace(
+    "ZK_NOTARY_ADDRESS=0x0000000000000000000000000000000000000000",
+    f"ZK_NOTARY_ADDRESS={mat['zk_notary']['addr']}",
+)
 p.write_text(txt)
 PY
   chmod 600 "${ENV_FILE}"
 else
-  echo "[1/5] ${ENV_FILE} già presente, verifico nuove chiavi..."
-  if ! grep -q "^ZK_PROVER_AUTH_KEY=" "${ENV_FILE}"; then
-    printf '\nZK_PROVER_AUTH_KEY=%s\n' "$(rand_hex 32)" >> "${ENV_FILE}"
-  elif grep -q "CHANGE_ME_ZK_PROVER_AUTH_KEY" "${ENV_FILE}"; then
-    python3 - "${ENV_FILE}" "$(rand_hex 32)" <<'PY'
-import pathlib, sys
-env_path, zk_auth_key = sys.argv[1:]
+  echo "[1/5] ${ENV_FILE} già presente, aggiorno eventuali chiavi/variabili mancanti..."
+  python3 - "${ENV_FILE}" "$(rand_hex 32)" "${DEV_MATERIAL_JSON}" <<'PY'
+import json, pathlib, re, sys
+
+env_path, zk_auth_key, mat_json = sys.argv[1:]
+mat = json.loads(mat_json)
 p = pathlib.Path(env_path)
-p.write_text(p.read_text().replace("CHANGE_ME_ZK_PROVER_AUTH_KEY", zk_auth_key))
+txt = p.read_text()
+
+def ensure_kv(content: str, key: str, value: str, placeholder: str = "") -> str:
+    pattern = re.compile(rf"^{re.escape(key)}=.*$", re.MULTILINE)
+    m = pattern.search(content)
+    if not m:
+        sep = "" if content.endswith("\n") else "\n"
+        return f"{content}{sep}{key}={value}\n"
+    cur = m.group(0).split("=", 1)[1].strip()
+    if not cur or (placeholder and cur == placeholder):
+        return pattern.sub(f"{key}={value}", content, count=1)
+    return content
+
+zero_addr = "0x0000000000000000000000000000000000000000"
+txt = ensure_kv(txt, "ZK_PROVER_AUTH_KEY", zk_auth_key, "CHANGE_ME_ZK_PROVER_AUTH_KEY")
+txt = ensure_kv(txt, "ZK_NOTARY_URL", "https://zk-notary:8443")
+txt = ensure_kv(txt, "ZK_NOTARY_PRIVATE_KEY", mat["zk_notary"]["priv"], "CHANGE_ME_ZK_NOTARY_ETH_KEY")
+txt = ensure_kv(txt, "ZK_NOTARY_ADDRESS", mat["zk_notary"]["addr"], zero_addr)
+txt = ensure_kv(txt, "ORACLE_SIGNER_PRIVATE_KEY", mat["oracle"]["priv"], "CHANGE_ME_ORACLE_ETH_KEY")
+txt = ensure_kv(txt, "REVOKER_SIGNER_PRIVATE_KEY", mat["revoker"]["priv"], "CHANGE_ME_REVOKER_ETH_KEY")
+txt = ensure_kv(txt, "BESU_BOOTNODE_ENODE", mat["bootnode_enode"], "CHANGE_ME_BESU_BOOTNODE_ENODE")
+txt = ensure_kv(txt, "CERTIFICATE_REGISTRY_ADDRESS", mat["registry_address"], zero_addr)
+p.write_text(txt)
 PY
-  fi
 fi
 
 # 2. Genera CA interna (isolata in certs-ca/, mai montata nei container) e certificati mTLS per-servizio
@@ -97,7 +287,7 @@ fi
 echo "[2/5] Verifica certificati mTLS per-servizio..."
 SERVICES=(
   gateway auth verifier sbom-gen sast-analyzer dast-analyzer
-  llm-analyzer oracle monitor zk-prover identity-db certificate-db
+  llm-analyzer oracle monitor zk-prover zk-notary identity-db certificate-db
 )
 
 for svc in "${SERVICES[@]}"; do
@@ -144,90 +334,40 @@ for analyzer in sast dast llm; do
   fi
 done
 
-# 4. Genera chiavi validatori QBFT Hyperledger Besu (4 nodi) e popola BESU_BOOTNODE_ENODE
-if [[ ! -f "${BESU_NODES_DIR}/node-1/key" ]]; then
-  echo "[4/5] Generazione chiavi validatori Besu QBFT (4 nodi)..."
-  if docker info >/dev/null 2>&1; then
-    TMP_QBFT="$(mktemp -d)"
-    cat > "${TMP_QBFT}/qbftConfig.json" <<JSON
-{
-  "genesis": $(cat "${DEPLOY_DIR}/besu/genesis.json"),
-  "blockchain": {
-    "nodes": {
-      "generate": true,
-      "count": 4
-    }
-  }
-}
-JSON
-    docker run --rm --user "$(id -u):$(id -g)" -v "${TMP_QBFT}:/work" "${BESU_IMAGE:-hyperledger/besu:26.12.0}" \
-      operator generate-blockchain-config \
-      --config-file=/work/qbftConfig.json \
-      --to=/work/networkFiles \
-      --private-key-file-name=key >/dev/null
+# 4. Scrive in modo deterministico e idempotente le 4 chiavi validatori QBFT Hyperledger Besu
+#    SENZA mai sovrascrivere deploy/besu/genesis.json (tracciato da Git).
+echo "[4/5] Allineamento chiavi deterministiche validatori Besu QBFT (4 nodi)..."
+python3 - "${BESU_NODES_DIR}" "${DEV_MATERIAL_JSON}" <<'PY'
+import json, os, pathlib, sys
 
-    cp "${TMP_QBFT}/networkFiles/genesis.json" "${DEPLOY_DIR}/besu/genesis.json"
-    idx=1
-    for dir in "${TMP_QBFT}"/networkFiles/keys/*; do
-      mkdir -p "${BESU_NODES_DIR}/node-${idx}"
-      cp "${dir}/key" "${dir}/key.pub" "${BESU_NODES_DIR}/node-${idx}/"
-      chmod 600 "${BESU_NODES_DIR}/node-${idx}/key"
-      idx=$((idx + 1))
-    done
-    rm -rf "${TMP_QBFT}"
-  else
-    echo "Avviso: Docker daemon non attivo. Avvia Docker e riesegui setup.sh per generare i 4 validatori Besu."
-  fi
-else
-  echo "[4/5] Chiavi validatori Besu già presenti, salto."
-fi
-
-if [[ -f "${BESU_NODES_DIR}/node-1/key.pub" && -f "${ENV_FILE}" ]]; then
-  if grep -q "CHANGE_ME_BESU_BOOTNODE_ENODE" "${ENV_FILE}"; then
-    PUB_HEX="$(tr -d '[:space:]' < "${BESU_NODES_DIR}/node-1/key.pub")"
-    PUB_HEX="${PUB_HEX#0x}"
-    ENODE_URL="enode://${PUB_HEX}@besu-node-1:30303"
-    python3 - "${ENV_FILE}" "${ENODE_URL}" <<'PY'
-import pathlib, sys
-env_path, enode = sys.argv[1:]
-p = pathlib.Path(env_path)
-p.write_text(p.read_text().replace("CHANGE_ME_BESU_BOOTNODE_ENODE", enode))
+nodes_dir = pathlib.Path(sys.argv[1])
+mat = json.loads(sys.argv[2])
+for idx, val in enumerate(mat["validators"], start=1):
+    d = nodes_dir / f"node-{idx}"
+    d.mkdir(parents=True, exist_ok=True)
+    key_file = d / "key"
+    pub_file = d / "key.pub"
+    key_file.write_text(val["priv"])
+    pub_file.write_text(val["pub"])
+    os.chmod(key_file, 0o600)
+    os.chmod(pub_file, 0o644)
 PY
-    echo "[4/5] BESU_BOOTNODE_ENODE aggiornato in ${ENV_FILE}."
-  fi
-fi
 
-# 5. Calcola l'indirizzo deterministico (CREATE nonce=1) di CertificateRegistry.sol per web & monitor
-if [[ -f "${ENV_FILE}" ]] && grep -q "^CERTIFICATE_REGISTRY_ADDRESS=0x0000000000000000000000000000000000000000$" "${ENV_FILE}"; then
-  if docker info >/dev/null 2>&1; then
-    ORACLE_PK="$(sed -n 's/^ORACLE_SIGNER_PRIVATE_KEY=//p' "${ENV_FILE}" | tr -d '[:space:]')"
-    if [[ -n "${ORACLE_PK}" && "${ORACLE_PK}" != "CHANGE_ME_ORACLE_ETH_KEY" ]]; then
-      echo "[5/5] Pre-calcolo indirizzo deterministico CertificateRegistry (nonce=1)..."
-      DET_ADDR="$(docker run --rm --entrypoint sh -e PK="${ORACLE_PK}" ghcr.io/foundry-rs/foundry:latest -c \
-        'addr=$(cast wallet address --private-key "$PK") && cast compute-address "$addr" --nonce 1' \
-        | sed -n 's/.*\(0x[0-9a-fA-F]\{40\}\).*/\1/p' | tail -n 1)"
-      if [[ -n "${DET_ADDR}" ]]; then
-        python3 - "${ENV_FILE}" "${DET_ADDR}" <<'PY'
-import pathlib, sys
-env_path, reg_addr = sys.argv[1:]
-p = pathlib.Path(env_path)
-p.write_text(
-    p.read_text().replace(
-        "CERTIFICATE_REGISTRY_ADDRESS=0x0000000000000000000000000000000000000000",
-        f"CERTIFICATE_REGISTRY_ADDRESS={reg_addr}",
-    )
-)
+# 5. Stampa riepilogo indirizzi deterministici (senza esporre chiavi private)
+echo "[5/5] Riepilogo indirizzi deterministici (chainId 13370):"
+python3 - "${DEV_MATERIAL_JSON}" <<'PY'
+import json, sys
+mat = json.loads(sys.argv[1])
+print(f"  - ORACLE_ADDRESS               : {mat['oracle']['addr']}")
+print(f"  - REVOKER_ADDRESS              : {mat['revoker']['addr']}")
+print(f"  - ZK_NOTARY_ADDRESS            : {mat['zk_notary']['addr']}")
+print(f"  - CERTIFICATE_REGISTRY_ADDRESS : {mat['registry_address']} (CREATE nonce=1)")
+print(f"  - BESU_BOOTNODE_ENODE          : {mat['bootnode_enode']}")
 PY
-        echo "[5/5] CERTIFICATE_REGISTRY_ADDRESS=${DET_ADDR} salvato in ${ENV_FILE} (deploy automatico all'avvio tramite contract-deployer)."
-      fi
-    fi
-  fi
-else
-  echo "[5/5] CERTIFICATE_REGISTRY_ADDRESS già configurato."
-fi
 
 echo ""
 echo "[eth-adam] Setup completato."
+echo "Nota: deploy/besu/genesis.json NON viene mai sovrascritto da setup.sh."
 echo "Prossimi passi:"
 if [[ "$(uname -s)" == "Darwin" ]]; then
   echo "  1) Avvia Shieldstral su Metal: ./deploy/scripts/run-shieldstral-macos.sh"

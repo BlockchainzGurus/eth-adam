@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 /// @title IZKVerifier
 /// @author eth-adam
 /// @notice Interfaccia comune per la verifica on-chain di prove Zero-Knowledge
-///         (v1: Primus zkTLS; evoluzione futura: Groth16 zkVM).
+///         (v1: TLSNotary MPC-TLS locale; evoluzione futura: Groth16 zkVM).
 interface IZKVerifier {
     /// @notice Verifica una prova crittografica rispetto agli input pubblici attesi.
     /// @param proof Payload binario della prova/attestazione ZK.

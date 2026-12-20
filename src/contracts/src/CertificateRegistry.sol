@@ -16,6 +16,8 @@ contract CertificateRegistry is AccessControl, Pausable {
     bytes32 public constant REVOKER_ROLE = keccak256("REVOKER_ROLE");
     /// @notice Ruolo autorizzato a mettere in pausa o riattivare il registro.
     bytes32 public constant PAUSER_ROLE = keccak256("PAUSER_ROLE");
+    /// @notice Durata massima consentita di validità di un certificato (90 giorni / 3 mesi).
+    uint64 public constant MAX_VALIDITY_DURATION = 90 days;
 
     struct CertificateRecord {
         bytes32 certHash;
@@ -99,7 +101,7 @@ contract CertificateRegistry is AccessControl, Pausable {
     ) external onlyRole(ORACLE_ROLE) whenNotPaused {
         if (certHash == bytes32(0) || sbomHash == bytes32(0)) revert ZeroHash();
         if (commitHash == bytes32(0) || sourceDigest == bytes32(0)) revert ZeroHash();
-        if (expiresAt <= block.timestamp) {
+        if (expiresAt <= block.timestamp || expiresAt > block.timestamp + MAX_VALIDITY_DURATION) {
             revert InvalidExpiration(expiresAt, block.timestamp);
         }
         if (_certificates[certHash].exists) {

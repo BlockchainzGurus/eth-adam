@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM golang:1.27-alpine AS builder
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY pkg ./pkg
 COPY analyzers/dast-target ./analyzers/dast-target
 RUN --mount=type=cache,target=/go/pkg/mod \

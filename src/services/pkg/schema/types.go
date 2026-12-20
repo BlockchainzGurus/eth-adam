@@ -12,6 +12,26 @@ const (
 	RoleRequester UserRole = "REQUESTER"
 )
 
+// AuthAssuranceLevel enumerates NIST SP 800-63B assurance levels for authenticated sessions.
+type AuthAssuranceLevel string
+
+// Supported authentication assurance levels.
+const (
+	AAL1 AuthAssuranceLevel = "AAL1"
+	AAL2 AuthAssuranceLevel = "AAL2"
+)
+
+// SessionInfo represents the verified session identity returned by auth to gateway.
+type SessionInfo struct {
+	UserID     string             `json:"userId"`
+	Username   string             `json:"username"`
+	Email      string             `json:"email"`
+	Role       UserRole           `json:"role"`
+	AAL        AuthAssuranceLevel `json:"aal"`
+	HasPasskey bool               `json:"hasPasskey"`
+	ExpiresAt  time.Time          `json:"expiresAt"`
+}
+
 // JobState mirrors the PRISM / Runtime Enforcement Monitor state machine.
 type JobState string
 
@@ -35,10 +55,33 @@ type AnalyzerKind string
 
 // Supported analyzer engines.
 const (
+	AnalyzerSBOM AnalyzerKind = "SBOM"
 	AnalyzerSAST AnalyzerKind = "SAST"
 	AnalyzerDAST AnalyzerKind = "DAST"
 	AnalyzerLLM  AnalyzerKind = "LLM"
 )
+
+// AnalyzerVersionInfo tracks the active engine version and ruleset digest of an analyzer.
+type AnalyzerVersionInfo struct {
+	Kind          AnalyzerKind `json:"kind"`
+	EngineVersion string       `json:"engineVersion"`
+	RulesetHash   string       `json:"rulesetHash"`
+	UpdatedAt     time.Time    `json:"updatedAt"`
+}
+
+// DeveloperNotification represents an in-app re-verification alert emitted on analyzer updates.
+type DeveloperNotification struct {
+	ID             string     `json:"id"`
+	UserID         string     `json:"userId"`
+	CertHashSHA256 string     `json:"certHashSha256"`
+	Owner          string     `json:"owner"`
+	Repo           string     `json:"repo"`
+	CommitSHA      string     `json:"commitSha"`
+	Reason         string     `json:"reason"`
+	Read           bool       `json:"read"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	ReadAt         *time.Time `json:"readAt,omitempty"`
+}
 
 // Verdict represents the fail-closed outcome of an analyzer or job.
 type Verdict string
@@ -73,6 +116,8 @@ type AnalysisJob struct {
 type AnalyzerAttestation struct {
 	JobID            string       `json:"jobId"`
 	Kind             AnalyzerKind `json:"kind"`
+	EngineVersion    string       `json:"engineVersion"`
+	RulesetHash      string       `json:"rulesetHash"`
 	CommitSHA        string       `json:"commitSha"`
 	SourceDigest     string       `json:"sourceDigest"`
 	Verdict          Verdict      `json:"verdict"`
@@ -84,6 +129,8 @@ type AnalyzerAttestation struct {
 // AnalyzerSummary is the sanitized non-secret digest summary included in CertificateDocument and JobDetail.
 type AnalyzerSummary struct {
 	Kind             AnalyzerKind `json:"kind"`
+	EngineVersion    string       `json:"engineVersion"`
+	RulesetHash      string       `json:"rulesetHash"`
 	Verdict          Verdict      `json:"verdict"`
 	ReportHashSHA256 string       `json:"reportHashSha256"`
 	IssuedAt         time.Time    `json:"issuedAt"`
@@ -109,6 +156,23 @@ type VendoredMatch struct {
 	FileSHA256     string `json:"fileSha256"`
 }
 
+// UnpinnedDependency describes a manifest entry using an open version range without a lockfile (MC-CLU-SBOM-01).
+type UnpinnedDependency struct {
+	ManifestPath string `json:"manifestPath"`
+	Package      string `json:"package"`
+	Specifier    string `json:"specifier"`
+}
+
+// CVEFinding represents a known dependency vulnerability detected offline by Trivy against the SBOM.
+type CVEFinding struct {
+	VulnerabilityID  string `json:"vulnerabilityId"`
+	PackageName      string `json:"packageName"`
+	InstalledVersion string `json:"installedVersion"`
+	FixedVersion     string `json:"fixedVersion,omitempty"`
+	Severity         string `json:"severity"`
+	Title            string `json:"title,omitempty"`
+}
+
 // CodeFile carries a single AST-stripped source file with its relative path and language for Tree-sitter/LLM.
 type CodeFile struct {
 	Path     string `json:"path"`
@@ -128,13 +192,18 @@ type LLMAnalysisRequest struct {
 	SASTFindings         []SASTFinding `json:"sastFindings,omitempty"`
 }
 
-// SBOMDocument stores the CycloneDX SBOM digest, vendored-code flag, and canonical payload.
+// SBOMDocument stores the CycloneDX SBOM digest, lockfile/CVE verdict, vendored-code flag, and canonical payload.
 type SBOMDocument struct {
-	SBOMHashSHA256       string `json:"sbomHashSha256"`
-	FormatCycloneDX      string `json:"formatCycloneDx"`
-	CommitSHA            string `json:"commitSha"`
-	VendoredCodeDetected bool   `json:"vendoredCodeDetected"`
-	RawJSON              []byte `json:"rawJson"`
+	SBOMHashSHA256       string               `json:"sbomHashSha256"`
+	FormatCycloneDX      string               `json:"formatCycloneDx"`
+	CommitSHA            string               `json:"commitSha"`
+	SBOMVerdict          Verdict              `json:"sbomVerdict"`
+	VendoredCodeDetected bool                 `json:"vendoredCodeDetected"`
+	UnpinnedDependencies []UnpinnedDependency `json:"unpinnedDependencies,omitempty"`
+	CVEFindings          []CVEFinding         `json:"cveFindings,omitempty"`
+	EngineVersion        string               `json:"engineVersion,omitempty"`
+	RulesetHash          string               `json:"rulesetHash,omitempty"`
+	RawJSON              []byte               `json:"rawJson"`
 }
 
 // CertificateDocument is the immutable canonical JSON payload hashed to produce certHashSha256
@@ -148,6 +217,7 @@ type CertificateDocument struct {
 	CommitSHA            string            `json:"commitSha"`
 	SourceDigestSHA256   string            `json:"sourceDigestSha256"`
 	SBOMHashSHA256       string            `json:"sbomHashSha256"`
+	SBOMVerdict          Verdict           `json:"sbomVerdict"`
 	VendoredCodeDetected bool              `json:"vendoredCodeDetected"`
 	OverallVerdict       Verdict           `json:"overallVerdict"`
 	Analyzers            []AnalyzerSummary `json:"analyzers"`
@@ -155,7 +225,7 @@ type CertificateDocument struct {
 	ExpiresAt            time.Time         `json:"expiresAt"`
 }
 
-// CertificateSummary exposes certificate metadata and mutable on-chain revocation/tx status.
+// CertificateSummary exposes certificate metadata and mutable on-chain revocation/re-verification status.
 type CertificateSummary struct {
 	CertHashSHA256       string     `json:"certHashSha256"`
 	SBOMHashSHA256       string     `json:"sbomHashSha256"`
@@ -173,6 +243,8 @@ type CertificateSummary struct {
 	RevocationReason     string     `json:"revocationReason,omitempty"`
 	TxHash               string     `json:"txHash,omitempty"`
 	RevocationTxHash     string     `json:"revocationTxHash,omitempty"`
+	NeedsReverification  bool       `json:"needsReverification"`
+	ReverificationReason string     `json:"reverificationReason,omitempty"`
 }
 
 // ProofRequest carries the public bindings passed to the isolated ZKProver service (snake_case wire format).
@@ -200,6 +272,7 @@ type MonitorEnforceRequest struct {
 	Job            AnalysisJob           `json:"job"`
 	CertHashSHA256 string                `json:"certHashSha256"`
 	SBOMHashSHA256 string                `json:"sbomHashSha256"`
+	SBOMVerdict    Verdict               `json:"sbomVerdict"`
 	CertRawJSON    []byte                `json:"certRawJson"`
 	Attestations   []AnalyzerAttestation `json:"attestations"`
 	Proof          ProofArtifact         `json:"proof"`

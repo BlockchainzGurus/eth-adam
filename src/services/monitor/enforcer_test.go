@@ -41,9 +41,13 @@ func setupMonitorFixture(t *testing.T) (schema.MonitorEnforceRequest, map[schema
 		}
 		pubKeys[kind] = pub
 		reportHash := crypto.SHA256Hex([]byte(kind))
+		engineVersion := "1.0.0"
+		rulesetHash := crypto.SHA256Hex([]byte("ruleset-" + kind))
 		signed, err := crypto.SignAttestation(schema.AnalyzerAttestation{
 			JobID:            job.JobID,
 			Kind:             kind,
+			EngineVersion:    engineVersion,
+			RulesetHash:      rulesetHash,
 			CommitSHA:        commit,
 			SourceDigest:     digest,
 			Verdict:          schema.VerdictPass,
@@ -56,6 +60,8 @@ func setupMonitorFixture(t *testing.T) (schema.MonitorEnforceRequest, map[schema
 		atts = append(atts, signed)
 		summaries = append(summaries, schema.AnalyzerSummary{
 			Kind:             kind,
+			EngineVersion:    engineVersion,
+			RulesetHash:      rulesetHash,
 			Verdict:          schema.VerdictPass,
 			ReportHashSHA256: reportHash,
 			IssuedAt:         now,
@@ -71,6 +77,7 @@ func setupMonitorFixture(t *testing.T) (schema.MonitorEnforceRequest, map[schema
 		CommitSHA:          commit,
 		SourceDigestSHA256: digest,
 		SBOMHashSHA256:     sbomHash,
+		SBOMVerdict:        schema.VerdictPass,
 		OverallVerdict:     schema.VerdictPass,
 		Analyzers:          summaries,
 		IssuedAt:           now,
@@ -85,6 +92,7 @@ func setupMonitorFixture(t *testing.T) (schema.MonitorEnforceRequest, map[schema
 		Job:            job,
 		CertHashSHA256: crypto.SHA256Hex(certRaw),
 		SBOMHashSHA256: sbomHash,
+		SBOMVerdict:    schema.VerdictPass,
 		CertRawJSON:    certRaw,
 		Attestations:   atts,
 		Proof: schema.ProofArtifact{
@@ -131,6 +139,8 @@ func TestEnforceSafetyBlocksViolations(t *testing.T) {
 		signedFail, err := crypto.SignAttestation(schema.AnalyzerAttestation{
 			JobID:            req.Job.JobID,
 			Kind:             schema.AnalyzerSAST,
+			EngineVersion:    "1.0.0",
+			RulesetHash:      crypto.SHA256Hex([]byte("ruleset-SAST")),
 			CommitSHA:        req.Job.CommitSHA,
 			SourceDigest:     req.Job.SourceDigestSHA256,
 			Verdict:          schema.VerdictFail,
@@ -169,6 +179,87 @@ func TestEnforceSafetyBlocksViolations(t *testing.T) {
 			t.Fatal("expected safety violation on invalid ZK proof")
 		}
 	})
+
+	t.Run("request sbom verdict fail", func(t *testing.T) {
+		req, pubKeys, now := setupMonitorFixture(t)
+		req.SBOMVerdict = schema.VerdictFail
+		if err := EnforceSafety(req, pubKeys, now); err == nil {
+			t.Fatal("expected safety violation on non-PASS req.SBOMVerdict")
+		}
+	})
+
+	t.Run("document sbom verdict fail", func(t *testing.T) {
+		req, pubKeys, now := setupMonitorFixture(t)
+		var doc schema.CertificateDocument
+		if err := json.Unmarshal(req.CertRawJSON, &doc); err != nil {
+			t.Fatalf("unmarshal certDoc: %v", err)
+		}
+		doc.SBOMVerdict = schema.VerdictFail
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatalf("marshal certDoc: %v", err)
+		}
+		req.CertRawJSON = raw
+		req.CertHashSHA256 = crypto.SHA256Hex(raw)
+		if err := EnforceSafety(req, pubKeys, now); err == nil {
+			t.Fatal("expected safety violation on non-PASS doc.SBOMVerdict")
+		}
+	})
+
+	t.Run("expiresAt not after issuedAt", func(t *testing.T) {
+		req, pubKeys, now := setupMonitorFixture(t)
+		var doc schema.CertificateDocument
+		if err := json.Unmarshal(req.CertRawJSON, &doc); err != nil {
+			t.Fatalf("unmarshal certDoc: %v", err)
+		}
+		doc.ExpiresAt = doc.IssuedAt
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatalf("marshal certDoc: %v", err)
+		}
+		req.CertRawJSON = raw
+		req.CertHashSHA256 = crypto.SHA256Hex(raw)
+		if err := EnforceSafety(req, pubKeys, now); err == nil {
+			t.Fatal("expected safety violation when expiresAt <= issuedAt")
+		}
+	})
+
+	t.Run("validity exceeds 90 days", func(t *testing.T) {
+		req, pubKeys, now := setupMonitorFixture(t)
+		var doc schema.CertificateDocument
+		if err := json.Unmarshal(req.CertRawJSON, &doc); err != nil {
+			t.Fatalf("unmarshal certDoc: %v", err)
+		}
+		doc.ExpiresAt = doc.IssuedAt.Add(90*24*time.Hour + time.Second)
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatalf("marshal certDoc: %v", err)
+		}
+		req.CertRawJSON = raw
+		req.CertHashSHA256 = crypto.SHA256Hex(raw)
+		if err := EnforceSafety(req, pubKeys, now); err == nil {
+			t.Fatal("expected safety violation when validity exceeds 90 days")
+		}
+	})
+}
+
+func TestEnforceSafetyAcceptsExact90DayValidity(t *testing.T) {
+	req, pubKeys, now := setupMonitorFixture(t)
+	var doc schema.CertificateDocument
+	if err := json.Unmarshal(req.CertRawJSON, &doc); err != nil {
+		t.Fatalf("unmarshal certDoc: %v", err)
+	}
+	doc.ExpiresAt = doc.IssuedAt.Add(90 * 24 * time.Hour)
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatalf("marshal certDoc: %v", err)
+	}
+	req.Job.ExpiresAt = doc.ExpiresAt
+	req.CertRawJSON = raw
+	req.CertHashSHA256 = crypto.SHA256Hex(raw)
+	if err := EnforceSafety(req, pubKeys, now); err != nil {
+		t.Fatalf("expected exact 90-day validity to pass, got: %v", err)
+	}
 }
 
 func TestEnforceGuaranteeRejectsOnTimeout(t *testing.T) {

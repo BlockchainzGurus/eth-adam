@@ -14,7 +14,7 @@ COPY --chown=foundry:foundry src ./src
 COPY --chown=foundry:foundry script ./script
 
 RUN if [ ! -d lib/forge-std ]; then \
-      forge install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts primus-labs/zktls-contracts; \
+      forge install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts; \
     fi && \
     forge build
 

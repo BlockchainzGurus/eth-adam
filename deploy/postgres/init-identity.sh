@@ -29,6 +29,7 @@ CREATE TABLE sessions (
     token_hash CHAR(64) NOT NULL UNIQUE CHECK (token_hash ~ '^[0-9a-f]{64}$'),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK (role IN ('DEVELOPER', 'REQUESTER')),
+    aal TEXT NOT NULL DEFAULT 'AAL1' CHECK (aal IN ('AAL1', 'AAL2')),
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (expires_at > created_at)
@@ -36,6 +37,25 @@ CREATE TABLE sessions (
 
 CREATE INDEX idx_sessions_user_id ON sessions (user_id);
 CREATE INDEX idx_sessions_expires_at ON sessions (expires_at);
+
+-- Credenziali hardware-backed WebAuthn / FIDO2 Passkey (AAL2 - AC-EXT-LOGIN-01 C1 / AC-INT-LOGIN-01)
+CREATE TABLE webauthn_credentials (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id BYTEA NOT NULL UNIQUE,
+    public_key BYTEA NOT NULL,
+    attestation_type VARCHAR(64) NOT NULL DEFAULT 'none',
+    aaguid BYTEA,
+    sign_count BIGINT NOT NULL DEFAULT 0 CHECK (sign_count >= 0),
+    transports TEXT[] NOT NULL DEFAULT '{}',
+    backup_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+    backup_state BOOLEAN NOT NULL DEFAULT FALSE,
+    label VARCHAR(100) NOT NULL DEFAULT 'Passkey',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_used_at TIMESTAMPTZ
+);
+
+CREATE INDEX idx_webauthn_credentials_user_id ON webauthn_credentials (user_id);
 
 -- Audit log strettamente append-only (AC-INT-LOGIN-01)
 CREATE TABLE auth_audit_log (
@@ -57,7 +77,8 @@ GRANT CONNECT ON DATABASE eth_adam_identity TO :"app_user";
 GRANT USAGE ON SCHEMA public TO :"app_user";
 
 GRANT SELECT, INSERT, UPDATE ON TABLE users TO :"app_user";
-GRANT SELECT, INSERT, DELETE ON TABLE sessions TO :"app_user";
+GRANT SELECT, INSERT, UPDATE (aal), DELETE ON TABLE sessions TO :"app_user";
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE webauthn_credentials TO :"app_user";
 GRANT SELECT, INSERT ON TABLE auth_audit_log TO :"app_user";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app_user";
 EOSQL

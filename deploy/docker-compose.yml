@@ -216,9 +216,7 @@ services:
   sbom-gen:
     build:
       context: ../src/services
-      dockerfile: go.Dockerfile
-      args:
-        SERVICE: sbom-gen
+      dockerfile: sbom-gen/Dockerfile
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -231,6 +229,7 @@ services:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=sbom-gen
       - HTTP_WRITE_TIMEOUT=150s
+      - TRIVY_CACHE_DIR=/var/cache/trivy
       - TLS_CERT_DIR=/etc/eth-adam/certs
     volumes:
       - ./certs/sbom-gen:/etc/eth-adam/certs:ro
@@ -349,6 +348,30 @@ services:
   # ============================================================================
   # Oracle, zkTLS, Runtime Monitor & Certificate DB Domain
   # ============================================================================
+  zk-notary:
+    build:
+      context: ../src/services/zk-notary
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      - PORT=8443
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - REQUIRE_INTERNAL_AUTH=true
+      - ZK_PROVER_AUTH_KEY=${ZK_PROVER_AUTH_KEY:-CHANGE_ME_ZK_PROVER_AUTH_KEY}
+      - ZK_NOTARY_PRIVATE_KEY=${ZK_NOTARY_PRIVATE_KEY:-CHANGE_ME_ZK_NOTARY_ETH_KEY}
+      - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
+    volumes:
+      - ./certs/zk-notary:/etc/eth-adam/certs:ro
+    networks:
+      - oracle-net
+
   zk-prover:
     build:
       context: ../src/services/zk-prover
@@ -363,17 +386,18 @@ services:
       - /tmp
     environment:
       - ZKTLS_MODE=${ZKTLS_MODE:-mock}
-      - PRIMUS_APP_ID=${PRIMUS_APP_ID:-}
-      - PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET:-}
+      - ZK_NOTARY_URL=${ZK_NOTARY_URL:-https://zk-notary:8443}
+      - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
       - PORT=8443
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - REQUIRE_INTERNAL_AUTH=true
       - ZK_PROVER_AUTH_KEY=${ZK_PROVER_AUTH_KEY:-CHANGE_ME_ZK_PROVER_AUTH_KEY}
     volumes:
       - ./certs/zk-prover:/etc/eth-adam/certs:ro
+    depends_on:
+      - zk-notary
     networks:
       - oracle-net
-      - egress-net
 
   oracle:
     build:
@@ -480,6 +504,8 @@ services:
     environment:
       - BESU_RPC_URL=${BESU_RPC_URL:-http://besu-node-1:8545}
       - CERTIFICATE_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
+      - ZKTLS_MODE=${ZKTLS_MODE:-mock}
+      - ZK_NOTARY_ADDRESS=${ZK_NOTARY_ADDRESS:-0x0000000000000000000000000000000000000000}
       - ORACLE_SIGNER_PRIVATE_KEY=${ORACLE_SIGNER_PRIVATE_KEY:-CHANGE_ME_ORACLE_ETH_KEY}
       - REVOKER_SIGNER_PRIVATE_KEY=${REVOKER_SIGNER_PRIVATE_KEY:-CHANGE_ME_REVOKER_ETH_KEY}
       - REGISTRY_ADDRESS_FILE=/work/contracts/registry.address

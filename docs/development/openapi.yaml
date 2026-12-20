@@ -8,9 +8,10 @@ info:
     Tutte le rotte `/api/v1/*` sono esposte dietro Caddy (`edge-net`) e inoltrate al microservizio `gateway` (`:8080`).
     L'autenticazione usa cookie firmati `__Host-session` (`HttpOnly; Secure; SameSite=Strict`).
 
-    **Modello RBAC**:
-    - **`DEVELOPER`**: sottomette, conferma e annulla job di analisi (`/api/v1/jobs*`), consulta i propri job e revoca i propri certificati (`/revoke`).
-    - **`REQUESTER`**: può **solo** cercare/scaricare certificati e SBOM sanitizzati (inclusi quelli di repository privati, privi di codice sorgente/snippet/PAT) e verificarli autonomamente on-chain via `/rpc` (`rpc-proxy` read-only -> Hyperledger Besu).
+    **Modello RBAC e Assurance (`AAL1` / `AAL2`)**:
+    - **Livelli di autenticazione**: `AAL1` (password Argon2id + check HIBP k-anonymity) e `AAL2` (WebAuthn/FIDO2 Passkey hardware-backed su TPM/Secure Enclave). Operazioni critiche on-chain (`POST /api/v1/certificates/{certHash}/revoke`) richiedono obbligatoriamente `AAL2` (altrimenti `403 STEP_UP_REQUIRED`).
+    - **`DEVELOPER`**: sottomette, conferma e annulla job di analisi (`/api/v1/jobs*`), riceve notifiche in-app di ri-verifica (`/api/v1/notifications*`), consulta i propri certificati (`/api/v1/certificates`) e revoca i propri certificati (`/revoke` con `AAL2`).
+    - **`REQUESTER`**: può **solo** cercare/scaricare certificati e SBOM sanitizzati fornendo **URL canonico + commit SHA** (`GET /api/v1/certificates/lookup`) oppure il `certHash` esatto (`/{certHash}*`), e verificarli autonomamente on-chain via `/rpc` (`rpc-proxy` read-only -> Hyperledger Besu). Non può enumerare `GET /api/v1/certificates`.
 
 servers:
   - url: https://localhost:8443
@@ -23,6 +24,8 @@ tags:
     description: Sottomissione URL canonico GitHub, conferma pre-analisi (MC-CLU-CODE-01) e stato job (solo DEVELOPER)
   - name: Certificates
     description: Consultazione metadati/certificati/SBOM sanitizzati (DEVELOPER | REQUESTER) e revoca (solo DEVELOPER proprietario)
+  - name: Notifications
+    description: Notifiche in-app di ri-verifica per aggiornamenti analizzatori (solo DEVELOPER)
   - name: Health
     description: Stato di disponibilità del Gateway
 
@@ -139,6 +142,161 @@ paths:
                 $ref: "#/components/schemas/UserProfile"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/webauthn/register/begin:
+    post:
+      tags: [Auth]
+      operationId: beginWebAuthnRegister
+      summary: Avvia la registrazione di una Passkey WebAuthn/FIDO2 (TPM/Secure Enclave)
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Opzioni `PublicKeyCredentialCreationOptions`
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/auth/webauthn/register/finish:
+    post:
+      tags: [Auth]
+      operationId: finishWebAuthnRegister
+      summary: Completa la registrazione Passkey ed eleva la sessione corrente a AAL2
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Passkey registrata e sessione aggiornata ad AAL2
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/auth/webauthn/login/begin:
+    post:
+      tags: [Auth]
+      operationId: beginWebAuthnLogin
+      summary: Avvia login passwordless o step-up WebAuthn AAL2 (`userVerification=required`)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                identifier:
+                  type: string
+                  maxLength: 254
+      responses:
+        "200":
+          description: Opzioni `PublicKeyCredentialRequestOptions`
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/auth/webauthn/login/finish:
+    post:
+      tags: [Auth]
+      operationId: finishWebAuthnLogin
+      summary: Verifica l'asserzione WebAuthn ed emette una sessione AAL2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Autenticazione AAL2 riuscita
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: Elenca le notifiche in-app di ri-verifica del DEVELOPER autenticato
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: onlyUnread
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: Elenco notifiche in-app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/notifications/{notificationId}/read:
+    post:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: Marca una notifica in-app come letta (solo DEVELOPER proprietario)
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Notifica marcata come letta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeveloperNotification"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/v1/jobs/prepare:
     post:
@@ -305,14 +463,49 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/certificates/lookup:
+    get:
+      tags: [Certificates]
+      operationId: lookupCertificateByRepoAndCommit
+      summary: Lookup fuori banda ristretto tramite URL canonico del repository e commit SHA (DEVELOPER | REQUESTER)
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: repoUrl
+          in: query
+          required: true
+          description: URL HTTPS canonico GitHub ricevuto fuori banda
+          schema:
+            type: string
+            format: uri
+            maxLength: 512
+        - name: commitSha
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/CommitSHA"
+      responses:
+        "200":
+          description: Certificato corrispondente alla coppia `(repoUrl, commitSha)`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/v1/certificates:
     get:
       tags: [Certificates]
       operationId: listCertificates
-      summary: Ricerca e lista paginata di certificati sanitizzati per repository (DEVELOPER | REQUESTER)
+      summary: Lista paginata di certificati del DEVELOPER autenticato (enumerazione chiusa per REQUESTER)
       description: |
-        Accessibile a qualsiasi utente autenticato (`DEVELOPER` o `REQUESTER`), inclusi i certificati emessi
-        per repository privati (strettamente privi di codice sorgente, snippet o token).
+        Riservata al ruolo `DEVELOPER` (`REQUESTER` deve usare `GET /api/v1/certificates/lookup` con
+        `repoUrl` + `commitSha` oppure `GET /api/v1/certificates/{certHash}`).
       security:
         - sessionCookie: []
       parameters:
@@ -347,6 +540,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/v1/certificates/by-commit/{commitSha}:
     get:
@@ -459,7 +654,7 @@ paths:
     post:
       tags: [Certificates]
       operationId: revokeCertificate
-      summary: Revoca un certificato esistente propagando revokeCertificate() su Hyperledger Besu (solo DEVELOPER proprietario)
+      summary: Revoca un certificato esistente propagando revokeCertificate() su Hyperledger Besu (solo DEVELOPER proprietario, richiede AAL2 WebAuthn)
       security:
         - sessionCookie: []
       parameters:
@@ -599,6 +794,10 @@ components:
       type: string
       enum: [DEVELOPER, REQUESTER]
 
+    AuthAssuranceLevel:
+      type: string
+      enum: [AAL1, AAL2]
+
     JobState:
       type: string
       enum:
@@ -616,7 +815,7 @@ components:
 
     AnalyzerKind:
       type: string
-      enum: [SAST, DAST, LLM]
+      enum: [SBOM, SAST, DAST, LLM]
 
     Verdict:
       type: string
@@ -690,7 +889,7 @@ components:
 
     UserProfile:
       type: object
-      required: [userId, username, email, role, active, createdAt]
+      required: [userId, username, email, role, aal, hasPasskey, active, createdAt]
       additionalProperties: false
       properties:
         userId:
@@ -702,11 +901,55 @@ components:
           format: email
         role:
           $ref: "#/components/schemas/UserRole"
+        aal:
+          $ref: "#/components/schemas/AuthAssuranceLevel"
+        hasPasskey:
+          type: boolean
         active:
           type: boolean
         createdAt:
           type: string
           format: date-time
+
+    DeveloperNotification:
+      type: object
+      required: [id, userId, certHashSha256, owner, repo, commitSha, reason, read, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        reason:
+          type: string
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+
+    NotificationListResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeveloperNotification"
 
     PrepareJobRequest:
       type: object
@@ -780,11 +1023,15 @@ components:
 
     AnalyzerSummary:
       type: object
-      required: [kind, verdict, reportHashSha256, issuedAt]
+      required: [kind, engineVersion, rulesetHash, verdict, reportHashSha256, issuedAt]
       additionalProperties: false
       properties:
         kind:
           $ref: "#/components/schemas/AnalyzerKind"
+        engineVersion:
+          type: string
+        rulesetHash:
+          $ref: "#/components/schemas/SHA256Hex"
         verdict:
           $ref: "#/components/schemas/Verdict"
         reportHashSha256:
@@ -894,6 +1141,7 @@ components:
         - commitSha
         - sourceDigestSha256
         - sbomHashSha256
+        - sbomVerdict
         - vendoredCodeDetected
         - overallVerdict
         - analyzers
@@ -919,6 +1167,8 @@ components:
           $ref: "#/components/schemas/SHA256Hex"
         sbomHashSha256:
           $ref: "#/components/schemas/SHA256Hex"
+        sbomVerdict:
+          $ref: "#/components/schemas/Verdict"
         vendoredCodeDetected:
           type: boolean
         overallVerdict:
@@ -951,6 +1201,7 @@ components:
         - issuedAt
         - expiresAt
         - revoked
+        - needsReverification
       additionalProperties: false
       properties:
         certHashSha256:
@@ -991,6 +1242,10 @@ components:
         revocationTxHash:
           type: string
           pattern: "^0x[0-9a-f]{64}$"
+        needsReverification:
+          type: boolean
+        reverificationReason:
+          type: string
 
     CertificateListResponse:
       type: object

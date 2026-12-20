@@ -12,6 +12,9 @@ import (
 	"eth-adam/services/pkg/validate"
 )
 
+// maxCertificateValidity enforces the 90-day (3-month) maximum certificate lifetime.
+const maxCertificateValidity = 90 * 24 * time.Hour
+
 var requiredAnalyzers = []schema.AnalyzerKind{
 	schema.AnalyzerSAST,
 	schema.AnalyzerDAST,
@@ -76,15 +79,24 @@ func validateCertificatePayload(req schema.MonitorEnforceRequest) error {
 	if doc.SourceDigestSHA256 != req.Job.SourceDigestSHA256 || doc.SBOMHashSHA256 != req.SBOMHashSHA256 {
 		return errors.New("certificate sourceDigest or sbomHash mismatch")
 	}
+	if doc.SBOMVerdict != schema.VerdictPass {
+		return fmt.Errorf("certificate sbomVerdict is %s (PASS required)", doc.SBOMVerdict)
+	}
 	if doc.OverallVerdict != schema.VerdictPass {
 		return fmt.Errorf("certificate overallVerdict is %s (PASS required)", doc.OverallVerdict)
+	}
+	if !doc.ExpiresAt.After(doc.IssuedAt) {
+		return errors.New("certificate expiresAt must be after issuedAt")
+	}
+	if doc.ExpiresAt.Sub(doc.IssuedAt) > maxCertificateValidity {
+		return errors.New("certificate validity exceeds 90 days maximum")
 	}
 	return nil
 }
 
 // EnforceSafety applica la proprietà formale di Safety prima di qualunque ancoraggio su Besu:
-// nessuna certificazione può avvenire senza 3 attestazioni firmate PASS (SAST+DAST+LLM),
-// certRawJson/certHash e sbomHash coerenti con i digest del job, prova ZK valida e finestra temporale non scaduta.
+// nessuna certificazione può avvenire senza sbomVerdict PASS, 3 attestazioni firmate PASS (SAST+DAST+LLM),
+// certRawJson/certHash e sbomHash coerenti con i digest del job, prova ZK valida e finestra temporale <= 90 giorni.
 // Invariante non-override (AC-INT-CERT-01): un verdetto PASS dell'LLM non può mai
 // sovrascrivere un FAIL deterministico della SAST o di qualsiasi altro analizzatore.
 func EnforceSafety(
@@ -101,6 +113,9 @@ func EnforceSafety(
 	}
 	if err := validate.SHA256Hex(job.SourceDigestSHA256); err != nil {
 		return fmt.Errorf("invalid job source digest: %w", err)
+	}
+	if req.SBOMVerdict != schema.VerdictPass {
+		return fmt.Errorf("sbomVerdict is %s (PASS required)", req.SBOMVerdict)
 	}
 	if !now.Before(job.ExpiresAt) {
 		return errors.New("certificate expiration timestamp already elapsed")

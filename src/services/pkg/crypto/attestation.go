@@ -31,9 +31,11 @@ func CommitSHAToBytes32Hex(commitSHA string) (string, error) {
 func canonicalAttestationPayload(a schema.AnalyzerAttestation) []byte {
 	// Fixed field order with length/newline separation avoids ambiguity across encodings.
 	msg := fmt.Sprintf(
-		"%s\n%s\n%s\n%s\n%s\n%s\n%s",
+		"%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s",
 		a.JobID,
 		a.Kind,
+		a.EngineVersion,
+		a.RulesetHash,
 		a.CommitSHA,
 		a.SourceDigest,
 		a.Verdict,

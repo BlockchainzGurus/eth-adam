@@ -102,7 +102,7 @@ jobs:
         working-directory: src/contracts
         run: |
           if [ ! -d lib/forge-std ]; then
-            forge install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts primus-labs/zktls-contracts
+            forge install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts
           fi
           forge fmt --check
           forge build
@@ -129,16 +129,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Lint, security scan, compile, and audit dependencies
-        working-directory: src/services/zk-prover
+      - name: Lint, security scan, compile, and audit dependencies (zk-prover & zk-notary)
         run: |
           python -m pip install --upgrade pip
           pip install ruff bandit pip-audit
-          ruff check .
-          ruff format --check .
-          bandit -r app
-          python -m py_compile app/main.py
-          pip-audit -r requirements.txt
+          for svc in src/services/zk-prover src/services/zk-notary; do
+            (
+              cd "${svc}"
+              ruff check .
+              ruff format --check .
+              bandit -r app
+              python -m py_compile app/main.py
+              pip-audit -r requirements.txt
+            )
+          done
 
   web-frontend:
     name: web-frontend
@@ -168,7 +172,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run shellcheck on shell scripts
-        run: shellcheck deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh src/contracts/*.sh src/services/zk-prover/*.sh .githooks/*
+        run: shellcheck deploy/scripts/*.sh deploy/postgres/*.sh scripts/*.sh src/contracts/*.sh src/services/zk-prover/*.sh src/services/zk-notary/*.sh .githooks/*
 
       - name: Lint contracts deployer Dockerfile
         uses: hadolint/hadolint-action@v3.1.0
@@ -180,6 +184,12 @@ jobs:
         uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: src/services/go.Dockerfile
+          config: .hadolint.yaml
+
+      - name: Lint sbom-gen Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/services/sbom-gen/Dockerfile
           config: .hadolint.yaml
 
       - name: Lint SAST analyzer Dockerfile
@@ -204,6 +214,12 @@ jobs:
         uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: src/services/zk-prover/Dockerfile
+          config: .hadolint.yaml
+
+      - name: Lint zk-notary Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: src/services/zk-notary/Dockerfile
           config: .hadolint.yaml
 
       - name: Lint web Dockerfile

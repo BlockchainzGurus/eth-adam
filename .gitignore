@@ -49,8 +49,10 @@ src/web/node_modules/
 src/web/.svelte-kit/
 src/web/build/
 
-# Python virtualenvs
+# Python virtualenvs & tool caches
 .venv/
+.ruff_cache/
+.pytest_cache/
 
 # IDEs
 .idea

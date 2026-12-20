@@ -29,6 +29,22 @@ services:
         - action: rebuild
           path: ../src/web/package.json
 
+  zk-notary:
+    read_only: false
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - DEV_RELOAD=1
+    develop:
+      watch:
+        - action: sync
+          path: ../src/services/zk-notary/app
+          target: /app/app
+          ignore:
+            - __pycache__/
+            - "*.pyc"
+        - action: rebuild
+          path: ../src/services/zk-notary/requirements.txt
+
   zk-prover:
     read_only: false
     environment:

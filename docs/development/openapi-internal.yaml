@@ -221,6 +221,133 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /v1/auth/webauthn/register/begin:
+    post:
+      tags: [AuthInternal]
+      operationId: internalBeginWebAuthnRegister
+      summary: Avvia registrazione Passkey WebAuthn/FIDO2 per `userId`
+      servers:
+        - url: https://auth:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              additionalProperties: false
+              properties:
+                userId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Opzioni `PublicKeyCredentialCreationOptions`
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/auth/webauthn/register/finish:
+    post:
+      tags: [AuthInternal]
+      operationId: internalFinishWebAuthnRegister
+      summary: Completa registrazione Passkey ed eleva `sessions.aal` a `AAL2`
+      servers:
+        - url: https://auth:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Credenziale registrata e sessione AAL2
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifySessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/auth/webauthn/login/begin:
+    post:
+      tags: [AuthInternal]
+      operationId: internalBeginWebAuthnLogin
+      summary: Avvia login passwordless o step-up WebAuthn `AAL2`
+      servers:
+        - url: https://auth:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Opzioni `PublicKeyCredentialRequestOptions`
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/auth/webauthn/login/finish:
+    post:
+      tags: [AuthInternal]
+      operationId: internalFinishWebAuthnLogin
+      summary: Verifica asserzione WebAuthn ed emette/eleva sessione `AAL2`
+      servers:
+        - url: https://auth:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Autenticazione AAL2 completata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalLoginResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   # ============================================================================
   # 3.2 Verifier Service (https://verifier:8443, caller: gateway)
   # ============================================================================
@@ -533,7 +660,7 @@ paths:
     post:
       tags: [ZKProverInternal]
       operationId: internalGenerateZKProof
-      summary: Genera e verifica localmente la prova Zero-Knowledge (`ZKTLS_MODE=mock|primus`) dietro l'astrazione `ZKProver`
+      summary: Genera e verifica localmente la prova Zero-Knowledge (`ZKTLS_MODE=mock|tlsnotary`) dietro l'astrazione `ZKProver`
       servers:
         - url: https://zk-prover:8443
       security:
@@ -564,9 +691,88 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /v1/notarize:
+    post:
+      tags: [ZKProverInternal]
+      operationId: internalZKNotarize
+      summary: Stub Notary MPC-TLS locale (TLSNotary) invocato da `zk-prover` su `oracle-net` (Track 1)
+      servers:
+        - url: https://zk-notary:8443
+      security:
+        - internalMTLS: []
+          internalToken: []
+      x-allowed-client-cn: [zk-prover]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [job_id, commit_sha, source_digest, cert_hash, sbom_hash]
+              additionalProperties: false
+              properties:
+                job_id:
+                  type: string
+                commit_sha:
+                  $ref: "#/components/schemas/CommitSHA"
+                source_digest:
+                  $ref: "#/components/schemas/SHA256Hex"
+                cert_hash:
+                  $ref: "#/components/schemas/SHA256Hex"
+                sbom_hash:
+                  $ref: "#/components/schemas/SHA256Hex"
+      responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "501":
+          description: Stub Fase 0 — implementazione MPC-TLS in Track 1
+
   # ============================================================================
   # 3.8 Off-Chain Oracle (https://oracle:8443, callers: verifier, gateway)
   # ============================================================================
+  /v1/oracle/analyzers/sync:
+    post:
+      tags: [OracleInternal]
+      operationId: internalSyncAnalyzerVersions
+      summary: Riceve da `verifier` le coppie `(engineVersion, rulesetHash)` dei 4 motori, aggiorna `analyzer_versions`, marca `needs_reverification` e genera `developer_notifications`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [verifier]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [analyzers]
+              additionalProperties: false
+              properties:
+                analyzers:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/AnalyzerVersionInfo"
+      responses:
+        "200":
+          description: Versioni analizzatori sincronizzate
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  updated:
+                    type: integer
+                  notificationsCreated:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /v1/jobs:
     post:
       tags: [OracleInternal]
@@ -739,6 +945,120 @@ paths:
           $ref: "#/components/responses/BadGateway"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/certificates/lookup:
+    get:
+      tags: [OracleInternal]
+      operationId: internalLookupCertificateByRepoAndCommit
+      summary: Lookup fuori banda ristretto tramite `(repoUrl, commitSha)`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: repoUrl
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+            maxLength: 512
+        - name: commitSha
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/CommitSHA"
+      responses:
+        "200":
+          description: Certificato corrispondente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/notifications:
+    get:
+      tags: [OracleInternal]
+      operationId: internalListNotifications
+      summary: Elenca le notifiche in-app del `DEVELOPER`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: userId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: onlyUnread
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: Elenco notifiche
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationListResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/notifications/{notificationId}/read:
+    post:
+      tags: [OracleInternal]
+      operationId: internalMarkNotificationRead
+      summary: Marca una notifica in-app come letta verificando ownership `userId`
+      servers:
+        - url: https://oracle:8443
+      security:
+        - internalMTLS: []
+      x-allowed-client-cn: [gateway]
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              additionalProperties: false
+              properties:
+                userId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Notifica marcata come letta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeveloperNotification"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /v1/certificates:
     get:
@@ -1167,7 +1487,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     ServiceUnavailable:
-      description: Servizio o slot concorrente temporaneamente non disponibile (DB, credenziali Primus mancanti, coda DAST esaurita)
+      description: Servizio o slot concorrente temporaneamente non disponibile (DB, `ZK_NOTARY_ADDRESS` mancante in modalità `tlsnotary`, coda DAST esaurita)
       content:
         application/json:
           schema:
@@ -1178,6 +1498,10 @@ components:
     UserRole:
       type: string
       enum: [DEVELOPER, REQUESTER]
+
+    AuthAssuranceLevel:
+      type: string
+      enum: [AAL1, AAL2]
 
     JobState:
       type: string
@@ -1196,7 +1520,52 @@ components:
 
     AnalyzerKind:
       type: string
-      enum: [SAST, DAST, LLM]
+      enum: [SBOM, SAST, DAST, LLM]
+
+    AnalyzerVersionInfo:
+      type: object
+      required: [kind, engineVersion, rulesetHash, updatedAt]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/AnalyzerKind"
+        engineVersion:
+          type: string
+        rulesetHash:
+          $ref: "#/components/schemas/SHA256Hex"
+        updatedAt:
+          type: string
+          format: date-time
+
+    UnpinnedDependency:
+      type: object
+      required: [manifestPath, package, specifier]
+      additionalProperties: false
+      properties:
+        manifestPath:
+          type: string
+        package:
+          type: string
+        specifier:
+          type: string
+
+    CVEFinding:
+      type: object
+      required: [vulnerabilityId, packageName, installedVersion, severity]
+      additionalProperties: false
+      properties:
+        vulnerabilityId:
+          type: string
+        packageName:
+          type: string
+        installedVersion:
+          type: string
+        fixedVersion:
+          type: string
+        severity:
+          type: string
+        title:
+          type: string
 
     Verdict:
       type: string
@@ -1230,8 +1599,14 @@ components:
           type: string
         mode:
           type: string
-          enum: [mock, primus]
-          description: Presente solo su `zk-prover`
+          enum: [mock, tlsnotary, stub]
+          description: Presente su `zk-prover` (`mock|tlsnotary`) e `zk-notary` (`stub`)
+        engineVersion:
+          type: string
+          description: Presente sui 4 motori di analisi
+        rulesetHash:
+          $ref: "#/components/schemas/SHA256Hex"
+          description: Presente sui 4 motori di analisi
 
     ErrorResponse:
       type: object
@@ -1283,7 +1658,7 @@ components:
 
     UserProfile:
       type: object
-      required: [userId, username, email, role, active, createdAt]
+      required: [userId, username, email, role, aal, hasPasskey, active, createdAt]
       additionalProperties: false
       properties:
         userId:
@@ -1296,6 +1671,10 @@ components:
           format: email
         role:
           $ref: "#/components/schemas/UserRole"
+        aal:
+          $ref: "#/components/schemas/AuthAssuranceLevel"
+        hasPasskey:
+          type: boolean
         active:
           type: boolean
         createdAt:
@@ -1327,7 +1706,7 @@ components:
 
     VerifySessionResponse:
       type: object
-      required: [valid, user]
+      required: [valid, user, aal, hasPasskey]
       additionalProperties: false
       properties:
         valid:
@@ -1335,6 +1714,10 @@ components:
           const: true
         user:
           $ref: "#/components/schemas/UserProfile"
+        aal:
+          $ref: "#/components/schemas/AuthAssuranceLevel"
+        hasPasskey:
+          type: boolean
 
     # --- Verifier & Job Lifecycle Domain ---
     ResolveJobRequest:
@@ -1629,7 +2012,7 @@ components:
 
     SBOMDocument:
       type: object
-      required: [sbomHashSha256, formatCycloneDx, commitSha, vendoredCodeDetected, rawJson]
+      required: [sbomHashSha256, formatCycloneDx, commitSha, sbomVerdict, vendoredCodeDetected, rawJson]
       additionalProperties: false
       properties:
         sbomHashSha256:
@@ -1639,8 +2022,22 @@ components:
           example: "1.6"
         commitSha:
           $ref: "#/components/schemas/CommitSHA"
+        sbomVerdict:
+          $ref: "#/components/schemas/Verdict"
         vendoredCodeDetected:
           type: boolean
+        unpinnedDependencies:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnpinnedDependency"
+        cveFindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/CVEFinding"
+        engineVersion:
+          type: string
+        rulesetHash:
+          $ref: "#/components/schemas/SHA256Hex"
         rawJson:
           type: string
           contentEncoding: base64
@@ -1663,6 +2060,8 @@ components:
       required:
         - jobId
         - kind
+        - engineVersion
+        - rulesetHash
         - commitSha
         - sourceDigest
         - verdict
@@ -1675,6 +2074,10 @@ components:
           type: string
         kind:
           $ref: "#/components/schemas/AnalyzerKind"
+        engineVersion:
+          type: string
+        rulesetHash:
+          $ref: "#/components/schemas/SHA256Hex"
         commitSha:
           $ref: "#/components/schemas/CommitSHA"
         sourceDigest:
@@ -1693,11 +2096,15 @@ components:
 
     AnalyzerSummary:
       type: object
-      required: [kind, verdict, reportHashSha256, issuedAt]
+      required: [kind, engineVersion, rulesetHash, verdict, reportHashSha256, issuedAt]
       additionalProperties: false
       properties:
         kind:
           $ref: "#/components/schemas/AnalyzerKind"
+        engineVersion:
+          type: string
+        rulesetHash:
+          $ref: "#/components/schemas/SHA256Hex"
         verdict:
           $ref: "#/components/schemas/Verdict"
         reportHashSha256:
@@ -1933,7 +2340,7 @@ components:
       properties:
         mode:
           type: string
-          enum: [mock, primus]
+          enum: [mock, tlsnotary]
         attestation:
           type: object
           additionalProperties: true
@@ -1951,7 +2358,7 @@ components:
       properties:
         mode:
           type: string
-          enum: [mock, primus]
+          enum: [mock, tlsnotary]
         proofBytes:
           type: string
           contentEncoding: base64
@@ -2012,6 +2419,7 @@ components:
         - commitSha
         - sourceDigestSha256
         - sbomHashSha256
+        - sbomVerdict
         - vendoredCodeDetected
         - overallVerdict
         - analyzers
@@ -2037,6 +2445,8 @@ components:
           $ref: "#/components/schemas/SHA256Hex"
         sbomHashSha256:
           $ref: "#/components/schemas/SHA256Hex"
+        sbomVerdict:
+          $ref: "#/components/schemas/Verdict"
         vendoredCodeDetected:
           type: boolean
         overallVerdict:
@@ -2069,6 +2479,7 @@ components:
         - issuedAt
         - expiresAt
         - revoked
+        - needsReverification
       additionalProperties: false
       properties:
         certHashSha256:
@@ -2107,6 +2518,50 @@ components:
           $ref: "#/components/schemas/EVMHashHex"
         revocationTxHash:
           $ref: "#/components/schemas/EVMHashHex"
+        needsReverification:
+          type: boolean
+        reverificationReason:
+          type: string
+
+    DeveloperNotification:
+      type: object
+      required: [id, userId, certHashSha256, owner, repo, commitSha, reason, read, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        certHashSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        owner:
+          type: string
+        repo:
+          type: string
+        commitSha:
+          $ref: "#/components/schemas/CommitSHA"
+        reason:
+          type: string
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+
+    NotificationListResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeveloperNotification"
 
     CertificateListResponse:
       type: object
@@ -2154,7 +2609,7 @@ components:
 
     MonitorEnforceRequest:
       type: object
-      required: [job, certHashSha256, sbomHashSha256, certRawJson, attestations, proof]
+      required: [job, certHashSha256, sbomHashSha256, sbomVerdict, certRawJson, attestations, proof]
       additionalProperties: false
       properties:
         job:
@@ -2163,6 +2618,8 @@ components:
           $ref: "#/components/schemas/SHA256Hex"
         sbomHashSha256:
           $ref: "#/components/schemas/SHA256Hex"
+        sbomVerdict:
+          $ref: "#/components/schemas/Verdict"
         certRawJson:
           type: string
           contentEncoding: base64

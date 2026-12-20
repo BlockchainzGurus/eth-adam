@@ -16,8 +16,8 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 - **Trasporto & Proxy**: Caddy ([Caddyfile](../../deploy/proxy/Caddyfile)) termina HTTPS su `:8443`, applica `HSTS`, `CSP` stretta, `X-Frame-Options: DENY`, limita i payload (`1MB` su `/api/*`, `16KB` su `/rpc`) e instrada `/api/*` verso `gateway:8080`, `/rpc` verso `rpc-proxy:8546` (read-only su `besu-node-1:8545`), tutto il resto verso `web:3000`.
 - **Sessioni (`AC-INT-LOGIN-01`)**: cookie firmato `__Host-session` con attributi `Path=/; HttpOnly; Secure; SameSite=Strict`. Nessun JWT in `localStorage` o `sessionStorage`.
 - **Matrice RBAC Pubblica**:
-  - **`DEVELOPER`**: registrazione/login, gestione esclusiva dei propri job (`/api/v1/jobs*`), revoca dei propri certificati (`POST /api/v1/certificates/{certHash}/revoke`), ricerca e download certificati/SBOM.
-  - **`REQUESTER`**: registrazione/login, ricerca/download di certificati e SBOM sanitizzati (`/api/v1/certificates*`, anche per repository privati, privi di sorgenti/snippet/PAT) e verifica on-chain client-side via `/rpc`. Riceve **`403 FORBIDDEN`** su qualsiasi rotta `/api/v1/jobs*` e su `/revoke`.
+  - **`DEVELOPER`**: registrazione/login (`AAL1` password o `AAL2` WebAuthn Passkey), gestione esclusiva dei propri job (`/api/v1/jobs*`), notifiche in-app di ri-verifica (`/api/v1/notifications*`), revoca dei propri certificati (`POST /api/v1/certificates/{certHash}/revoke` — richiede obbligatoriamente **`AAL2`**, altrimenti `403 STEP_UP_REQUIRED`), ricerca ed elenco certificati.
+  - **`REQUESTER`**: può **esclusivamente** consultare e scaricare certificati e SBOM sanitizzati fornendo **URL canonico + commit SHA** (`GET /api/v1/certificates/lookup?repoUrl=...&commitSha=...`) oppure il `certHash` esatto (`/{certHash}`, `/{certHash}/metadata`, `/{certHash}/sbom`). Non può enumerare l'intero database (`GET /api/v1/certificates` riservato a `DEVELOPER`). Riceve **`403 FORBIDDEN`** su `/api/v1/jobs*`, `/api/v1/notifications*` e `/revoke`.
 - **Rate Limiting (`AC-EXT-CERT-04`)**: applicato nel `gateway` per-IP e per-sessione sugli endpoint esposti (`register`, `login`, `prepare`, `confirm`), restituendo HTTP `429 RATE_LIMITED`. Caddy applica i limiti di dimensione del body.
 - **Protezione CSRF / Fetch Metadata**: tutte le richieste mutanti (`POST`, `PUT`, `PATCH`, `DELETE`) su `/api/v1/*` (eccetto `/api/v1/auth/login` e `/api/v1/auth/register`) devono verificare l'header `Sec-Fetch-Site` (`same-origin` oppure `none` solo per test CLI non-browser) oltre alla validità della sessione.
 - **Gestione PAT GitHub**: il token `githubToken` opzionale viaggia **solo via HTTPS/mTLS in RAM**, non viene mai salvato su PostgreSQL né stampato nei log (`access log` o `internal-error`), e viene azzerato prima del dispatch ai worker di analisi.
@@ -35,7 +35,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 - **Verifica identità chiamante (Least Privilege)**: ogni servizio applica `mtls.RequireClientCN(allowedCNs, ...)` verificando che il `CommonName` del certificato client rientri tra i soli chiamanti autorizzati in matrice (fail-closed `403 FORBIDDEN`).
 - **Timeout HTTP configurabili**: [mtls.go](../../src/services/pkg/mtls/mtls.go) legge `HTTP_WRITE_TIMEOUT` (default `60s`) per supportare analisi lunghe (`sbom-gen`: `150s`, `sast-analyzer`: `210s`, `dast-analyzer`: `330s`, `llm-analyzer`: `150s`, `oracle`: `120s`).
 - **Correlazione**: `gateway` genera o propaga `X-Request-ID` (UUIDv4) verso tutti i microservizi.
-- **Healthcheck condiviso (`GET /healthz`)**: tutti i microservizi Go espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`); `zk-prover` espone `GET /healthz` su `:8443` (`{ "status": "ok", "service": "zk-prover", "mode": "mock|primus" }`).
+- **Healthcheck condiviso (`GET /healthz`)**: tutti i microservizi Go espongono automaticamente `GET /healthz` tramite `mtls.ServeService` (`{ "status": "ok", "service": "<serviceName>" }`, con `engineVersion` e `rulesetHash` sui 4 motori di analisi); `zk-prover` espone `GET /healthz` (`mode: "mock|tlsnotary"`) e `zk-notary` espone `GET /healthz` (`mode: "stub"`, `notary_address`).
 - **Sanitizzazione Input & Anti-SQLi (`CWE-89`)**: ogni body JSON viene decodificato con `http.MaxBytesReader`, validato tramite [validate.go](../../src/services/pkg/validate/validate.go) rifiutando byte nulli `\x00` e caratteri di controllo non ammessi, e salvato esclusivamente tramite query SQL parametrizzate (`pgx/v5`).
 
 ### 1.3 Tabella Codici Errore Standard
@@ -47,7 +47,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 | `400` | `INVALID_COMMIT_SHA` | `commitSha` non esattamente 40 caratteri esadecimali lowercase. |
 | `400` | `UNSAFE_INPUT` | Rilevati byte nulli (`\x00`) o caratteri di controllo non ammessi. |
 | `401` | `UNAUTHORIZED` | Credenziali errate o cookie `__Host-session` assente/scaduto. |
-| `403` | `FORBIDDEN` | Ruolo insufficiente (`DEVELOPER` richiesto), ownership violata, CN mTLS errato o CSRF fallito. |
+| `403` | `FORBIDDEN` / `STEP_UP_REQUIRED` | Ruolo insufficiente, ownership violata, CN mTLS errato, CSRF fallito oppure operazione critica (`/revoke`) tentata in `AAL1` (richiede step-up WebAuthn `AAL2`). |
 | `404` | `NOT_FOUND` | Job, certificato o SBOM inesistente. |
 | `409` | `CONFLICT` / `JOB_STATE_CONFLICT` / `SANDBOX_BUSY` | Utente già esistente, certificato già revocato, transizione di stato non valida o sandbox `dast-target` occupata. |
 | `412` | `SAFETY_VIOLATION` | Il Runtime Enforcement Monitor ha bloccato l'ancoraggio su Besu (solo interno `monitor <-> oracle`). |
@@ -56,7 +56,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo dei microserv
 | `429` | `RATE_LIMITED` | Superata la soglia di richieste per IP/sessione. |
 | `502` | `GUARDRAIL_ERROR` | Shieldstral non raggiungibile o risposta ambigua (*fail-closed*). |
 | `502` | `UPSTREAM_ERROR` | Errore su GitHub API, Besu o microservizio a valle. |
-| `503` | `SERVICE_UNAVAILABLE` | Dipendenza critica non pronta (DB, `zk-prover` senza credenziali in modalità `primus`). |
+| `503` | `SERVICE_UNAVAILABLE` | Dipendenza critica non pronta (DB, `zk-prover` senza `ZK_NOTARY_URL`/`ZK_NOTARY_ADDRESS` in modalità `tlsnotary`). |
 
 ---
 
@@ -70,18 +70,25 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 | `POST /api/v1/auth/register` | Pubblica | Registra `DEVELOPER` o `REQUESTER`; verifica HIBP k-anonymity + Argon2id. | `201`, `400`, `409`, `422`, `429`, `503` |
 | `POST /api/v1/auth/login` | Pubblica | Verifica password, scrive `auth_audit_log`, imposta `__Host-session`. | `200`, `400`, `401`, `429`, `503` |
 | `POST /api/v1/auth/logout` | Cookie + CSRF (`ALL`) | Invalida sessione su Identity DB e azzera `__Host-session`. | `204`, `401`, `403` |
-| `GET /api/v1/auth/me` | Cookie (`ALL`) | Profilo e ruolo dell'utente autenticato. | `200`, `401` |
+| `GET /api/v1/auth/me` | Cookie (`ALL`) | Profilo, ruolo, `aal` (`AAL1\|AAL2`) e `hasPasskey` dell'utente autenticato. | `200`, `401` |
+| `POST /api/v1/auth/webauthn/register/begin` | Cookie + CSRF (`ALL`) | Inizia registrazione Passkey WebAuthn/FIDO2 (TPM/Secure Enclave). | `200`, `401`, `403` |
+| `POST /api/v1/auth/webauthn/register/finish` | Cookie + CSRF (`ALL`) | Completa registrazione Passkey ed eleva la sessione a `AAL2`. | `200`, `400`, `401`, `403` |
+| `POST /api/v1/auth/webauthn/login/begin` | Pubblica / Cookie (`ALL`) | Inizia login passwordless o step-up WebAuthn (`userVerification: required`). | `200`, `400`, `404` |
+| `POST /api/v1/auth/webauthn/login/finish` | Pubblica / Cookie (`ALL`) | Verifica asserzione TPM/Secure Enclave ed emette sessione `AAL2`. | `200`, `400`, `401` |
+| `GET /api/v1/notifications` | Cookie (`DEVELOPER`) | Elenca notifiche in-app di ri-verifica su aggiornamento analizzatori. | `200`, `401`, `403` |
+| `POST /api/v1/notifications/{notificationId}/read` | Cookie + CSRF (`DEVELOPER` owner) | Marca una notifica in-app come letta. | `200`, `401`, `403`, `404` |
 | `POST /api/v1/jobs/prepare` | Cookie + CSRF (`DEVELOPER`) | Canonizza `repoUrl`, risolve `commitSha` su GitHub (`githubToken` in RAM), crea job `AWAITING_CONFIRMATION` (`MC-CLU-CODE-01`). | `200`, `400`, `401`, `403`, `422`, `429`, `502`, `503` |
 | `POST /api/v1/jobs/{jobId}/confirm` | Cookie + CSRF (`DEVELOPER` owner) | Conferma `confirmedCommitSha` (+ `dastEntrypoint` opzionale) e avvia pipeline asincrona. | `202`, `400`, `401`, `403`, `404`, `409`, `429`, `502`, `503` |
 | `POST /api/v1/jobs/{jobId}/cancel` | Cookie + CSRF (`DEVELOPER` owner) | Annulla job in `AWAITING_CONFIRMATION` -> `REJECTED`. | `200`, `401`, `403`, `404`, `409` |
 | `GET /api/v1/jobs` | Cookie (`DEVELOPER`) | Elenco paginato a cursore dei job del `DEVELOPER` (`limit`, `cursor`, `state`). | `200`, `400`, `401`, `403` |
 | `GET /api/v1/jobs/{jobId}` | Cookie (`DEVELOPER` owner) | Stato corrente (`JobDetail`), verdetti analizzatori, `vendoredMatches`, `txHash`, `Retry-After`. | `200`, `401`, `403`, `404` |
-| `GET /api/v1/certificates` | Cookie (`DEVELOPER \| REQUESTER`) | Ricerca paginata certificati sanitizzati per `owner`/`repo`/`onlyValid` (`CertificateSummary`). | `200`, `400`, `401` |
+| `GET /api/v1/certificates/lookup` | Cookie (`DEVELOPER \| REQUESTER`) | Lookup fuori banda ristretto tramite query obbligatorie `repoUrl` + `commitSha`. | `200`, `400`, `401`, `404` |
+| `GET /api/v1/certificates` | Cookie (`DEVELOPER`) | Elenco paginato certificati del Developer (enumerazione chiusa per `REQUESTER`). | `200`, `400`, `401`, `403` |
 | `GET /api/v1/certificates/by-commit/{commitSha}` | Cookie (`DEVELOPER \| REQUESTER`) | Ricerca paginata certificati associati a un commit SHA immutabile. | `200`, `400`, `401` |
 | `GET /api/v1/certificates/{certHash}` | Cookie (`DEVELOPER \| REQUESTER`) | Scarica byte JSON canonici immutabili del `CertificateDocument` + header `X-Content-SHA256`. | `200`, `400`, `401`, `404` |
 | `GET /api/v1/certificates/{certHash}/metadata` | Cookie (`DEVELOPER \| REQUESTER`) | Restituisce `CertificateSummary` con stato dinamico (`revoked`, `txHash`, `revocationTxHash`, `expiresAt`). | `200`, `400`, `401`, `404` |
 | `GET /api/v1/certificates/{certHash}/sbom` | Cookie (`DEVELOPER \| REQUESTER`) | Scarica byte JSON CycloneDX canonici della SBOM + header `X-Content-SHA256`. | `200`, `400`, `401`, `404` |
-| `POST /api/v1/certificates/{certHash}/revoke` | Cookie + CSRF (`DEVELOPER` owner) | Revoca certificato su DB + `revokeCertificate()` on-chain via `oracle -> monitor`. | `200`, `400`, `401`, `403`, `404`, `409`, `502` |
+| `POST /api/v1/certificates/{certHash}/revoke` | Cookie + CSRF (`DEVELOPER` owner + **`AAL2`**) | Revoca certificato su DB + `revokeCertificate()` on-chain via `oracle -> monitor`; `403 STEP_UP_REQUIRED` se sessione solo `AAL1`. | `200`, `400`, `401`, `403`, `404`, `409`, `502` |
 
 ---
 
@@ -100,7 +107,8 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 - **`POST /v1/auth/logout`**
   - Request: `{ "sessionToken": "<opaque-token>" }` -> Response `204`.
 - **`POST /v1/auth/verify-session`**
-  - Request: `{ "sessionToken": "<opaque-token>" }` -> esegue `JOIN users` verificando `sessions.expires_at > NOW() AND users.active = TRUE` -> Response `200`: `{ "valid": true, "user": { ... } }` oppure `401 UNAUTHORIZED`.
+  - Request: `{ "sessionToken": "<opaque-token>" }` -> esegue `JOIN users` verificando `sessions.expires_at > NOW() AND users.active = TRUE` -> Response `200`: `{ "valid": true, "user": { ... }, "aal": "AAL1|AAL2", "hasPasskey": true }` oppure `401 UNAUTHORIZED`.
+- **WebAuthn (`AAL2`)**: `POST /v1/auth/webauthn/register/{begin,finish}`, `POST /v1/auth/webauthn/login/{begin,finish}` (caller: `gateway`).
 
 ### 3.2 `verifier` (`:8443`, rete `verifier-net`, caller ammessi: `gateway`)
 - **Timeout sync API**: `15s` (risoluzione GitHub) | **Max Body**: `64 KiB`
@@ -225,35 +233,11 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
   - Response `200`: `{ "attestation": AnalyzerAttestation, "injectionDetected": false, "guardrailScore": 0.04, "findings": [...], "rawReportJson": "<base64>" }`.
   - **Invariante non-override (`AC-INT-CERT-01`)**: `LLM` può confermare o aggravare il rischio (`PASS -> FAIL`), ma un `PASS` dell'LLM non può mai annullare un `FAIL` della SAST.
 
-### 3.7 `zk-prover` (`:8443`, rete `oracle-net`, caller ammessi: `oracle`)
-- **Implementazione corrente**: [app/main.py](../../src/services/zk-prover/app/main.py) + [entrypoint.sh](../../src/services/zk-prover/entrypoint.sh) (dietro astrazione `ZKProver`).
-- **Trasporto mTLS + Autenticazione chiamante (`X-Internal-Token`)**: espone HTTPS con verifica certificato client CA interna (`--ssl-cert-reqs 2`, certificati in `./certs/zk-prover/`) e verifica in tempo costante (`hmac.compare_digest`) l'header `X-Internal-Token` contro `ZK_PROVER_AUTH_KEY` (segreto iniettato esclusivamente in `oracle` e `zk-prover`), respingendo con `403 FORBIDDEN` qualsiasi altro servizio presente su `oracle-net` (es. `verifier` o `gateway`).
-- **Perimetro v1 repository privati e allineamento on-chain**: in modalità `primus`, `zkTLS` attesta i metadati commit su `api.github.com` per repository pubblici senza esporre PAT verso attestor terzi (`PrimusZKTLSAdapter.sol` attivo su Besu); per sviluppo locale offline e repository privati in v1 si utilizza `ZKTLS_MODE=mock` allineato a `MockZKVerifier.sol` su Besu (in attesa di `zkVM` locale self-hosted).
-- **Timeout**: `60s` (`primus`) / `5s` (`mock`)
-- **`POST /prove`** *(header `X-Internal-Token: <ZK_PROVER_AUTH_KEY>`, payload snake_case Python/Pydantic)*
-  - Request (`ProofRequest`):
-    ```json
-    {
-      "job_id": "job-001",
-      "owner": "univpm",
-      "repo": "demo",
-      "commit_sha": "0123456789abcdef0123456789abcdef01234567",
-      "source_digest": "<64-hex>",
-      "cert_hash": "<64-hex>",
-      "sbom_hash": "<64-hex>"
-    }
-    ```
-  - Response `200` (`ProofResponse`):
-    ```json
-    {
-      "mode": "mock",
-      "attestation": { "...": "..." },
-      "public_inputs_hex": "0x<64-hex>",
-      "data_hash_hex": "0x<64-hex>",
-      "valid_locally": true
-    }
-    ```
-  - Errori: `403` se `X-Internal-Token` assente/errato, `500` se `ZKTLS_MODE` non valido, `503` se `REQUIRE_INTERNAL_AUTH=true` senza `ZK_PROVER_AUTH_KEY` o se `ZKTLS_MODE=primus` senza `PRIMUS_APP_ID`/`PRIMUS_APP_SECRET`, `502` se `verify_attestation` locale fallisce.
+### 3.7 `zk-prover` & `zk-notary` (`:8443`, rete `oracle-net`, zero `egress-net`)
+- **Implementazione Fase 0**: [zk-prover/app/main.py](../../src/services/zk-prover/app/main.py) (caller: `oracle`) e stub [zk-notary/app/main.py](../../src/services/zk-notary/app/main.py) (caller: `zk-prover`), entrambi con mTLS (`--ssl-cert-reqs 2`) e `X-Internal-Token` (`hmac.compare_digest` contro `ZK_PROVER_AUTH_KEY`).
+- **Modalità**: `ZKTLS_MODE=mock` (sviluppo locale con `MockZKVerifier.sol`) | `ZKTLS_MODE=tlsnotary` (MPC-TLS 2PC locale verso `zk-notary` sui risultati di verifica cachati su `oracle-net`, con `TLSNotaryZKTLSAdapter.sol`, valido per repository pubblici e privati).
+- **`zk-prover` — `POST /prove`**: restituisce `ProofResponse` in `mock`; verifica `ZK_NOTARY_URL`/`ZK_NOTARY_ADDRESS` (`503` se mancanti) e restituisce `501` in `tlsnotary` (handshake da completare in Track 1).
+- **`zk-notary` — `POST /v1/notarize`**: stub Fase 0 (`501 Not Implemented`, implementazione MPC-TLS in Track 1).
 
 ### 3.8 `oracle` (`:8443`, reti `oracle-net` + `cert-net`, caller ammessi: `verifier`, `gateway`)
 - **Timeout**: `120s` (`HTTP_WRITE_TIMEOUT=120s`) | **Max Body**: `10 MiB` (contiene SBOM CycloneDX)
@@ -278,7 +262,11 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
   - `GET /v1/certificates/{certHash}/metadata` -> `CertificateSummary` (stato corrente DB/chain).
   - `GET /v1/certificates/{certHash}/sbom` -> byte JSON CycloneDX canonici (`sboms.raw_json`).
   - `POST /v1/certificates/{certHash}/revoke` -> verifica ownership `userId` sul job associato -> chiama `monitor /v1/monitor/revoke` -> aggiorna su `certificate-db` `certificates` (`revoked = true`, `revoked_at`, `revocation_reason`, `revocation_tx_hash`, `revoked_by`) e `jobs.state = 'REVOKED'`.
-- **Background Watchdog / Reaper**: `oracle` esegue un ticker periodico su `certificate-db` per transizionare in `REJECTED` i job rimasti in `AWAITING_CONFIRMATION` oltre `CONFIRMATION_TTL`, applicare `EnforceGuarantee` (`MONITOR_ANALYSIS_TIMEOUT`) sui job non terminali scaduti e marcare `CERTIFIED -> EXPIRED` quando `NOW() >= expires_at`.
+- **Background Watchdog / Reaper**: `oracle` esegue un ticker periodico su `certificate-db` per transizionare in `REJECTED` i job rimasti in `AWAITING_CONFIRMATION` oltre `CONFIRMATION_TTL`, applicare `EnforceGuarantee` (`MONITOR_ANALYSIS_TIMEOUT`) sui job non terminali scaduti e marcare `CERTIFIED -> EXPIRED` quando `NOW() >= expires_at` (durata massima **90 giorni**).
+- **Endpoint aggiuntivi `oracle` (Fase 0)**:
+  - `POST /v1/oracle/analyzers/sync` (caller: `verifier`): riceve `[{ kind, engineVersion, rulesetHash }]` raccolti dai 4 analizzatori su `verifier-net`, aggiorna `analyzer_versions`, marca off-chain `certificates.needs_reverification = TRUE` + `reverification_reason` sui certificati attivi senza alterare `raw_json` né revocare on-chain, e inserisce righe in `developer_notifications`.
+  - `GET /v1/certificates/lookup?repoUrl=...&commitSha=...` (caller: `gateway`): lookup ristretto fuori banda.
+  - `GET /v1/notifications` e `POST /v1/notifications/{notificationId}/read` (caller: `gateway`): lettura e acknowledgement notifiche in-app del Developer.
 
 ### 3.9 `monitor` (`:8443`, reti `oracle-net` + `chain-net`, caller ammessi: `oracle`)
 - **Timeout**: `60s` (`HTTP_WRITE_TIMEOUT=60s`) | **Max Body**: `512 KiB`
@@ -320,7 +308,7 @@ Smart contract: [CertificateRegistry.sol](../../src/contracts/src/CertificateReg
 ### 4.2 Metodi On-Chain
 - `registerCertificate(bytes32 certHash, bytes32 sbomHash, bytes32 commitHash, bytes32 sourceDigest, uint64 expiresAt, bytes proof, bytes publicInputs)` — solo `ORACLE_ROLE`, `whenNotPaused`; lega `(certHash, sbomHash, commitHash, sourceDigest, publicInputs)` prima di chiamare `zkVerifier.verify(...)`.
 - `revokeCertificate(bytes32 certHash, string reason)` — solo `REVOKER_ROLE`.
-- `setZKVerifier(address newVerifier)` — solo `DEFAULT_ADMIN_ROLE` (migrazione `PrimusZKTLSAdapter` -> `ZKVMVerifierAdapter`).
+- `setZKVerifier(address newVerifier)` — solo `DEFAULT_ADMIN_ROLE` (migrazione `TLSNotaryZKTLSAdapter` -> eventuale `ZKVMVerifierAdapter`).
 - `pause()` / `unpause()` — solo `PAUSER_ROLE`.
 - `isValid(bytes32 certHash) view returns (bool)` — verifica `exists && !revoked && block.timestamp < expiresAt` (`MC-CLU-CERT-02`).
 - `getCertificate(bytes32 certHash) view returns (CertificateRecord)` — restituisce `{ certHash, sbomHash, commitHash, sourceDigest, issuer, issuedAt, expiresAt, revoked, exists }` (`CertificateNotFound` se assente).
@@ -342,7 +330,7 @@ Implementato in [verify.ts](../../src/web/src/lib/blockchain/verify.ts):
 
 | Area / Membro | Produce (Server / Contratto) | Consuma (Client / Dipendenza) | Stub locale consigliato durante lo sviluppo |
 | :--- | :--- | :--- | :--- |
-| **1. Blockchain & ZK** | `CertificateRegistry.sol`, `IZKVerifier`, `zk-prover` (`POST /prove`) | Besu QBFT (`:8545`), `ZKTLS_MODE=mock \| primus` | `MockZKVerifier` + `ZKTLS_MODE=mock` |
+| **1. Blockchain & ZK** | `CertificateRegistry.sol` (90gg), `TLSNotaryZKTLSAdapter.sol`, `zk-prover`, `zk-notary` | Besu QBFT (`:8545`), `ZKTLS_MODE=mock \| tlsnotary` | `MockZKVerifier` + `ZKTLS_MODE=mock` |
 | **2. Auth, Gateway, RPC Proxy & Web** | `auth` (`:8443`), `gateway` (`/api/v1/*`), `rpc-proxy` (`:8546`), UI Svelte 5 + `viem` | `identity-db`, `verifier`, `oracle`, `/rpc` (`rpc-proxy`) | Mock HTTP su `verifier/oracle` per provare UI login, submit e verifica |
 | **3. Verifier, SBOM & Analizzatori** | `verifier`, `sbom-gen`, `sast`, `dast`, `dast-target`, `llm` (+ Shieldstral) | GitHub HTTPS, Gemini API, `oracle` (`POST /v1/jobs`, `PATCH /v1/jobs/{id}`, `POST /v1/oracle/attest`) | Mock HTTP OpenAI per Shieldstral (come in [guardrail_test.go](../../src/services/analyzers/llm/guardrail_test.go)) |
 | **4. Oracle, Monitor & PRISM** | `oracle` (incl. watchdog/reaper), `monitor` (`enforce` + `revoke`), `docs/formal/*.pm` | `certificate-db`, `zk-prover`, `CertificateRegistry.sol` | Fixture firmate Ed25519 in Go (come in [enforcer_test.go](../../src/services/monitor/enforcer_test.go)) |

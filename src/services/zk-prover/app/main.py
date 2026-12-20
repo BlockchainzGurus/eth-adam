@@ -1,18 +1,18 @@
-"""Microservizio isolato dietro l'interfaccia ZKProver (v1: Primus zktls-py-sdk)."""
+"""Microservizio isolato dietro l'interfaccia ZKProver (v1: mock | tlsnotary locale)."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import os
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="eth-adam zk-prover", version="0.1.0")
+app = FastAPI(title="eth-adam zk-prover", version="0.2.0")
 _UNSET_PLACEHOLDER = "CHANGE_ME_ZK_PROVER_AUTH_KEY"
+_ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
 
 def verify_oracle_caller(
@@ -75,7 +75,7 @@ async def generate_proof(req: ProofRequest) -> ProofResponse:
     binding_digest = hashlib.sha256(binding_raw.encode()).hexdigest()
 
     if mode == "mock":
-        # Modalita' sviluppo senza credenziali Primus:
+        # Modalita' sviluppo locale offline:
         # usare SOLO con MockZKVerifier su rete dev Besu.
         return ProofResponse(
             mode="mock",
@@ -91,54 +91,23 @@ async def generate_proof(req: ProofRequest) -> ProofResponse:
             valid_locally=True,
         )
 
-    if mode != "primus":
-        raise HTTPException(status_code=500, detail="Unsupported ZKTLS_MODE")
-
-    app_id = os.getenv("PRIMUS_APP_ID", "")
-    app_secret = os.getenv("PRIMUS_APP_SECRET", "")
-    if not app_id or not app_secret:
+    if mode == "tlsnotary":
+        notary_url = os.getenv("ZK_NOTARY_URL", "https://zk-notary:8443").strip()
+        notary_address = os.getenv("ZK_NOTARY_ADDRESS", "").strip()
+        if not notary_url or not notary_address or notary_address.lower() == _ZERO_ADDRESS:
+            raise HTTPException(
+                status_code=503,
+                detail="ZK_NOTARY_URL e ZK_NOTARY_ADDRESS obbligatori quando ZKTLS_MODE=tlsnotary",
+            )
         raise HTTPException(
-            status_code=503,
-            detail="PRIMUS_APP_ID e PRIMUS_APP_SECRET obbligatori quando ZKTLS_MODE=primus",
+            status_code=501,
+            detail=(
+                "Modalita' tlsnotary predisposta in Fase 0: "
+                "handshake MPC-TLS 2PC verso zk-notary da implementare in Track 1"
+            ),
         )
 
-    try:
-        from zktls import NodeWrapper  # type: ignore[import-untyped]
-    except ImportError as exc:
-        raise HTTPException(status_code=500, detail=f"zktls-py-sdk non disponibile: {exc}") from exc
-
-    wrapper = NodeWrapper()
-    await wrapper.init(app_id, app_secret)
-
-    # Nota v1: zkTLS verso api.github.com attesta repository pubblici
-    # senza esporre PAT su terze parti.
-    request_cfg = {
-        "url": f"https://api.github.com/repos/{req.owner}/{req.repo}/commits/{req.commit_sha}",
-        "header": {"Accept": "application/vnd.github+json", "User-Agent": "eth-adam-zktls"},
-        "method": "GET",
-        "body": "",
-    }
-    response_resolves = [
-        {"keyName": "sha", "parseType": "string", "parsePath": "$.sha"},
-        {"keyName": "tree_sha", "parseType": "string", "parsePath": "$.commit.tree.sha"},
-    ]
-
-    attestation = await wrapper.start_attestation(
-        request=request_cfg,
-        response_resolves=response_resolves,
-    )
-    verified = await wrapper.verify_attestation(attestation)
-    if not verified:
-        raise HTTPException(status_code=502, detail="Verifica locale attestazione zkTLS fallita")
-
-    # Nota implementazione Primus: PrimusZKTLSAdapter.sol verifica
-    # keccak256(bytes(attestation.data)); popolare data_hash_hex con
-    # keccak256(attestation["data"]) e codificare proof come ABI Attestation.
-    att_hash = hashlib.sha256(json.dumps(attestation, sort_keys=True).encode()).hexdigest()
-    return ProofResponse(
-        mode="primus",
-        attestation=attestation,
-        public_inputs_hex="0x" + att_hash,
-        data_hash_hex="0x" + att_hash,
-        valid_locally=True,
+    raise HTTPException(
+        status_code=500,
+        detail="Unsupported ZKTLS_MODE: expected 'mock' or 'tlsnotary'",
     )

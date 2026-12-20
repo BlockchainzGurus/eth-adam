@@ -6,7 +6,7 @@ ARG SERVICE
 RUN test -n "${SERVICE}"
 
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY pkg ./pkg
 COPY . .
 

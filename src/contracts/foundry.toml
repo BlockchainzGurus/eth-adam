@@ -10,7 +10,6 @@ via_ir = false
 
 remappings = [
     "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
-    "@primuslabs/zktls-contracts/=lib/zktls-contracts/src/",
     "forge-std/=lib/forge-std/src/"
 ]
 

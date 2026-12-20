@@ -118,4 +118,43 @@ contract CertificateRegistryTest is Test {
         vm.expectRevert(CertificateRegistry.ZeroHash.selector);
         registry.registerCertificate(bytes32(0), sbomHash, commitHash, sourceDigest, expiresAt, hex"01", hex"02");
     }
+
+    function testAcceptsExactMaxValidityDuration() public {
+        bytes32 certHash = keccak256("cert-90d");
+        uint64 maxDuration = registry.MAX_VALIDITY_DURATION();
+        assertEq(maxDuration, 90 days);
+        uint64 expiresAt = uint64(block.timestamp + maxDuration);
+
+        vm.prank(oracle);
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"01", hex"02"
+        );
+        assertTrue(registry.isValid(certHash));
+    }
+
+    function testRejectsExpirationBeyond90Days() public {
+        bytes32 certHash = keccak256("cert-90d-plus-1");
+        uint64 expiresAt = uint64(block.timestamp + 90 days + 1);
+
+        vm.prank(oracle);
+        vm.expectRevert(
+            abi.encodeWithSelector(CertificateRegistry.InvalidExpiration.selector, expiresAt, block.timestamp)
+        );
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"01", hex"02"
+        );
+    }
+
+    function testRejectsPastOrCurrentExpiration() public {
+        bytes32 certHash = keccak256("cert-expired");
+        uint64 expiresAt = uint64(block.timestamp);
+
+        vm.prank(oracle);
+        vm.expectRevert(
+            abi.encodeWithSelector(CertificateRegistry.InvalidExpiration.selector, expiresAt, block.timestamp)
+        );
+        registry.registerCertificate(
+            certHash, keccak256("s"), keccak256("c"), keccak256("d"), expiresAt, hex"01", hex"02"
+        );
+    }
 }
