@@ -125,7 +125,7 @@ jobs:
         working-directory: src/services
         run: cargo test --locked --release --workspace
 
-      - name: Test prova Noir reale su fixture (artefatti precompilati)
+      - name: Prepara artefatti Noir (HOME isolata solo per i tool Noir)
         env:
           HOME: ${{ runner.temp }}/noir-tools/home
           NARGO_HOME: ${{ runner.temp }}/noir-tools/home/nargo
@@ -141,8 +141,13 @@ jobs:
           ln -sf "${RUNNER_TEMP}/noir-out/vk" "${RUNNER_TEMP}/noir-test-dir/vk"
           ln -sf "${RUNNER_TEMP}/noir-out/vk_hash" "${RUNNER_TEMP}/noir-test-dir/vk_hash"
           ln -sf "${RUNNER_TEMP}/noir-tools/crs" "${RUNNER_TEMP}/noir-test-dir/crs"
-          NOIR_TEST_ARTIFACT_DIR="${RUNNER_TEMP}/noir-test-dir" \
-            cargo test --manifest-path src/services/Cargo.toml --locked --release -p zk-prover \
+
+      - name: Test prova Noir reale su fixture (artefatti precompilati)
+        working-directory: src/services
+        env:
+          NOIR_TEST_ARTIFACT_DIR: ${{ runner.temp }}/noir-test-dir
+        run: |
+          cargo test --locked --release -p zk-prover \
             noir::tests::real_fixture_proof_succeeds_and_matches_request -- --ignored --exact
 
       - name: Audit dipendenze Rust (cargo-audit 0.23.0, eccezioni in src/services/.cargo/audit.toml)
