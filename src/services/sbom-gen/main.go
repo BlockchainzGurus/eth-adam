@@ -1,28 +1,47 @@
+// Command sbom-gen builds the CycloneDX SBOM of a snapshot, checks that its dependencies are pinned,
+// flags vendored code and scans the SBOM for known vulnerabilities, without network access.
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
+	"os"
+	"time"
 
-	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/mtls"
 )
 
+const serviceName = "sbom-gen"
+
+// routes exposes the generation route, restricted to the verifier. /healthz is added by pkg/mtls.
+func (s *service) routes(useMTLS bool) *http.ServeMux {
+	var generate http.Handler = http.HandlerFunc(s.handleGenerate)
+	if useMTLS {
+		generate = mtls.RequireClientCN([]string{"verifier"}, generate)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/sbom/generate", generate)
+	return mux
+}
+
 func main() {
-	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
 	useMTLS, err := mtls.RequireMTLSOrDevOverride()
 	if err != nil {
-		log.Fatalf("sbom-gen: %v", err)
+		log.Fatalf("%s: %v", serviceName, err)
 	}
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/sbom/generate", func(w http.ResponseWriter, _ *http.Request) {
-		// TODO: eseguire Syft/Trivy su snapshot RO, generare CycloneDX JSON,
-		// e lanciare vendored-code SHA-256 detector (AC-INT-SBOM-01).
-		apierr.WritePublic(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Generatore SBOM in fase di completamento.", nil)
-	})
-
-	if err := mtls.ServeService("sbom-gen", addr, useMTLS, mux); err != nil {
-		log.Fatalf("sbom-gen exited: %v", err)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	s, err := newService(ctx, os.Getenv, execRunner)
+	cancel()
+	if err != nil {
+		log.Fatalf("%s: %v", serviceName, err)
+	}
+	log.Printf("[%s] engineVersion=%s rulesetHash=%s", serviceName, s.engineVersion, s.rulesetHash)
+	if s.staleDB() {
+		log.Printf("[%s] WARNING: the Trivy database (%s) is older than %s: every verdict will be ERROR; rebuild the image",
+			serviceName, s.dbUpdatedAt.Format(time.RFC3339), s.dbMaxAge)
+	}
+	if err := mtls.ServeService(serviceName, mtls.EnvOrDefault("SERVICE_ADDR", ":8443"), useMTLS, s.routes(useMTLS)); err != nil {
+		log.Fatalf("%s exited: %v", serviceName, err)
 	}
 }

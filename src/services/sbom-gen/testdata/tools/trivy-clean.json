@@ -1,0 +1,29 @@
+{
+  "SchemaVersion": 2,
+  "Trivy": {
+    "Version": "0.77.0"
+  },
+  "ReportID": "01a29a50-67a7-7424-bf67-2b6da79e767d",
+  "CreatedAt": "2026-12-21T20:34:50.407272658Z",
+  "ArtifactName": "/tmp/sbom-3499514226/out/sbom.cdx.json",
+  "ArtifactType": "cyclonedx",
+  "Results": [
+    {
+      "Target": "Python",
+      "Class": "lang-pkgs",
+      "Type": "python-pkg",
+      "Packages": [
+        {
+          "ID": "six@1.16.0",
+          "Name": "six",
+          "Identifier": {
+            "PURL": "pkg:pypi/six@1.16.0",
+            "UID": "ba0210330f640a9f",
+            "BOMRef": "pkg:pypi/six@1.16.0"
+          },
+          "Version": "1.16.0"
+        }
+      ]
+    }
+  ]
+}

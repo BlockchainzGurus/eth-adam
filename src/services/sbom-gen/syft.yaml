@@ -1,0 +1,13 @@
+# Syft configuration of sbom-gen: a configuration file of the repository is never read.
+# Only the catalogers of the ecosystems the pre-flight understands run: fewer parsers read hostile files, and
+# anything else (a .jar, a Cargo.toml) is refused by the pre-flight instead of being silently skipped.
+check-for-app-update: false
+default-catalogers:
+  - python-package-cataloger
+  - javascript-lock-cataloger
+  - go-module-file-cataloger
+javascript:
+  include-dev-dependencies: true
+file:
+  metadata:
+    selection: none

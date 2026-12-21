@@ -1,0 +1,151 @@
+{
+ "ArtifactName": "/tmp/sbom-2127437913/out/sbom.cdx.json",
+ "ArtifactType": "cyclonedx",
+ "CreatedAt": "2026-12-21T20:34:46.982715389Z",
+ "ReportID": "01a29a50-5a46-7ae4-9748-114eb44575d9",
+ "Results": [
+  {
+   "Class": "lang-pkgs",
+   "Packages": [
+    {
+     "ID": "minimist@1.2.0",
+     "Identifier": {
+      "BOMRef": "pkg:npm/minimist@1.2.0",
+      "PURL": "pkg:npm/minimist@1.2.0",
+      "UID": "7aa6faf23f2c3c9d"
+     },
+     "Name": "minimist",
+     "Version": "1.2.0"
+    },
+    {
+     "ID": "web@1.0.0",
+     "Identifier": {
+      "BOMRef": "pkg:npm/web@1.0.0",
+      "PURL": "pkg:npm/web@1.0.0",
+      "UID": "c284847e4e43bb4c"
+     },
+     "Name": "web",
+     "Version": "1.0.0"
+    }
+   ],
+   "Target": "Node.js",
+   "Type": "node-pkg",
+   "Vulnerabilities": [
+    {
+     "FixedVersion": "1.2.6, 0.2.4",
+     "InstalledVersion": "1.2.0",
+     "PkgName": "minimist",
+     "Severity": "CRITICAL",
+     "Status": "fixed",
+     "Title": "Minimist <=1.2.5 is vulnerable to Prototype Pollution via file index.j ...",
+     "VulnerabilityID": "CVE-2021-44906"
+    },
+    {
+     "FixedVersion": "0.2.1, 1.2.3",
+     "InstalledVersion": "1.2.0",
+     "PkgName": "minimist",
+     "Severity": "MEDIUM",
+     "Status": "fixed",
+     "Title": "nodejs-minimist: prototype pollution allows adding or modifying properties of Object.prototype using a constructor or __proto__ payload",
+     "VulnerabilityID": "CVE-2020-7598"
+    }
+   ]
+  },
+  {
+   "Class": "lang-pkgs",
+   "Packages": [
+    {
+     "ID": "pyyaml@5.3",
+     "Identifier": {
+      "BOMRef": "pkg:pypi/pyyaml@5.3",
+      "PURL": "pkg:pypi/pyyaml@5.3",
+      "UID": "c3a9b575e5811cf"
+     },
+     "Name": "pyyaml",
+     "Version": "5.3"
+    },
+    {
+     "ID": "requests@2.19.0",
+     "Identifier": {
+      "BOMRef": "pkg:pypi/requests@2.19.0",
+      "PURL": "pkg:pypi/requests@2.19.0",
+      "UID": "34789043217be47c"
+     },
+     "Name": "requests",
+     "Version": "2.19.0"
+    }
+   ],
+   "Target": "Python",
+   "Type": "python-pkg",
+   "Vulnerabilities": [
+    {
+     "FixedVersion": "5.4",
+     "InstalledVersion": "5.3",
+     "PkgName": "pyyaml",
+     "Severity": "CRITICAL",
+     "Status": "fixed",
+     "Title": "PyYAML: incomplete fix for CVE-2020-1747",
+     "VulnerabilityID": "CVE-2020-14343"
+    },
+    {
+     "FixedVersion": "5.3.1",
+     "InstalledVersion": "5.3",
+     "PkgName": "pyyaml",
+     "Severity": "CRITICAL",
+     "Status": "fixed",
+     "Title": "PyYAML: arbitrary command execution through python/object/new when FullLoader is used",
+     "VulnerabilityID": "CVE-2020-1747"
+    },
+    {
+     "FixedVersion": "2.20.0",
+     "InstalledVersion": "2.19.0",
+     "PkgName": "requests",
+     "Severity": "HIGH",
+     "Status": "fixed",
+     "Title": "python-requests: Redirect from HTTPS to HTTP does not remove Authorization header",
+     "VulnerabilityID": "CVE-2018-18074"
+    },
+    {
+     "FixedVersion": "2.31.0",
+     "InstalledVersion": "2.19.0",
+     "PkgName": "requests",
+     "Severity": "MEDIUM",
+     "Status": "fixed",
+     "Title": "python-requests: Unintended leak of Proxy-Authorization header",
+     "VulnerabilityID": "CVE-2023-32681"
+    },
+    {
+     "FixedVersion": "2.32.0",
+     "InstalledVersion": "2.19.0",
+     "PkgName": "requests",
+     "Severity": "MEDIUM",
+     "Status": "fixed",
+     "Title": "requests: subsequent requests to the same host ignore cert verification",
+     "VulnerabilityID": "CVE-2024-35195"
+    },
+    {
+     "FixedVersion": "2.32.4",
+     "InstalledVersion": "2.19.0",
+     "PkgName": "requests",
+     "Severity": "MEDIUM",
+     "Status": "fixed",
+     "Title": "requests: Requests vulnerable to .netrc credentials leak via malicious URLs",
+     "VulnerabilityID": "CVE-2024-47081"
+    },
+    {
+     "FixedVersion": "2.33.0",
+     "InstalledVersion": "2.19.0",
+     "PkgName": "requests",
+     "Severity": "MEDIUM",
+     "Status": "fixed",
+     "Title": "requests: Requests: Security bypass due to predictable temporary file creation",
+     "VulnerabilityID": "CVE-2026-25645"
+    }
+   ]
+  }
+ ],
+ "SchemaVersion": 2,
+ "Trivy": {
+  "Version": "0.77.0"
+ }
+}
