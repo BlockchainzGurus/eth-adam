@@ -62,7 +62,18 @@ func (l *rateLimiter) allow(key string) bool {
 	defer l.mu.Unlock()
 
 	entry, ok := l.entries[key]
-	if !ok || !now.Before(entry.windowStart.Add(l.window)) {
+	if ok && !now.Before(entry.windowStart.Add(l.window)) {
+		// La chiave scaduta non occupa più spazio nel bounded map.
+		delete(l.entries, key)
+		ok = false
+	}
+	if !ok {
+		l.removeExpired(now)
+		if len(l.entries) >= maxRateKeys {
+			// Se tutte le entry sono attive non possiamo creare nuove chiavi:
+			// rifiutiamo fail-closed invece di lasciare crescere la mappa.
+			return false
+		}
 		entry = rateLimitEntry{windowStart: now}
 	}
 	if entry.count >= l.limit {
@@ -71,15 +82,16 @@ func (l *rateLimiter) allow(key string) bool {
 	}
 	entry.count++
 	l.entries[key] = entry
+	return true
+}
 
-	if len(l.entries) > maxRateKeys {
-		for k, candidate := range l.entries {
-			if !now.Before(candidate.windowStart.Add(l.window)) {
-				delete(l.entries, k)
-			}
+// removeExpired elimina le entry fuori finestra; va chiamato con l.mu bloccato.
+func (l *rateLimiter) removeExpired(now time.Time) {
+	for key, candidate := range l.entries {
+		if !now.Before(candidate.windowStart.Add(l.window)) {
+			delete(l.entries, key)
 		}
 	}
-	return true
 }
 
 func (s *gatewayServer) checkIPRateLimit(w http.ResponseWriter, r *http.Request) bool {
@@ -166,12 +178,13 @@ func clearSessionCookie(w http.ResponseWriter) {
 }
 
 func clientIP(r *http.Request) string {
-	// Caddy is the trusted edge proxy and appends X-Forwarded-For.
+	// Caddy è il proxy trusted e accoda l'IP del peer alla fine di
+	// X-Forwarded-For. Leggendo da destra non possiamo fidarci del primo
+	// valore, che un client potrebbe avere fornito arbitrariamente.
 	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		for _, part := range strings.Split(forwarded, ",") {
-			if ip := net.ParseIP(strings.TrimSpace(part)); ip != nil {
-				return ip.String()
-			}
+		parts := strings.Split(forwarded, ",")
+		if ip := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); ip != nil {
+			return ip.String()
 		}
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {

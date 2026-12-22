@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/schema"
@@ -256,7 +255,9 @@ func (s *gatewayServer) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *h
 		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Risposta non valida dal servizio identità.", nil)
 		return
 	}
-	setSessionCookie(w, sess.Token, time.Time{}, s.now())
+	// La registration eleva in-place la stessa sessione: il cookie già
+	// emesso al login conserva così la propria scadenza, invece di essere
+	// reimpostato come cookie di sola sessione senza Expires/Max-Age.
 	writeGatewayJSON(w, http.StatusOK, response.User)
 }
 

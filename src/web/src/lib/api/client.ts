@@ -35,6 +35,20 @@ export interface PrepareJobResult {
   state: 'AWAITING_CONFIRMATION';
 }
 
+export interface JobSummary {
+  jobId: string;
+  canonicalRepoUrl: string;
+  owner: string;
+  repo: string;
+  commitSha: string;
+  state: string;
+  createdAt: string;
+  certHashSha256?: string;
+  sbomHashSha256?: string;
+  sourceDigestSha256?: string;
+  expiresAt?: string;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -155,15 +169,58 @@ export async function stepUpWithPasskey(): Promise<UserProfile> {
   return finishWebAuthnLogin(begin, credential);
 }
 
-export async function prepareJob(repoUrl: string, commitSha?: string): Promise<PrepareJobResult> {
-  const body: { repoUrl: string; commitSha?: string } = { repoUrl };
+export async function prepareJob(
+  repoUrl: string,
+  commitSha?: string,
+  githubToken?: string
+): Promise<PrepareJobResult> {
+  const body: { repoUrl: string; commitSha?: string; githubToken?: string } = { repoUrl };
   const trimmedSha = commitSha?.trim();
   if (trimmedSha) {
     body.commitSha = trimmedSha.toLowerCase();
   }
+  // Il PAT viaggia solo nel body HTTPS in RAM e non viene mai persistito.
+  if (githubToken) {
+    body.githubToken = githubToken;
+  }
   return request<PrepareJobResult>('/api/v1/jobs/prepare', {
     method: 'POST',
     body: JSON.stringify(body)
+  });
+}
+
+export function confirmJob(
+  jobId: string,
+  confirmedCommitSha: string,
+  githubToken?: string,
+  dastEntrypoint?: string
+): Promise<JobSummary> {
+  const commit = confirmedCommitSha.trim().toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(commit)) {
+    return Promise.reject(new Error('Conferma un commit SHA di 40 caratteri esadecimali'));
+  }
+  const body: {
+    confirmedCommitSha: string;
+    githubToken?: string;
+    dastEntrypoint?: string;
+  } = { confirmedCommitSha: commit };
+  // Per i repository privati il token va ripassato: prepare non lo persiste.
+  if (githubToken) {
+    body.githubToken = githubToken;
+  }
+  if (dastEntrypoint?.trim()) {
+    body.dastEntrypoint = dastEntrypoint.trim();
+  }
+  return request<JobSummary>(`/api/v1/jobs/${encodeURIComponent(jobId)}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+}
+
+export function cancelJob(jobId: string): Promise<JobSummary> {
+  return request<JobSummary>(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+    body: '{}'
   });
 }
 

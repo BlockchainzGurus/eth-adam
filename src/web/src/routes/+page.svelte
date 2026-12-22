@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import {
     ApiError,
+    cancelJob,
+    confirmJob,
     getCurrentUser,
     loginUser,
     loginWithPasskey,
@@ -32,6 +34,8 @@
 
   let repoUrl = $state('');
   let commitSha = $state('');
+  let githubToken = $state('');
+  let dastEntrypoint = $state('');
   let prepared = $state<PrepareJobResult | null>(null);
 
   function errorText(err: unknown): string {
@@ -88,6 +92,8 @@
       await logoutUser();
       user = null;
       prepared = null;
+      githubToken = '';
+      dastEntrypoint = '';
       message = 'Sessione terminata.';
     });
   }
@@ -116,8 +122,37 @@
   async function handlePrepare(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     await perform(async () => {
-      prepared = await prepareJob(repoUrl, commitSha);
+      prepared = await prepareJob(repoUrl, commitSha, githubToken);
       message = `URL canonico pronto per conferma: ${prepared.canonicalRepoUrl}`;
+    });
+  }
+
+  async function handleConfirm(): Promise<void> {
+    await perform(async () => {
+      if (!prepared) return;
+      const result = await confirmJob(
+        prepared.jobId,
+        prepared.commitSha || commitSha,
+        githubToken,
+        dastEntrypoint
+      );
+      message = `Analisi avviata per il job ${result.jobId} (${result.state}).`;
+      prepared = null;
+      // Il PAT non viene mantenuto dopo il dispatch: per un nuovo job va
+      // reinserito deliberatamente dall'utente.
+      githubToken = '';
+      dastEntrypoint = '';
+    });
+  }
+
+  async function handleCancel(): Promise<void> {
+    await perform(async () => {
+      if (!prepared) return;
+      const result = await cancelJob(prepared.jobId);
+      message = `Job ${result.jobId} annullato (${result.state}).`;
+      prepared = null;
+      githubToken = '';
+      dastEntrypoint = '';
     });
   }
 </script>
@@ -155,7 +190,6 @@
             type="password"
             bind:value={password}
             autocomplete="current-password"
-            minlength="12"
             required
           />
         </div>
@@ -241,6 +275,17 @@
             bind:value={commitSha}
           />
         </div>
+        <div class="field">
+          <label for="github-token">Token GitHub (opzionale, repository privati)</label>
+          <input
+            id="github-token"
+            type="password"
+            bind:value={githubToken}
+            autocomplete="off"
+            maxlength="256"
+          />
+          <small>Il token viene usato solo in RAM e va ripassato alla conferma.</small>
+        </div>
         <button type="submit" disabled={busy}>Verifica Metadati Pre-Analisi</button>
       </form>
       {#if prepared}
@@ -249,6 +294,19 @@
           <p><strong>Owner:</strong> {prepared.owner} — <strong>Repo:</strong> {prepared.repo}</p>
           <p><strong>URL canonico:</strong> {prepared.canonicalRepoUrl}</p>
           <p><strong>Commit SHA:</strong> {prepared.commitSha || 'HEAD'}</p>
+          <div class="field">
+            <label for="dast-entrypoint">Entrypoint DAST (opzionale)</label>
+            <input
+              id="dast-entrypoint"
+              bind:value={dastEntrypoint}
+              maxlength="256"
+              placeholder="es. uvicorn app:app --port 8000"
+            />
+          </div>
+          <div class="actions">
+            <button type="button" onclick={handleConfirm} disabled={busy}>Conferma e avvia analisi</button>
+            <button type="button" class="secondary" onclick={handleCancel} disabled={busy}>Annulla job</button>
+          </div>
         </div>
       {/if}
     </section>

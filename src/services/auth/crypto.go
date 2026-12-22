@@ -12,6 +12,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -169,7 +170,18 @@ func CheckHIBP(ctx context.Context, client *http.Client, baseURL, password strin
 		return false, fmt.Errorf("HIBP returned unexpected status %d", resp.StatusCode)
 	}
 
-	scanner := bufio.NewScanner(io.LimitReader(resp.Body, maxHIBPBodyBytes))
+	// Leggo un byte oltre il limite per distinguere una risposta completa da
+	// una troncata: in caso di oversize l'esito deve essere un errore, mai
+	// "password non compromessa" per fail-open.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHIBPBodyBytes+1))
+	if err != nil {
+		return false, fmt.Errorf("read HIBP body: %w", err)
+	}
+	if len(body) > maxHIBPBodyBytes {
+		return false, errors.New("HIBP response exceeds size limit")
+	}
+
+	scanner := bufio.NewScanner(bytes.NewReader(body))
 	for scanner.Scan() {
 		linePrefix, countStr, ok := strings.Cut(strings.TrimSpace(scanner.Text()), ":")
 		if !ok || !strings.EqualFold(linePrefix, suffix) {

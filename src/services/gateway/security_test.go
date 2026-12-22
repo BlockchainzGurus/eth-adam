@@ -1,0 +1,110 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestWriteUpstreamErrorMasksJSONAndNormalizesStatus(t *testing.T) {
+	gateway := &gatewayServer{}
+	recorder := httptest.NewRecorder()
+	gateway.writeUpstreamError(recorder, http.StatusInternalServerError, []byte(
+		`{"error":"database password must not leak","code":"DB_ERROR"}`,
+	))
+	if recorder.Code != http.StatusBadGateway {
+		t.Fatalf("status=%d, want 502", recorder.Code)
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode public error: %v", err)
+	}
+	if payload["code"] != "UPSTREAM_ERROR" || strings.Contains(recorder.Body.String(), "database password") ||
+		strings.Contains(recorder.Body.String(), "DB_ERROR") {
+		t.Fatalf("upstream details leaked: %s", recorder.Body.String())
+	}
+
+	// I codici già previsti dal contratto pubblico possono essere conservati,
+	// ma il dettaglio testuale dell'upstream resta masked.
+	recorder = httptest.NewRecorder()
+	gateway.writeUpstreamError(recorder, http.StatusUnprocessableEntity, []byte(
+		`{"error":"dettaglio interno","code":"BREACHED_PASSWORD"}`,
+	))
+	if recorder.Code != http.StatusUnprocessableEntity || !strings.Contains(recorder.Body.String(), "BREACHED_PASSWORD") ||
+		strings.Contains(recorder.Body.String(), "dettaglio interno") {
+		t.Fatalf("unexpected safe upstream error: %d %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestClientIPUsesRightmostForwardedAddress(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "192.0.2.10:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.99, 198.51.100.7")
+	if got := clientIP(req); got != "198.51.100.7" {
+		t.Fatalf("clientIP=%q, want the address appended by Caddy", got)
+	}
+
+	// Se l'ultimo elemento non è un IP valido non si risale a un valore
+	// potenzialmente spoofato: si usa il peer diretto.
+	req.Header.Set("X-Forwarded-For", "203.0.113.99, not-an-ip")
+	if got := clientIP(req); got != "192.0.2.10" {
+		t.Fatalf("clientIP=%q, want direct peer fallback", got)
+	}
+}
+
+func TestRateLimiterBoundsActiveKeys(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	limiter := newRateLimiter(1000, time.Minute, func() time.Time { return now })
+	for i := 0; i < maxRateKeys; i++ {
+		limiter.entries[fmt.Sprintf("key-%d", i)] = rateLimitEntry{windowStart: now}
+	}
+	if limiter.allow("new-key") {
+		t.Fatal("a new key was allowed while the bounded map was full")
+	}
+	if len(limiter.entries) != maxRateKeys {
+		t.Fatalf("map size=%d, want %d", len(limiter.entries), maxRateKeys)
+	}
+
+	// Dopo la finestra tutte le entry scadono e il limiter torna operativo.
+	now = now.Add(2 * time.Minute)
+	if !limiter.allow("new-key") {
+		t.Fatal("limiter did not recover after expired entries were removed")
+	}
+}
+
+func TestOptionalSessionAllowsPasswordlessLoginWithExpiredCookie(t *testing.T) {
+	beginCalls := 0
+	gateway := newGatewayTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/verify-session":
+			writeTestJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid", "code": "UNAUTHORIZED"})
+		case "/v1/auth/webauthn/login/begin":
+			beginCalls++
+			var request map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("decode begin request: %v", err)
+			}
+			if request["sessionToken"] != "" {
+				t.Errorf("expired session token was forwarded: %q", request["sessionToken"])
+			}
+			writeTestJSON(w, http.StatusOK, map[string]any{"ceremonyId": "ceremony-1", "options": map[string]any{}})
+		default:
+			writeTestJSON(w, http.StatusNotFound, map[string]string{"error": "not found", "code": "NOT_FOUND"})
+		}
+	}))
+
+	recorder := performGatewayRequest(
+		gateway.routes(), http.MethodPost, "/api/v1/auth/webauthn/login/begin", `{}`, "expired-token",
+	)
+	if recorder.Code != http.StatusOK || beginCalls != 1 {
+		t.Fatalf("passwordless begin status=%d calls=%d body=%s", recorder.Code, beginCalls, recorder.Body.String())
+	}
+	cookies := recorder.Result().Cookies()
+	if len(cookies) == 0 || cookies[0].Name != sessionCookieName || cookies[0].Value != "" {
+		t.Fatalf("expired cookie was not cleared: %+v", cookies)
+	}
+}
