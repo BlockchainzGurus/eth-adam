@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"eth-adam/services/pkg/schema"
 )
 
 func TestCheckHIBPRejectsOversizedResponse(t *testing.T) {
@@ -71,4 +73,39 @@ func TestFailedLoginReportsAuditUnavailable(t *testing.T) {
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("failed login with unavailable audit status=%d body=%s", response.Code, response.Body.String())
 	}
+}
+
+func TestRollbackAAL2Session(t *testing.T) {
+	store := newFakeAuthStore()
+	profile, err := store.CreateUser(context.Background(), "alice", "alice@example.org", "hash", schema.RoleDeveloper)
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	srv := newTestAuthServer(t, store, "", false)
+
+	createSession := func(token string) {
+		t.Helper()
+		if err := store.CreateSession(context.Background(), HashSessionToken(token, srv.signingKey), profile.UserID, profile.Role, schema.AAL2, srv.now().Add(time.Minute)); err != nil {
+			t.Fatalf("CreateSession: %v", err)
+		}
+	}
+
+	t.Run("step-up ripristina AAL1", func(t *testing.T) {
+		token := strings.Repeat("a", 43)
+		createSession(token)
+		srv.rollbackAAL2Session(context.Background(), token, profile.UserID, true)
+		sess, err := store.VerifySession(context.Background(), HashSessionToken(token, srv.signingKey))
+		if err != nil || sess.AAL != schema.AAL1 {
+			t.Fatalf("session after rollback: sess=%+v err=%v", sess, err)
+		}
+	})
+
+	t.Run("nuova sessione viene eliminata", func(t *testing.T) {
+		token := strings.Repeat("b", 43)
+		createSession(token)
+		srv.rollbackAAL2Session(context.Background(), token, profile.UserID, false)
+		if _, err := store.VerifySession(context.Background(), HashSessionToken(token, srv.signingKey)); !errors.Is(err, errNotFound) {
+			t.Fatalf("new session still valid after rollback: %v", err)
+		}
+	})
 }

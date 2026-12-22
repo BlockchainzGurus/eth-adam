@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"eth-adam/services/pkg/schema"
 )
 
 func TestWriteUpstreamErrorMasksJSONAndNormalizesStatus(t *testing.T) {
@@ -73,6 +75,41 @@ func TestRateLimiterBoundsActiveKeys(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	if !limiter.allow("new-key") {
 		t.Fatal("limiter did not recover after expired entries were removed")
+	}
+}
+
+func TestWebAuthnRegisterFinishPreservesExistingCookie(t *testing.T) {
+	gateway := newGatewayTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/verify-session":
+			writeTestJSON(w, http.StatusOK, verifySessionResponse{
+				Valid: true,
+				User:  testGatewayUser(schema.RoleDeveloper, schema.AAL1),
+				AAL:   schema.AAL1,
+			})
+		case "/v1/auth/webauthn/register/finish":
+			writeTestJSON(w, http.StatusOK, verifySessionResponse{
+				Valid:      true,
+				User:       testGatewayUser(schema.RoleDeveloper, schema.AAL2),
+				AAL:        schema.AAL2,
+				HasPasskey: true,
+			})
+		default:
+			writeTestJSON(w, http.StatusNotFound, map[string]string{"error": "not found", "code": "NOT_FOUND"})
+		}
+	}))
+
+	recorder := performGatewayRequest(
+		gateway.routes(), http.MethodPost, "/api/v1/auth/webauthn/register/finish",
+		`{"ceremonyId":"ceremony-1","credential":{}}`, testSessionToken,
+	)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("register finish status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	for _, cookie := range recorder.Result().Cookies() {
+		if cookie.Name == sessionCookieName {
+			t.Fatalf("existing session cookie was reset without its expiry: %+v", cookie)
+		}
 	}
 }
 
