@@ -266,3 +266,53 @@ func TestRateLimitAndMaskedUpstreamError(t *testing.T) {
 		t.Fatalf("unmasked upstream error: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
+
+// TestValidGatewayUser verifica gli stati che non possono essere propagati come
+// sessione valida, in particolare AAL2 senza una passkey associata.
+func TestValidGatewayUser(t *testing.T) {
+	valid := testGatewayUser(schema.RoleDeveloper, schema.AAL1)
+	if !validGatewayUser(valid) {
+		t.Fatal("expected valid AAL1 profile to be accepted")
+	}
+	tests := []struct {
+		name   string
+		mutate func(*gatewayUser)
+	}{
+		{name: "inactive user", mutate: func(user *gatewayUser) { user.Active = false }},
+		{name: "unknown role", mutate: func(user *gatewayUser) { user.Role = "UNKNOWN" }},
+		{name: "AAL2 without passkey", mutate: func(user *gatewayUser) {
+			user.AAL = schema.AAL2
+			user.HasPasskey = false
+		}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			user := valid
+			testCase.mutate(&user)
+			if validGatewayUser(user) {
+				t.Fatal("expected invalid profile to be rejected")
+			}
+		})
+	}
+}
+
+// TestLoginRejectsInvalidUpstreamProfile verifica che il gateway non emetta
+// un cookie quando auth restituisce un profilo non valido con status 200.
+func TestLoginRejectsInvalidUpstreamProfile(t *testing.T) {
+	gateway := newGatewayTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		user := testGatewayUser(schema.RoleDeveloper, schema.AAL1)
+		user.Active = false
+		writeTestJSON(w, http.StatusOK, internalLoginResponse{
+			SessionToken: testSessionToken,
+			ExpiresAt:    time.Now().Add(time.Minute),
+			User:         user,
+		})
+	}))
+	recorder := performGatewayRequest(gateway.routes(), http.MethodPost, "/api/v1/auth/login", `{"identifier":"alice","password":"a-strong-password"}`, "")
+	if recorder.Code != http.StatusBadGateway {
+		t.Fatalf("invalid upstream profile status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if cookies := recorder.Result().Cookies(); len(cookies) != 0 {
+		t.Fatalf("invalid profile must not set a session cookie: %+v", cookies)
+	}
+}

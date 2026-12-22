@@ -279,3 +279,18 @@ func TestWebAuthnRegisterAndStepUpLoginFlow(t *testing.T) {
 		t.Fatalf("expected sign_count=2, got %d", store.creds[user.UserID][0].Authenticator.SignCount)
 	}
 }
+
+// TestValidateAAL2Credential verifica che nil e credential senza UV siano
+// respinti, mentre una credential con user verification è accettata.
+func TestValidateAAL2Credential(t *testing.T) {
+	if err := validateAAL2Credential(nil); err == nil {
+		t.Fatal("expected nil credential to be rejected")
+	}
+	if err := validateAAL2Credential(&webauthn.Credential{}); err == nil {
+		t.Fatal("expected credential without user verification to be rejected")
+	}
+	cred := &webauthn.Credential{Flags: webauthn.CredentialFlags{UserVerified: true}}
+	if err := validateAAL2Credential(cred); err != nil {
+		t.Fatalf("expected user-verified credential to be accepted: %v", err)
+	}
+}

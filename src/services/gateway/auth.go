@@ -155,7 +155,10 @@ func (s *gatewayServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var response internalLoginResponse
-	if err := json.Unmarshal(body, &response); err != nil || len(response.SessionToken) < 32 || response.User.UserID == "" {
+	// Il login password produce AAL1: un profilo inattivo, con ruolo o AAL
+	// non valido non può ricevere il cookie di sessione.
+	if err := json.Unmarshal(body, &response); err != nil || len(response.SessionToken) < 32 ||
+		!validGatewayUser(response.User) || response.User.AAL != schema.AAL1 {
 		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Risposta non valida dal servizio identità.", nil)
 		return
 	}
@@ -240,12 +243,19 @@ func (s *gatewayServer) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *h
 		return
 	}
 	var response verifySessionResponse
-	if err := json.Unmarshal(body, &response); err != nil || !response.Valid || response.User.UserID != sess.User.UserID || response.AAL != schema.AAL2 || !response.HasPasskey {
+	if err := json.Unmarshal(body, &response); err != nil {
 		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Risposta non valida dal servizio identità.", nil)
 		return
 	}
+	// Allineo il profilo al risultato della registration e applico lo stesso
+	// validatore usato per verify-session prima di considerare acquisita la sessione AAL2.
 	response.User.AAL = response.AAL
 	response.User.HasPasskey = response.HasPasskey
+	if !response.Valid || response.User.UserID != sess.User.UserID ||
+		!validGatewayUser(response.User) || response.AAL != schema.AAL2 {
+		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Risposta non valida dal servizio identità.", nil)
+		return
+	}
 	setSessionCookie(w, sess.Token, time.Time{}, s.now())
 	writeGatewayJSON(w, http.StatusOK, response.User)
 }
@@ -307,7 +317,10 @@ func (s *gatewayServer) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http
 		return
 	}
 	var response internalLoginResponse
-	if err := json.Unmarshal(body, &response); err != nil || len(response.SessionToken) < 32 || response.User.UserID == "" || response.User.AAL != schema.AAL2 {
+	// Anche il login passwordless deve restituire un profilo AAL2 completo:
+	// profili incompleti, utenti inattivi o senza passkey vengono respinti.
+	if err := json.Unmarshal(body, &response); err != nil || len(response.SessionToken) < 32 ||
+		!validGatewayUser(response.User) || response.User.AAL != schema.AAL2 {
 		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Risposta non valida dal servizio identità.", nil)
 		return
 	}
