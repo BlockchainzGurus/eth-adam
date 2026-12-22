@@ -13,12 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
+
 	"eth-adam/services/pkg/schema"
 )
 
 type fakeAuthStore struct {
 	users    map[string]authUserRecord
 	sessions map[string]sessionRecord
+	creds    map[string][]webauthn.Credential
 	audits   []auditEvent
 	nextID   int
 }
@@ -27,6 +30,7 @@ func newFakeAuthStore() *fakeAuthStore {
 	return &fakeAuthStore{
 		users:    make(map[string]authUserRecord),
 		sessions: make(map[string]sessionRecord),
+		creds:    make(map[string][]webauthn.Credential),
 	}
 }
 
@@ -99,6 +103,75 @@ func (f *fakeAuthStore) WriteAuditLog(_ context.Context, ev auditEvent) error {
 	return nil
 }
 
+// WebAuthn fake store methods added for Step 3 tests - AleStella01
+
+func (f *fakeAuthStore) FindUserByID(_ context.Context, userID string) (userProfile, error) {
+	rec, ok := f.users[userID]
+	if !ok {
+		return userProfile{}, errNotFound
+	}
+	profile := rec.Profile
+	profile.HasPasskey = len(f.creds[userID]) > 0
+	return profile, nil
+}
+
+func (f *fakeAuthStore) ElevateSessionAAL(_ context.Context, tokenHash, userID string, aal schema.AuthAssuranceLevel) error {
+	sess, ok := f.sessions[tokenHash]
+	if !ok || sess.User.UserID != userID {
+		return errNotFound
+	}
+	sess.AAL = aal
+	sess.User.AAL = aal
+	f.sessions[tokenHash] = sess
+	return nil
+}
+
+func (f *fakeAuthStore) ListWebAuthnCredentials(_ context.Context, userID string) ([]webauthn.Credential, error) {
+	return append([]webauthn.Credential(nil), f.creds[userID]...), nil
+}
+
+func (f *fakeAuthStore) SaveWebAuthnCredential(_ context.Context, userID, _ string, cred webauthn.Credential) error {
+	for _, existing := range f.creds {
+		for _, c := range existing {
+			if bytes.Equal(c.ID, cred.ID) {
+				return errUserExists
+			}
+		}
+	}
+	f.creds[userID] = append(f.creds[userID], cred)
+	rec := f.users[userID]
+	rec.Profile.HasPasskey = true
+	f.users[userID] = rec
+	return nil
+}
+
+func (f *fakeAuthStore) FindUserByCredentialID(_ context.Context, credID []byte) (userProfile, error) {
+	for userID, list := range f.creds {
+		for _, c := range list {
+			if bytes.Equal(c.ID, credID) {
+				profile := f.users[userID].Profile
+				profile.HasPasskey = true
+				return profile, nil
+			}
+		}
+	}
+	return userProfile{}, errNotFound
+}
+
+func (f *fakeAuthStore) UpdateWebAuthnCredentialUsage(_ context.Context, credID []byte, signCount uint32, backupState bool) error {
+	for userID, list := range f.creds {
+		for i := range list {
+			if bytes.Equal(list[i].ID, credID) {
+				list[i].Authenticator.SignCount = signCount
+				list[i].Flags.BackupState = backupState
+				f.creds[userID] = list
+				return nil
+			}
+		}
+	}
+	return errNotFound
+}
+
 func postJSON(t *testing.T, handler http.Handler, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
@@ -114,7 +187,11 @@ func postJSON(t *testing.T, handler http.Handler, path string, body any) *httpte
 
 func newTestAuthServer(t *testing.T, store authStore, hibpURL string, hibpEnabled bool) *authServer {
 	t.Helper()
-	srv, err := newAuthServer(store, []byte("test-signing-key-32-bytes-minimum"), []byte("test-audit-salt"), 15*time.Minute, hibpEnabled, hibpURL)
+	wa, err := newWebAuthnRP(defaultWebOrigin, "", "")
+	if err != nil {
+		t.Fatalf("newWebAuthnRP: %v", err)
+	}
+	srv, err := newAuthServer(store, []byte("test-signing-key-32-bytes-minimum"), []byte("test-audit-salt"), 15*time.Minute, hibpEnabled, hibpURL, wa)
 	if err != nil {
 		t.Fatalf("newAuthServer: %v", err)
 	}

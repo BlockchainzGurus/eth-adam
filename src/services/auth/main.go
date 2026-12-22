@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
+
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/mtls"
 	"eth-adam/services/pkg/schema"
@@ -37,7 +39,10 @@ type authServer struct {
 	hibpBaseURL string
 	httpClient  *http.Client
 	dummyHash   string
-	now         func() time.Time
+	// WebAuthn RP and single-use ceremony store added for Step 3 (AAL2 passkeys) - AleStella01
+	webauthn   *webauthn.WebAuthn
+	ceremonies *ceremonyStore
+	now        func() time.Time
 }
 
 type registerRequest struct {
@@ -70,11 +75,12 @@ type verifySessionResponse struct {
 	HasPasskey bool                      `json:"hasPasskey"`
 }
 
-func newAuthServer(store authStore, signingKey, auditSalt []byte, ttl time.Duration, hibpEnabled bool, hibpBaseURL string) (*authServer, error) {
+func newAuthServer(store authStore, signingKey, auditSalt []byte, ttl time.Duration, hibpEnabled bool, hibpBaseURL string, wa *webauthn.WebAuthn) (*authServer, error) {
 	dummy, err := HashPassword("dummy-timing-equalizer-password")
 	if err != nil {
 		return nil, err
 	}
+	nowFn := func() time.Time { return time.Now().UTC() }
 	return &authServer{
 		store:       store,
 		signingKey:  signingKey,
@@ -84,7 +90,9 @@ func newAuthServer(store authStore, signingKey, auditSalt []byte, ttl time.Durat
 		hibpBaseURL: hibpBaseURL,
 		httpClient:  &http.Client{Timeout: hibpTimeout},
 		dummyHash:   dummy,
-		now:         func() time.Time { return time.Now().UTC() },
+		webauthn:    wa,
+		ceremonies:  newCeremonyStore(nowFn),
+		now:         nowFn,
 	}, nil
 }
 
@@ -94,6 +102,11 @@ func (s *authServer) routes() *http.ServeMux {
 	mux.HandleFunc("POST /v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /v1/auth/logout", s.handleLogout)
 	mux.HandleFunc("POST /v1/auth/verify-session", s.handleVerifySession)
+	// WebAuthn/FIDO2 AAL2 routes added for Step 3 - AleStella01
+	mux.HandleFunc("POST /v1/auth/webauthn/register/begin", s.handleWebAuthnRegisterBegin)
+	mux.HandleFunc("POST /v1/auth/webauthn/register/finish", s.handleWebAuthnRegisterFinish)
+	mux.HandleFunc("POST /v1/auth/webauthn/login/begin", s.handleWebAuthnLoginBegin)
+	mux.HandleFunc("POST /v1/auth/webauthn/login/finish", s.handleWebAuthnLoginFinish)
 	return mux
 }
 
@@ -370,7 +383,16 @@ func run() error {
 	}
 	defer store.Close()
 
-	srv, err := newAuthServer(store, signingKey, auditSalt, ttl, hibpEnabled, hibpBaseURL)
+	wa, err := newWebAuthnRP(
+		mtls.EnvOrDefault("WEB_ORIGIN", defaultWebOrigin),
+		os.Getenv("WEBAUTHN_RP_ID"),
+		os.Getenv("WEBAUTHN_RP_ORIGINS"),
+	)
+	if err != nil {
+		return err
+	}
+
+	srv, err := newAuthServer(store, signingKey, auditSalt, ttl, hibpEnabled, hibpBaseURL, wa)
 	if err != nil {
 		return err
 	}

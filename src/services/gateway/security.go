@@ -1,0 +1,211 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"net"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	apierr "eth-adam/services/pkg/errors"
+)
+
+const (
+	sessionCookieName = "__Host-session"
+	defaultRateLimit  = 10
+	defaultRateWindow = time.Minute
+	maxRateKeys       = 10000
+)
+
+var requestIDRe = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+
+// rateLimiter is a small fixed-window limiter. Keys contain hashes, never raw
+// session tokens or IP addresses, and the map is bounded to avoid unbounded growth.
+type rateLimiter struct {
+	mu      sync.Mutex
+	entries map[string]rateLimitEntry
+	limit   int
+	window  time.Duration
+	now     func() time.Time
+}
+
+type rateLimitEntry struct {
+	windowStart time.Time
+	count       int
+}
+
+func newRateLimiter(limit int, window time.Duration, now func() time.Time) *rateLimiter {
+	if limit <= 0 {
+		limit = defaultRateLimit
+	}
+	if window <= 0 {
+		window = defaultRateWindow
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &rateLimiter{
+		entries: make(map[string]rateLimitEntry),
+		limit:   limit,
+		window:  window,
+		now:     now,
+	}
+}
+
+func (l *rateLimiter) allow(key string) bool {
+	now := l.now().UTC()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	entry, ok := l.entries[key]
+	if !ok || !now.Before(entry.windowStart.Add(l.window)) {
+		entry = rateLimitEntry{windowStart: now}
+	}
+	if entry.count >= l.limit {
+		l.entries[key] = entry
+		return false
+	}
+	entry.count++
+	l.entries[key] = entry
+
+	if len(l.entries) > maxRateKeys {
+		for k, candidate := range l.entries {
+			if !now.Before(candidate.windowStart.Add(l.window)) {
+				delete(l.entries, k)
+			}
+		}
+	}
+	return true
+}
+
+func (s *gatewayServer) checkIPRateLimit(w http.ResponseWriter, r *http.Request) bool {
+	if s.limiter == nil {
+		return true
+	}
+	if !s.limiter.allow("ip:" + clientIPHash(r)) {
+		apierr.WritePublic(w, http.StatusTooManyRequests, "RATE_LIMITED", "Limite di richiesta superato. Riprova più tardi.", nil)
+		return false
+	}
+	return true
+}
+
+func (s *gatewayServer) checkSessionRateLimit(w http.ResponseWriter, sessionToken string) bool {
+	if s.limiter == nil || sessionToken == "" {
+		return true
+	}
+	digest := sha256.Sum256([]byte(sessionToken))
+	if !s.limiter.allow("session:" + hex.EncodeToString(digest[:])) {
+		apierr.WritePublic(w, http.StatusTooManyRequests, "RATE_LIMITED", "Limite di richiesta superato. Riprova più tardi.", nil)
+		return false
+	}
+	return true
+}
+
+func (s *gatewayServer) checkRateLimit(w http.ResponseWriter, r *http.Request, sessionToken string) bool {
+	return s.checkIPRateLimit(w, r) && s.checkSessionRateLimit(w, sessionToken)
+}
+
+// csrfAllowed implements the Fetch Metadata policy from api-contracts.md.
+// Login and registration are the only public mutations exempt from the check.
+func csrfAllowed(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return false
+	}
+	if r.URL.Path == "/api/v1/auth/login" || r.URL.Path == "/api/v1/auth/register" {
+		return true
+	}
+	site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+	return site == "same-origin" || site == "none"
+}
+
+func sessionTokenFromRequest(r *http.Request) (string, bool) {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil || cookie.Value == "" {
+		return "", false
+	}
+	return cookie.Value, true
+}
+
+func setSessionCookie(w http.ResponseWriter, token string, expires time.Time, now time.Time) {
+	cookie := &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteStrictMode,
+	}
+	if !expires.IsZero() {
+		cookie.Expires = expires.UTC()
+		if seconds := int(expires.Sub(now.UTC()).Seconds()); seconds > 0 {
+			cookie.MaxAge = seconds
+		}
+	}
+	http.SetCookie(w, cookie)
+}
+
+func clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   -1,
+		Expires:  time.Unix(1, 0).UTC(),
+	})
+}
+
+func clientIP(r *http.Request) string {
+	// Caddy is the trusted edge proxy and appends X-Forwarded-For.
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		for _, part := range strings.Split(forwarded, ",") {
+			if ip := net.ParseIP(strings.TrimSpace(part)); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		if ip := net.ParseIP(host); ip != nil {
+			return ip.String()
+		}
+	}
+	if ip := net.ParseIP(r.RemoteAddr); ip != nil {
+		return ip.String()
+	}
+	return "unknown"
+}
+
+func clientIPHash(r *http.Request) string {
+	digest := sha256.Sum256([]byte(clientIP(r)))
+	return hex.EncodeToString(digest[:])
+}
+
+func requestID(r *http.Request) string {
+	if id := r.Header.Get("X-Request-ID"); requestIDRe.MatchString(id) {
+		return id
+	}
+	return newRequestID()
+}
+
+func newRequestID() string {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		// Correlation IDs are not security tokens; still keep the header bounded
+		// and well-formed if the system random source is unavailable.
+		return "00000000-0000-4000-8000-000000000000"
+	}
+	raw[6] = (raw[6] & 0x0f) | 0x40
+	raw[8] = (raw[8] & 0x3f) | 0x80
+	encoded := hex.EncodeToString(raw)
+	return encoded[0:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:32]
+}
