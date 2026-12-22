@@ -231,10 +231,11 @@
         </div>
         <div class="field">
           <label for="commit-sha">Commit SHA (40 hex esadecimali)</label>
+          <!-- Il pattern è una stringa Svelte: il quantificatore resta letterale nell'HTML. -->
           <input
             id="commit-sha"
             type="text"
-            pattern="[0-9a-fA-F]{40}"
+            pattern={'[0-9a-fA-F]{40}'}
             minlength="40"
             maxlength="40"
             bind:value={commitSha}
