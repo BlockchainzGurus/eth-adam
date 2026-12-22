@@ -262,7 +262,7 @@ func TestRateLimitAndMaskedUpstreamError(t *testing.T) {
 		_, _ = w.Write([]byte("database password must not leak"))
 	}))
 	recorder := performGatewayRequest(other.routes(), http.MethodPost, "/api/v1/auth/register", `{"username":"alice","email":"alice@example.org","password":"a-strong-password","role":"DEVELOPER"}`, "")
-	if recorder.Code != http.StatusInternalServerError || strings.Contains(recorder.Body.String(), "database password") {
+	if recorder.Code != http.StatusBadGateway || strings.Contains(recorder.Body.String(), "database password") {
 		t.Fatalf("unmasked upstream error: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }

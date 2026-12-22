@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -331,9 +332,19 @@ func (s *authServer) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http
 		return
 	}
 
+	s.writeWebAuthnRegisterSuccess(w, r, &req, sess)
+}
+
+// writeWebAuthnRegisterSuccess completa l'elevazione solo dopo che l'evento
+// success è stato registrato; in caso contrario ripristina AAL1.
+func (s *authServer) writeWebAuthnRegisterSuccess(w http.ResponseWriter, r *http.Request, req *webAuthnRegisterFinishRequest, sess sessionRecord) {
 	sess.User.AAL = schema.AAL2
 	sess.User.HasPasskey = true
-	s.audit(r.Context(), auditEvent{UserID: req.UserID, EventType: "WEBAUTHN_REGISTER_SUCCESS", IPHash: req.ClientIPHash, Success: true, Metadata: map[string]any{"aal": schema.AAL2}})
+	if auditErr := s.auditWithError(r.Context(), auditEvent{UserID: req.UserID, EventType: "WEBAUTHN_REGISTER_SUCCESS", IPHash: req.ClientIPHash, Success: true, Metadata: map[string]any{"aal": schema.AAL2}}); auditErr != nil {
+		s.rollbackAAL2Session(r.Context(), req.SessionToken, req.UserID, true)
+		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", auditErr)
+		return
+	}
 	writeJSON(w, http.StatusOK, verifySessionResponse{
 		Valid:      true,
 		User:       sess.User,
@@ -344,7 +355,15 @@ func (s *authServer) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http
 
 func (s *authServer) loginBeginUserByID(ctx context.Context, userID string) (webAuthnUser, bool, int, error) {
 	wu, err := s.loadWebAuthnUser(ctx, userID)
-	if err != nil || len(wu.creds) == 0 {
+	if err != nil {
+		if errors.Is(err, errNotFound) {
+			return webAuthnUser{}, false, http.StatusNotFound, errNotFound
+		}
+		// Un guasto del repository non equivale a un utente inesistente:
+		// va segnalato come servizio non disponibile (503).
+		return webAuthnUser{}, false, http.StatusServiceUnavailable, err
+	}
+	if len(wu.creds) == 0 {
 		return webAuthnUser{}, false, http.StatusNotFound, errNotFound
 	}
 	return wu, true, http.StatusOK, nil
@@ -399,7 +418,17 @@ func (s *authServer) handleWebAuthnLoginBegin(w http.ResponseWriter, r *http.Req
 
 	wu, bound, status, err := s.resolveLoginBeginUser(r.Context(), req)
 	if err != nil {
-		apierr.WritePublic(w, status, "BAD_REQUEST", "Impossibile avviare la verifica Passkey.", err)
+		code := "BAD_REQUEST"
+		message := "Impossibile avviare la verifica Passkey."
+		switch status {
+		case http.StatusNotFound:
+			code = "NOT_FOUND"
+			message = "Utente o Passkey non trovati."
+		case http.StatusServiceUnavailable:
+			code = "SERVICE_UNAVAILABLE"
+			message = "Servizio identità temporaneamente non disponibile."
+		}
+		apierr.WritePublic(w, status, code, message, err)
 		return
 	}
 
@@ -485,6 +514,26 @@ func (s *authServer) verifyWebAuthnAssertion(ctx context.Context, ceremony pendi
 	return matched, cred, nil
 }
 
+// rollbackAAL2Session annulla un'elevazione AAL2 non auditata. Per uno
+// step-up di una sessione esistente si ripristina AAL1; per una nuova
+// sessione la si elimina.
+// Se il ripristino non riesce, la sessione viene eliminata fail-closed.
+func (s *authServer) rollbackAAL2Session(ctx context.Context, token, userID string, stepUp bool) {
+	tokenHash := HashSessionToken(token, s.signingKey)
+	if stepUp {
+		if err := s.store.ElevateSessionAAL(ctx, tokenHash, userID, schema.AAL1); err != nil {
+			log.Printf("[auth-audit] failed to restore AAL1 after audit error: %v", err)
+			if _, _, deleteErr := s.store.DeleteSession(ctx, tokenHash); deleteErr != nil {
+				log.Printf("[auth-audit] failed to delete session after rollback error: %v", deleteErr)
+			}
+		}
+		return
+	}
+	if _, _, err := s.store.DeleteSession(ctx, tokenHash); err != nil {
+		log.Printf("[auth-audit] failed to delete new session after audit error: %v", err)
+	}
+}
+
 func (s *authServer) issueOrElevateAAL2Session(ctx context.Context, reqToken string, user userProfile) (string, time.Time, bool, error) {
 	if reqToken != "" {
 		tokenHash := HashSessionToken(reqToken, s.signingKey)
@@ -567,13 +616,17 @@ func (s *authServer) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Re
 
 	user.AAL = schema.AAL2
 	user.HasPasskey = true
-	s.audit(r.Context(), auditEvent{
+	if auditErr := s.auditWithError(r.Context(), auditEvent{
 		UserID:    user.UserID,
 		EventType: "WEBAUTHN_LOGIN_SUCCESS",
 		IPHash:    req.ClientIPHash,
 		Success:   true,
 		Metadata:  map[string]any{"aal": schema.AAL2, "stepUp": stepUp},
-	})
+	}); auditErr != nil {
+		s.rollbackAAL2Session(r.Context(), token, user.UserID, stepUp)
+		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", auditErr)
+		return
+	}
 	writeJSON(w, http.StatusOK, loginResponse{
 		SessionToken: token,
 		ExpiresAt:    expiresAt,

@@ -155,13 +155,22 @@ func validateRegister(req *registerRequest) error {
 	return nil
 }
 
+// audit mantiene best-effort gli eventi non critici; i flussi che creano o
+// elevano una sessione usano auditWithError per non tornare successi non
+// registrati sul log obbligatorio.
 func (s *authServer) audit(ctx context.Context, ev auditEvent) {
+	_ = s.auditWithError(ctx, ev)
+}
+
+func (s *authServer) auditWithError(ctx context.Context, ev auditEvent) error {
 	if ev.IPHash == "" {
 		ev.IPHash = HashSessionToken("gateway", s.auditSalt)
 	}
 	if err := s.store.WriteAuditLog(ctx, ev); err != nil {
 		log.Printf("[auth-audit] failed to write event=%s: %v", ev.EventType, err)
+		return err
 	}
+	return nil
 }
 
 func (s *authServer) handleRegister(w http.ResponseWriter, r *http.Request) {
@@ -233,7 +242,10 @@ func (s *authServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, errNotFound) {
 			_, _ = VerifyPassword(req.Password, s.dummyHash)
-			s.audit(r.Context(), auditEvent{EventType: "LOGIN_FAILED", IPHash: req.ClientIPHash, Success: false})
+			if auditErr := s.auditWithError(r.Context(), auditEvent{EventType: "LOGIN_FAILED", IPHash: req.ClientIPHash, Success: false}); auditErr != nil {
+				apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", auditErr)
+				return
+			}
 			apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Credenziali non valide.", nil)
 			return
 		}
@@ -243,7 +255,10 @@ func (s *authServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	ok, verifyErr := VerifyPassword(req.Password, rec.PasswordHash)
 	if verifyErr != nil || !ok || !rec.Profile.Active {
-		s.audit(r.Context(), auditEvent{UserID: rec.Profile.UserID, EventType: "LOGIN_FAILED", IPHash: req.ClientIPHash, Success: false})
+		if auditErr := s.auditWithError(r.Context(), auditEvent{UserID: rec.Profile.UserID, EventType: "LOGIN_FAILED", IPHash: req.ClientIPHash, Success: false}); auditErr != nil {
+			apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", auditErr)
+			return
+		}
 		apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Credenziali non valide.", verifyErr)
 		return
 	}
@@ -260,7 +275,15 @@ func (s *authServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.audit(r.Context(), auditEvent{UserID: rec.Profile.UserID, EventType: "LOGIN_SUCCESS", IPHash: req.ClientIPHash, Success: true, Metadata: map[string]any{"aal": schema.AAL1}})
+	if auditErr := s.auditWithError(r.Context(), auditEvent{UserID: rec.Profile.UserID, EventType: "LOGIN_SUCCESS", IPHash: req.ClientIPHash, Success: true, Metadata: map[string]any{"aal": schema.AAL1}}); auditErr != nil {
+		// Il contratto richiede l'audit sul login: se non posso registrarlo
+		// annullo la sessione appena creata invece di restituirla al client.
+		if _, _, deleteErr := s.store.DeleteSession(r.Context(), tokenHash); deleteErr != nil {
+			log.Printf("[auth-audit] failed to roll back session after audit error: %v", deleteErr)
+		}
+		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", auditErr)
+		return
+	}
 	writeJSON(w, http.StatusOK, loginResponse{
 		SessionToken: token,
 		ExpiresAt:    expiresAt,

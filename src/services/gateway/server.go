@@ -16,7 +16,6 @@ import (
 
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/schema"
-	"eth-adam/services/pkg/validate"
 )
 
 const maxUpstreamJSONBytes = 2 << 20
@@ -200,18 +199,38 @@ func (s *gatewayServer) optionalSession(rateLimited bool, next optionalSessionHa
 		if rateLimited && !s.checkIPRateLimit(w, r) {
 			return
 		}
-		if _, hasCookie := sessionTokenFromRequest(r); !hasCookie {
+		token, hasCookie := sessionTokenFromRequest(r)
+		if !hasCookie {
 			next(w, r, nil)
 			return
 		}
-		sess, ok := s.requireSession(w, r)
-		if !ok {
+		sess, status, err := s.verifySession(r.Context(), token)
+		if err != nil {
+			if status == http.StatusUnauthorized {
+				// Un cookie scaduto non deve bloccare il login passwordless:
+				// lo rimuoviamo e proseguiamo come richiesta anonima.
+				clearSessionCookie(w)
+				next(w, r, nil)
+				return
+			}
+			s.writeSessionError(w, status)
 			return
 		}
 		if rateLimited && !s.checkSessionRateLimit(w, sess.Token) {
 			return
 		}
 		next(w, r, &sess)
+	}
+}
+
+func (s *gatewayServer) writeSessionError(w http.ResponseWriter, status int) {
+	switch status {
+	case http.StatusUnauthorized:
+		apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Sessione assente o non valida.", nil)
+	case http.StatusServiceUnavailable:
+		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
+	default:
+		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Risposta non valida dal servizio identità.", nil)
 	}
 }
 
@@ -223,14 +242,7 @@ func (s *gatewayServer) requireSession(w http.ResponseWriter, r *http.Request) (
 	}
 	sess, status, err := s.verifySession(r.Context(), token)
 	if err != nil {
-		switch status {
-		case http.StatusUnauthorized:
-			apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Sessione assente o non valida.", nil)
-		case http.StatusServiceUnavailable:
-			apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
-		default:
-			apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Risposta non valida dal servizio identità.", nil)
-		}
+		s.writeSessionError(w, status)
 		return verifiedSession{}, false
 	}
 	return sess, true
@@ -241,7 +253,9 @@ func (s *gatewayServer) verifySession(ctx context.Context, token string) (verifi
 	if err != nil {
 		return verifiedSession{}, http.StatusServiceUnavailable, err
 	}
-	if status == http.StatusUnauthorized {
+	if status == http.StatusUnauthorized || status == http.StatusBadRequest {
+		// 400 da verify-session indica un token di cookie malformato; anche
+		// in questo caso la sessione è semplicemente non valida.
 		return verifiedSession{}, http.StatusUnauthorized, errInvalidSession
 	}
 	if status != http.StatusOK {
@@ -335,12 +349,15 @@ func (s *gatewayServer) proxy(w http.ResponseWriter, r *http.Request, base *url.
 	s.writeProxyResponse(w, resp)
 }
 
+const maxUpstreamErrorBodyBytes = 64 << 10
+
 func (s *gatewayServer) writeProxyResponse(w http.ResponseWriter, resp *http.Response) {
 	if resp.StatusCode >= http.StatusBadRequest {
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		if err != nil {
-			code, message := upstreamError(resp.StatusCode)
-			apierr.WritePublic(w, resp.StatusCode, code, message, nil)
+		// Leggo al massimo una risposta d'errore bounded: se è troncata o troppo
+		// grande uso direttamente il messaggio pubblico generico.
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamErrorBodyBytes+1))
+		if err != nil || len(body) > maxUpstreamErrorBodyBytes {
+			s.writeUpstreamError(w, resp.StatusCode, nil)
 			return
 		}
 		s.writeUpstreamError(w, resp.StatusCode, body)
@@ -352,19 +369,63 @@ func (s *gatewayServer) writeProxyResponse(w http.ResponseWriter, resp *http.Res
 	_, _ = io.Copy(w, resp.Body)
 }
 
+// isPublicUpstreamCode consente di conservare solo codici di errore già
+// definiti dal contratto pubblico, mai un codice o un messaggio arbitrario
+// proveniente da un servizio interno.
+func isPublicUpstreamCode(code string) bool {
+	switch code {
+	case "BAD_REQUEST", "INVALID_JSON", "INVALID_REPO", "INVALID_REPO_URL",
+		"INVALID_COMMIT_SHA", "UNSAFE_INPUT", "UNAUTHORIZED", "FORBIDDEN",
+		"STEP_UP_REQUIRED", "NOT_FOUND", "CONFLICT", "JOB_STATE_CONFLICT",
+		"SANDBOX_BUSY", "BREACHED_PASSWORD", "PROMPT_INJECTION_DETECTED",
+		"RATE_LIMITED", "GUARDRAIL_ERROR", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE":
+		return true
+	default:
+		return false
+	}
+}
+
+func publicCodeMessage(code string) string {
+	switch code {
+	case "BREACHED_PASSWORD":
+		return "La password è presente in violazioni note."
+	case "INVALID_REPO", "INVALID_REPO_URL":
+		return "URL repository non valido."
+	case "INVALID_COMMIT_SHA":
+		return "Commit SHA non valido."
+	case "UNSAFE_INPUT":
+		return "Campo non valido."
+	case "STEP_UP_REQUIRED":
+		return "Operazione critica: è richiesta una sessione AAL2."
+	default:
+		return ""
+	}
+}
+
 func (s *gatewayServer) writeUpstreamError(w http.ResponseWriter, status int, body []byte) {
+	// Un 5xx dell'upstream non è una risposta pubblica documentata: lo
+	// trasformo in 502 (o mantengo 503 per una dipendenza temporaneamente
+	// non disponibile), senza propagare status o payload interni.
+	publicStatus := status
+	if publicStatus == http.StatusServiceUnavailable {
+		// 503 è già un codice pubblico previsto dal contratto.
+	} else if publicStatus < http.StatusBadRequest || publicStatus >= http.StatusInternalServerError {
+		publicStatus = http.StatusBadGateway
+	}
+	code, message := upstreamError(publicStatus)
+
+	// Il codice può essere preservato solo se appartiene all'allowlist
+	// pubblica; il testo upstream non viene mai inoltrato al client.
 	var payload struct {
-		Error string `json:"error"`
-		Code  string `json:"code"`
+		Code string `json:"code"`
 	}
-	if json.Unmarshal(body, &payload) == nil && payload.Error != "" && payload.Code != "" &&
-		len(payload.Error) <= 512 && len(payload.Code) <= 64 &&
-		validate.SafeString(payload.Error) == nil && validate.SafeString(payload.Code) == nil {
-		writeGatewayJSON(w, status, payload)
-		return
+	if json.Unmarshal(body, &payload) == nil && isPublicUpstreamCode(payload.Code) {
+		code = payload.Code
+		if specific := publicCodeMessage(code); specific != "" {
+			message = specific
+		}
 	}
-	code, message := upstreamError(status)
-	apierr.WritePublic(w, status, code, message, nil)
+	apierr.WritePublic(w, publicStatus, code, message, nil)
 }
 
 func upstreamError(status int) (string, string) {
