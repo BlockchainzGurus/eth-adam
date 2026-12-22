@@ -177,6 +177,18 @@ func validateLabel(label string) (string, error) {
 	return trimmed, nil
 }
 
+// validateAAL2Credential rende esplicito il requisito fail-closed di AAL2:
+// una credential senza user verification non può elevare una sessione.
+func validateAAL2Credential(cred *webauthn.Credential) error {
+	if cred == nil {
+		return errors.New("missing webauthn credential")
+	}
+	if !cred.Flags.UserVerified {
+		return errors.New("user verification is required for AAL2")
+	}
+	return nil
+}
+
 func (s *authServer) loadWebAuthnUser(ctx context.Context, userID string) (webAuthnUser, error) {
 	profile, err := s.store.FindUserByID(ctx, userID)
 	if err != nil {
@@ -302,10 +314,11 @@ func (s *authServer) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http
 		apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Verifica attestazione Passkey fallita.", err)
 		return
 	}
-	// Fail-closed: AAL2 requires hardware/biometric user verification flag - AleStella01
-	if !cred.Flags.UserVerified {
+	// Anche la registration deve rifiutare una credential senza UV: AAL2 non
+	// può derivare da un autenticatore che abbia solamente user presence.
+	if err := validateAAL2Credential(cred); err != nil {
 		s.audit(r.Context(), auditEvent{UserID: req.UserID, EventType: "WEBAUTHN_REGISTER_NO_UV", IPHash: req.ClientIPHash, Success: false})
-		apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Verifica utente obbligatoria per AAL2.", nil)
+		apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Verifica utente obbligatoria per AAL2.", err)
 		return
 	}
 
@@ -464,6 +477,11 @@ func (s *authServer) verifyWebAuthnAssertion(ctx context.Context, ceremony pendi
 	if err != nil {
 		return userProfile{}, nil, err
 	}
+	// In discoverable login il handler deve aver risolto un utente:
+	// senza userId non è sicuro creare o elevare una sessione AAL2.
+	if matched.UserID == "" || cred == nil {
+		return userProfile{}, nil, errors.New("webauthn user not resolved")
+	}
 	return matched, cred, nil
 }
 
@@ -518,6 +536,13 @@ func (s *authServer) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		s.audit(r.Context(), auditEvent{UserID: ceremony.userID, EventType: "WEBAUTHN_LOGIN_FAILED", IPHash: req.ClientIPHash, Success: false})
 		apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Verifica Passkey fallita.", err)
+		return
+	}
+	// La libreria controlla UV durante ValidateLogin, ma manteniamo anche qui
+	// il controllo fail-closed prima di aggiornare contatore e sessione.
+	if err := validateAAL2Credential(cred); err != nil {
+		s.audit(r.Context(), auditEvent{UserID: user.UserID, EventType: "WEBAUTHN_LOGIN_NO_UV", IPHash: req.ClientIPHash, Success: false})
+		apierr.WritePublic(w, http.StatusUnauthorized, "UNAUTHORIZED", "Verifica utente obbligatoria per AAL2.", err)
 		return
 	}
 	if cred.Authenticator.CloneWarning {

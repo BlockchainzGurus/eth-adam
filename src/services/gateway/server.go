@@ -54,6 +54,18 @@ type internalLoginResponse struct {
 	User         gatewayUser `json:"user"`
 }
 
+// validGatewayUser è il controllo comune sulle risposte di auth: un profilo
+// incompleto o incoerente non deve mai trasformarsi in una sessione valida.
+func validGatewayUser(user gatewayUser) bool {
+	if user.UserID == "" || !user.Active ||
+		(user.Role != schema.RoleDeveloper && user.Role != schema.RoleRequester) ||
+		(user.AAL != schema.AAL1 && user.AAL != schema.AAL2) {
+		return false
+	}
+	// AAL2 senza passkey è uno stato impossibile e va respinto, non propagato.
+	return user.AAL != schema.AAL2 || user.HasPasskey
+}
+
 type gatewayServer struct {
 	authBase     *url.URL
 	verifierBase *url.URL
@@ -239,13 +251,14 @@ func (s *gatewayServer) verifySession(ctx context.Context, token string) (verifi
 	if err := json.Unmarshal(body, &response); err != nil {
 		return verifiedSession{}, http.StatusBadGateway, fmt.Errorf("decode verify-session: %w", err)
 	}
-	if !response.Valid || response.User.UserID == "" || !response.User.Active ||
-		(response.User.Role != schema.RoleDeveloper && response.User.Role != schema.RoleRequester) ||
+	// Allineo il profilo al livello restituito dal servizio e lo valido una
+	// sola volta, così verify-session non accetta stati AAL2 incoerenti.
+	response.User.AAL = response.AAL
+	response.User.HasPasskey = response.HasPasskey
+	if !response.Valid || !validGatewayUser(response.User) ||
 		(response.AAL != schema.AAL1 && response.AAL != schema.AAL2) {
 		return verifiedSession{}, http.StatusBadGateway, errors.New("invalid verify-session payload")
 	}
-	response.User.AAL = response.AAL
-	response.User.HasPasskey = response.HasPasskey
 	return verifiedSession{
 		Token:      token,
 		User:       response.User,
