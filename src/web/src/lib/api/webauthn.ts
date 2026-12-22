@@ -11,7 +11,7 @@ function asObject(value: unknown): JsonObject | null {
     : null;
 }
 
-function base64UrlToArrayBuffer(value: string): ArrayBuffer {
+export function base64UrlToArrayBuffer(value: string): ArrayBuffer {
   const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
   const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
   const binary = atob(padded);
@@ -22,7 +22,7 @@ function base64UrlToArrayBuffer(value: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-function arrayBufferToBase64Url(value: ArrayBuffer): string {
+export function arrayBufferToBase64Url(value: ArrayBuffer): string {
   const bytes = new Uint8Array(value);
   let binary = '';
   for (const byte of bytes) {
@@ -55,7 +55,7 @@ function transformDescriptors(value: unknown): unknown {
   });
 }
 
-function creationOptions(options: JsonObject): CredentialCreationOptions {
+export function creationOptions(options: JsonObject): CredentialCreationOptions {
   const wrapper = asObject(options.publicKey) ?? options;
   const publicKey: JsonObject = {
     ...wrapper,
@@ -82,7 +82,7 @@ function creationOptions(options: JsonObject): CredentialCreationOptions {
   return result;
 }
 
-function requestOptions(options: JsonObject): CredentialRequestOptions {
+export function requestOptions(options: JsonObject): CredentialRequestOptions {
   const wrapper = asObject(options.publicKey) ?? options;
   const publicKey: JsonObject = {
     ...wrapper,
@@ -101,7 +101,7 @@ function requestOptions(options: JsonObject): CredentialRequestOptions {
   return result;
 }
 
-function credentialToJSON(credential: PublicKeyCredential): JsonObject {
+export function credentialToJSON(credential: PublicKeyCredential): JsonObject {
   const response: JsonObject = {
     clientDataJSON: arrayBufferToBase64Url(credential.response.clientDataJSON)
   };

@@ -166,3 +166,104 @@ export async function prepareJob(repoUrl: string, commitSha?: string): Promise<P
     body: JSON.stringify(body)
   });
 }
+
+export interface DeveloperNotification {
+  id: string;
+  userId: string;
+  certHashSha256: string;
+  owner: string;
+  repo: string;
+  commitSha: string;
+  reason: string;
+  read: boolean;
+  createdAt: string;
+  readAt?: string;
+}
+
+export interface CertificateSummary {
+  certHashSha256: string;
+  sbomHashSha256: string;
+  canonicalRepoUrl: string;
+  owner: string;
+  repo: string;
+  commitSha: string;
+  sourceDigestSha256: string;
+  vendoredCodeDetected: boolean;
+  overallVerdict: 'PASS' | 'FAIL' | 'ERROR';
+  issuedAt: string;
+  expiresAt: string;
+  revoked: boolean;
+  revokedAt?: string;
+  revocationReason?: string;
+  txHash?: string;
+  revocationTxHash?: string;
+  needsReverification: boolean;
+  reverificationReason?: string;
+}
+
+export interface NotificationListResponse {
+  items: DeveloperNotification[];
+}
+
+export interface CertificateListResponse {
+  items: CertificateSummary[];
+  nextCursor?: string;
+}
+
+export interface ArtifactDownload {
+  bytes: Uint8Array;
+  contentSha256?: string;
+}
+
+export async function listNotifications(onlyUnread = false): Promise<DeveloperNotification[]> {
+  const query = onlyUnread ? '?onlyUnread=true' : '';
+  const response = await request<NotificationListResponse>(`/api/v1/notifications${query}`);
+  return response.items;
+}
+
+export function markNotificationRead(notificationId: string): Promise<DeveloperNotification> {
+  return request<DeveloperNotification>(`/api/v1/notifications/${notificationId}/read`, {
+    method: 'POST',
+    body: '{}'
+  });
+}
+
+export async function listCertificates(): Promise<CertificateSummary[]> {
+  const response = await request<CertificateListResponse>('/api/v1/certificates');
+  return response.items;
+}
+
+export function lookupCertificate(repoUrl: string, commitSha: string): Promise<CertificateSummary> {
+  const query = new URLSearchParams({ repoUrl, commitSha });
+  return request<CertificateSummary>(`/api/v1/certificates/lookup?${query.toString()}`);
+}
+
+export function getCertificateMetadata(certHash: string): Promise<CertificateSummary> {
+  return request<CertificateSummary>(`/api/v1/certificates/${certHash}/metadata`);
+}
+
+async function downloadArtifact(path: string): Promise<ArtifactDownload> {
+  const response = await fetch(path, { credentials: 'include' });
+  if (!response.ok) {
+    const text = await response.text();
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = undefined;
+    }
+    throw new ApiError(errorMessage(payload, `Errore HTTP ${response.status}`), response.status);
+  }
+  return {
+    bytes: new Uint8Array(await response.arrayBuffer()),
+    contentSha256: response.headers.get('X-Content-SHA256') ?? undefined
+  };
+}
+
+export function downloadCertificate(certHash: string): Promise<ArtifactDownload> {
+  return downloadArtifact(`/api/v1/certificates/${certHash}`);
+}
+
+export function downloadCertificateSBOM(certHash: string): Promise<ArtifactDownload> {
+  return downloadArtifact(`/api/v1/certificates/${certHash}/sbom`);
+}
