@@ -13,6 +13,8 @@
     type PrepareJobResult,
     type UserProfile
   } from '../lib/api/client';
+  import DeveloperDashboard from '../lib/components/DeveloperDashboard.svelte';
+  import RequesterView from '../lib/components/RequesterView.svelte';
 
   let user = $state<UserProfile | null>(null);
   let authChecked = $state(false);
@@ -213,6 +215,7 @@
   </section>
 
   {#if user.role === 'DEVELOPER'}
+    <DeveloperDashboard />
     <section aria-labelledby="submit-heading">
       <h2 id="submit-heading">Sottomissione Repository &amp; Conferma Pre-Analisi</h2>
       <form onsubmit={handlePrepare} aria-labelledby="submit-heading">
@@ -249,10 +252,7 @@
       {/if}
     </section>
   {:else}
-    <section>
-      <h2>Area Requester</h2>
-      <p>Usa la ricerca fuori banda per consultare un certificato tramite repository e commit.</p>
-    </section>
+    <RequesterView />
   {/if}
 {/if}
 
