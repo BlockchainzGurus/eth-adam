@@ -278,6 +278,22 @@ func TestWebAuthnRegisterAndStepUpLoginFlow(t *testing.T) {
 	if store.creds[user.UserID][0].Authenticator.SignCount != 2 {
 		t.Fatalf("expected sign_count=2, got %d", store.creds[user.UserID][0].Authenticator.SignCount)
 	}
+
+	// La stessa sessione elevata deve essere nuovamente verificabile come
+	// AAL2 con passkey, non solo nel corpo della risposta di login.
+	rrVerify := postJSON(t, mux, "/v1/auth/verify-session", map[string]any{
+		"sessionToken": stepUpToken,
+	})
+	if rrVerify.Code != http.StatusOK {
+		t.Fatalf("verify-session after step-up status=%d body=%s", rrVerify.Code, rrVerify.Body.String())
+	}
+	var verifyResp verifySessionResponse
+	if err := json.Unmarshal(rrVerify.Body.Bytes(), &verifyResp); err != nil {
+		t.Fatalf("decode verify-session after step-up: %v", err)
+	}
+	if !verifyResp.Valid || verifyResp.AAL != schema.AAL2 || !verifyResp.HasPasskey {
+		t.Fatalf("unexpected AAL2 verify response: %+v", verifyResp)
+	}
 }
 
 // TestValidateAAL2Credential verifica che nil e credential senza UV siano

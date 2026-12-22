@@ -5,6 +5,9 @@ interface FinishBody {
   credential?: {
     response?: {
       attestationObject?: string;
+      authenticatorData?: string;
+      signature?: string;
+      userHandle?: string;
     };
   };
 }
@@ -100,6 +103,71 @@ test('registra una Passkey con Virtual Authenticator WebAuthn', async ({ page })
     await expect(page.getByText('AAL2', { exact: true })).toBeVisible();
     await expect(page.getByText('Passkey: registrata')).toBeVisible();
     expect(finishBody?.credential?.response?.attestationObject).toBeTruthy();
+  } finally {
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+    await cdp.detach();
+  }
+});
+
+test('accede con Passkey dopo il reload con Virtual Authenticator', async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true
+    }
+  });
+
+  try {
+    // Prima creo una credential residente con il flusso di registration;
+    // il virtual authenticator la conserva per la successiva assertion.
+    await mockIdentityApi(page, () => undefined);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Registra Passkey' }).click();
+    await expect(page.getByText('Passkey: registrata')).toBeVisible();
+
+    await page.unroute('**/api/v1/**');
+    let loginFinishBody: FinishBody | undefined;
+    await page.route('**/api/v1/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown, status = 200) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+      if (request.method() === 'GET' && path === '/api/v1/auth/me') {
+        return json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
+      }
+      if (request.method() === 'POST' && path === '/api/v1/auth/webauthn/login/begin') {
+        return json({
+          ceremonyId: 'login-ceremony-test',
+          options: {
+            publicKey: {
+              challenge: Buffer.alloc(32, 9).toString('base64url'),
+              rpId: 'localhost',
+              allowCredentials: [],
+              timeout: 60_000,
+              userVerification: 'required'
+            }
+          }
+        });
+      }
+      if (request.method() === 'POST' && path === '/api/v1/auth/webauthn/login/finish') {
+        loginFinishBody = request.postDataJSON() as FinishBody;
+        return json(elevatedUser);
+      }
+      return json({ error: 'Not found', code: 'NOT_FOUND' }, 404);
+    });
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Accedi con Passkey' }).click();
+    await expect(page.getByText('AAL2', { exact: true })).toBeVisible();
+    expect(loginFinishBody?.credential?.response?.authenticatorData).toBeTruthy();
+    expect(loginFinishBody?.credential?.response?.signature).toBeTruthy();
   } finally {
     await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
     await cdp.detach();
