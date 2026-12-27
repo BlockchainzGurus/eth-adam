@@ -6,3 +6,230 @@
 
 \section{Smart contract}
 \todo{Something there.}
+
+% ===================================================================
+% Track 3 - Analizzatori (Nicola De Cinque)
+% ===================================================================
+\sloppy
+\section{Principi comuni degli analizzatori}
+\label{sec:impl-analizzatori}
+
+I servizi \codice{sast-analyzer} e \codice{sbom-gen} ricevono dal \codice{verifier} lo snapshot del commit da
+analizzare e restituiscono un esito che contribuisce al certificato. Entrambi seguono le stesse regole di
+progetto, derivate dai principi di Saltzer e Schroeder e dal modello delle minacce.
+
+\begin{itemize}
+  \item \textbf{Fail-closed e \emph{fail-safe defaults}.} Il verdetto ha tre valori con precedenza
+        \codice{ERROR} $>$ \codice{FAIL} $>$ \codice{PASS}. Tutto ciò che non si riesce ad analizzare con
+        certezza (errori degli strumenti, file di tipo sconosciuto, ecosistemi non coperti, database delle
+        vulnerabilità troppo vecchio) produce \codice{ERROR}, che blocca la certificazione. Un elenco di formati
+        \emph{ammessi}, invece di uno di formati vietati, fa sì che l'errore possibile sia un falso
+        \codice{ERROR}, visibile e correggibile, e non un \codice{PASS} silenzioso.
+  \item \textbf{Integrità dello snapshot (\codice{AC-INT-CODE-02}).} Prima di analizzare, il servizio
+        ricalcola il \codice{sourceDigest} dello snapshot e lo confronta con quello della richiesta; poi copia lo
+        snapshot in una cartella di lavoro (solo file regolari, link simbolici rifiutati, limiti di 100~MiB e
+        20.000 file) e ricalcola il digest sulla copia. Gli strumenti leggono solo la copia, così il codice
+        analizzato è esattamente quello certificato.
+  \item \textbf{Il repository analizzato non comanda gli strumenti.} I file di configurazione presenti nel
+        repository (\codice{.semgrepignore}, \codice{.bandit}, \codice{.syft.yaml}, \codice{trivy.yaml},
+        \codice{.trivyignore}) non hanno effetto; gli strumenti girano con argomenti fissati nel codice, senza
+        shell, con un ambiente minimo e con una cartella di lavoro esterna alla copia. Nessun file del
+        repository viene eseguito.
+  \item \textbf{Minimo privilegio e isolamento.} I container sono non-root (UID 10001), con file system in sola
+        lettura, \codice{cap\_drop: ALL} e \codice{no-new-privileges}; stanno sulla rete interna
+        \codice{verifier-net}, senza uscita verso Internet, e accettano richieste solo dal \codice{verifier}
+        (mTLS con controllo del CN). Regole e database delle vulnerabilità sono inclusi nell'immagine al momento
+        della costruzione, fissati per commit e checksum.
+  \item \textbf{Tracciabilità della versione.} Ogni esito porta \codice{engineVersion} (versioni reali degli
+        strumenti) e \codice{rulesetHash}, un hash di regole, argomenti, configurazione e versione della politica
+        di verdetto. Un cambiamento di regole o di politica cambia \codice{rulesetHash} e permette
+        all'\codice{oracle} di individuare i certificati da riverificare.
+  \item \textbf{Coda e tempi.} Ogni servizio esegue un'analisi alla volta. Se l'attesa in coda non lascia tempo
+        sufficiente, la risposta è \codice{503} (il \codice{verifier} ritenta): un \codice{ERROR} firmato non
+        viene mai prodotto per mancanza di tempo.
+\end{itemize}
+
+\section{Analizzatore SAST}
+\label{sec:impl-sast}
+
+Il servizio \codice{sast-analyzer} (Go) esegue due analizzatori statici complementari: \textbf{Semgrep}
+(indipendente dal linguaggio) e \textbf{Bandit} (specifico per Python), e restituisce un'attestazione firmata.
+
+\subsection{Pipeline}
+\begin{enumerate}
+  \item \textbf{Validazione della richiesta}: corpo al massimo di 64~KiB, campi sconosciuti rifiutati,
+        \codice{jobId}, commit (40 caratteri esadecimali) e \codice{sourceDigest} validati; il percorso dello
+        snapshot deve coincidere con quello previsto per il \codice{jobId}.
+  \item \textbf{Snapshot e copia di lavoro}, come descritto nella Sezione~\ref{sec:impl-analizzatori}.
+  \item \textbf{Normalizzazione della copia}: rimozione dei file di esclusione degli scanner a ogni profondità;
+        script senza estensione rinominati in base allo shebang (\codice{.py}, \codice{.js}, \codice{.sh});
+        estensioni in maiuscolo portate in minuscolo; celle di codice dei notebook \codice{.ipynb} estratte in
+        file separati. Nei risultati compare sempre il percorso originale del repository.
+  \item \textbf{File ammessi}: lo snapshot può contenere solo sorgenti dei linguaggi coperti dalle regole e
+        formati noti di dati e documentazione. Binari eseguibili e bytecode (\codice{.pyc}, \codice{.so},
+        \codice{.jar}\dots), estensioni sconosciute e sorgenti che dichiarano una codifica diversa da UTF-8
+        (per esempio \codice{\# coding: utf-7}, che renderebbe il codice un commento per Semgrep ma eseguibile per
+        Python) producono \codice{ERROR}.
+  \item \textbf{Esecuzione}: Semgrep con le regole del registro fissate a un commit (1501 regole, scaricate al
+        build con checksum) e le opzioni \codice{-{}-disable-nosem}, \codice{-{}-no-git-ignore},
+        \codice{-{}-metrics=off}; Bandit con \codice{-{}-ignore-nosec} e una configurazione propria. I due strumenti
+        girano in parallelo, entro 200~s per richiesta.
+  \item \textbf{Normalizzazione dei finding e severità}: la severità di una regola è la più alta tra quella
+        nativa (\codice{ERROR}$\rightarrow$\codice{HIGH}, \codice{WARNING}$\rightarrow$\codice{MEDIUM},
+        \codice{INFO}$\rightarrow$\codice{LOW}) e, per le regole di sicurezza, il campo
+        \codice{metadata.impact}. Con questa politica le regole bloccanti sono 520 (349 con la sola severità
+        nativa): l'impatto dichiarato dagli autori può solo alzare la severità, mai abbassarla.
+  \item \textbf{Verdetto e attestazione}: verdetto secondo la Tabella~\ref{tab:sast-verdetto}; attestazione
+        firmata con la chiave Ed25519 dell'analizzatore sul payload canonico (\codice{jobId}, tipo,
+        \codice{engineVersion}, \codice{rulesetHash}, commit, \codice{sourceDigest}, verdetto,
+        \codice{reportHashSha256}, \codice{issuedAt} in UTC). Il report firmato contiene sia gli output grezzi
+        sia i finding normalizzati, così chi li riceve (per esempio l'analizzatore LLM) può verificare che non
+        siano stati alterati.
+\end{enumerate}
+
+\begin{table}[ht]
+  \centering
+  \caption{Verdetto dell'analizzatore SAST.}
+  \label{tab:sast-verdetto}
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Esito} & \textbf{Condizione} \\
+    \midrule
+    \codice{ERROR} & uno scanner fallisce, va in timeout o produce output illeggibile; file non ammessi o
+                     codifica non UTF-8; sorgenti coperti non analizzati (errori di parsing, timeout di
+                     regola); nessun file analizzato (copertura nulla) \\
+    \codice{FAIL}  & almeno un finding \codice{HIGH} o \codice{CRITICAL} \\
+    \codice{PASS}  & tutti gli altri casi \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Controlli del modello delle minacce}
+\begin{itemize}
+  \item \codice{AC-INT-CERT-02} (soppressione dei finding): l'implementazione va oltre i flag
+        \codice{-{}-disable-nosem}/\codice{-{}-ignore-nosec} previsti dal controllo e neutralizza anche i file di
+        esclusione del repository e i tipi di file non analizzabili; la tabella DUAL-STRIDE è stata aggiornata di
+        conseguenza.
+  \item \codice{AC-EXT-CERT-02} (falsificazione dei report): attestazione firmata Ed25519 e canale mTLS.
+  \item \codice{AC-INT-CODE-02} (scambio del codice dopo la certificazione): \codice{sourceDigest} ricalcolato
+        e legato all'attestazione.
+  \item \codice{AC-INT-CERT-01} (diversità degli analizzatori): la SAST fornisce una delle tre attestazioni
+        indipendenti richieste.
+\end{itemize}
+
+\subsection{Verifica}
+Test unitari con rilevamento delle race condition (copertura del 75\%) e test di integrazione con gli scanner
+reali, nell'immagine di produzione e senza rete: codice pulito $\rightarrow$ \codice{PASS}, SQL injection
+$\rightarrow$ \codice{FAIL} anche con commenti \codice{\# nosec} e \codice{nosemgrep}, codice nascosto in
+\codice{tests/}, \codice{vendor/} o tramite file di esclusione comunque trovato. Tre revisioni di sicurezza
+mirate hanno individuato e chiuso alcune evasioni prima del rilascio: un \codice{.pyc} malevolo accanto a un
+sorgente pulito, sorgenti di linguaggi non coperti in un repository misto, la dichiarazione di codifica UTF-7 e
+il tempo di coda che produceva \codice{ERROR} invece di \codice{503}.
+
+\subsection{Rischi residui}
+\begin{itemize}
+  \item \textbf{Chiave di firma leggibile dagli scanner}: Semgrep e Bandit girano con lo stesso utente del
+        servizio; una vulnerabilità di esecuzione di codice in un loro parser permetterebbe di firmare falsi
+        \codice{PASS}. È il caso dell'attaccante \emph{Compromised Security Analyzer}: le contromisure possibili
+        sono un container firmatario separato o il confinamento dei processi figli con Landlock; oggi il
+        rischio è mitigato solo dalla diversità degli analizzatori.
+  \item \textbf{Limiti dell'analisi statica}: codice caricato a runtime da file di dati, formati ammessi che
+        possono contenere codice (HTML, SVG, workflow YAML) e una copertura debole degli script shell. Anche
+        questi casi sono compensati dalla diversità richiesta da \codice{AC-INT-CERT-01} (DAST e LLM).
+  \item \textbf{Falsi \codice{ERROR}}: \codice{Makefile}, template, componenti \codice{.vue}/\codice{.svelte},
+        notebook con comandi IPython e formati non elencati non sono certificabili. Si tratta di una scelta
+        deliberata di perimetro per la prima versione, coerente con il perimetro Python del DAST.
+\end{itemize}
+
+\section{Generatore della SBOM}
+\label{sec:impl-sbom}
+
+Il servizio \codice{sbom-gen} (Go) produce la \sbom{} in formato CycloneDX~1.6 con \textbf{Syft} e cerca le
+vulnerabilità note con \textbf{Trivy}, entrambi senza accesso alla rete. Le immagini dei due strumenti sono
+fissate per digest: le versioni 0.69.4--0.69.6 di Trivy sono state compromesse in un attacco alla catena di
+fornitura nel marzo 2026, e la firma della versione adottata è stata verificata con \codice{cosign}.
+
+\subsection{Pipeline}
+\begin{enumerate}
+  \item \textbf{Snapshot e copia di lavoro}, come per la SAST.
+  \item \textbf{Pre-flight dei manifest} (\codice{MC-CLU-SBOM-01}): lettura di \codice{requirements*.txt},
+        \codice{pyproject.toml}, \codice{Pipfile}, dei lockfile Poetry, uv, PDM e Pipenv, di
+        \codice{package.json} con i lockfile npm e Yarn e di \codice{go.mod}. Una dipendenza è
+        \emph{pinnata} se ha una versione esatta, un commit di 40 caratteri, un URL con hash oppure compare nel
+        lockfile accanto al manifest. Gli ecosistemi non coperti (Cargo, Maven, Gradle, Gemfile, Composer,
+        pnpm\dots) e gli artefatti impacchettati (\codice{.jar}, \codice{.whl}, \codice{.egg}\dots) danno
+        \codice{ERROR}. Nessun file del repository viene eseguito, nemmeno \codice{setup.py}.
+  \item \textbf{Controllo degli import Python}: ogni import non relativo è confrontato con i moduli della
+        libreria standard di Python~3.12, con i moduli presenti nello snapshot e con i nomi dichiarati nei
+        manifest. Un import esterno non dichiarato è una dipendenza non pinnata, quindi \codice{FAIL}: un
+        \codice{requirements.txt} vuoto non basta a nascondere le dipendenze.
+  \item \textbf{Generazione}: Syft con i soli cataloghi necessari (Python, lockfile JavaScript, moduli Go), per
+        ridurre i parser esposti a file ostili; le dipendenze pinnate che Syft non legge vengono aggiunte dal
+        pre-flight, così la \sbom{} è completa.
+  \item \textbf{Normalizzazione deterministica}: eliminati \codice{serialNumber}, \codice{timestamp} e percorsi
+        temporanei, componenti ordinati; il componente radice porta commit e \codice{sourceDigest}
+        (\codice{MC-CLU-SBOM-02}). Lo stesso snapshot produce sempre gli stessi byte: \codice{sbomHashSha256} è
+        calcolato su quei byte, che vengono restituiti e conservati senza riserializzazione, così chiunque può
+        ricalcolarlo e confrontarlo con l'hash on-chain (\codice{AC-EXT-SBOM-01}). Le \sbom{} prodotte sono state
+        validate contro lo schema CycloneDX~1.6.
+  \item \textbf{Codice vendored} (\codice{AC-INT-SBOM-01}): i file del repository sono confrontati, tramite
+        SHA-256, con un indice dei file di circa 80 pacchetti PyPI e npm diffusi (in versioni fissate), generato al build. Un
+        riscontro è riportato nella \sbom{} e nella risposta come avviso e non cambia il verdetto.
+  \item \textbf{Vulnerabilità}: Trivy analizza la \sbom{} con il proprio database, scaricato al build. Digest e
+        data del database entrano in \codice{engineVersion} e \codice{rulesetHash}; se il database ha più di
+        sette giorni ogni verdetto è \codice{ERROR}, per cui l'immagine va ricostruita prima di ogni uso.
+\end{enumerate}
+
+\begin{table}[ht]
+  \centering
+  \caption{Verdetto del generatore della \sbom{}.}
+  \label{tab:sbom-verdetto}
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Esito} & \textbf{Condizione} \\
+    \midrule
+    \codice{ERROR} & Syft o Trivy falliscono o producono output non valido; database delle vulnerabilità più
+                     vecchio di sette giorni; manifest o lockfile illeggibile; ecosistema non coperto o
+                     artefatto impacchettato; componente che Trivy non ha potuto cercare \\
+    \codice{FAIL}  & almeno una dipendenza non pinnata (compresi gli import non dichiarati) o una vulnerabilità
+                     \codice{HIGH}, \codice{CRITICAL} o senza punteggio (\codice{UNKNOWN}, contata come
+                     \codice{HIGH}) \\
+    \codice{PASS}  & tutti gli altri casi; il codice vendored è solo un avviso \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Verifica e revisione di sicurezza}
+Test unitari su output reali di Syft e Trivy e test di integrazione con strumenti e database reali,
+nell'immagine di produzione senza rete: repository pulito $\rightarrow$ \codice{PASS}, dipendenza vulnerabile e
+dipendenza non pinnata $\rightarrow$ \codice{FAIL}, libreria copiata riconosciuta, \sbom{} identica in due
+esecuzioni, configurazioni del repository senza effetto. Una revisione di sicurezza ha corretto un arresto del
+servizio con un \codice{pyproject.toml} molto annidato (ora rifiutato oltre 64 livelli), un costo quadratico
+nella lettura dei vincoli, nomi di pacchetto non validati che finivano nei package URL, credenziali presenti negli
+URL dei requirements (ora oscurate) e risposte di dimensione illimitata.
+
+\subsection{Rischi residui}
+\begin{itemize}
+  \item \textbf{Risposta non firmata}: a differenza delle tre attestazioni, l'esito di \codice{sbom-gen} è
+        protetto solo dal canale mTLS e la prova a conoscenza zero non copre \codice{sbomHash} né il verdetto
+        della \sbom{}: su questi campi \codice{verifier} e \codice{oracle} sono fidati. Una quarta attestazione
+        firmata di tipo \codice{SBOM} chiuderebbe il punto, ma richiede di estendere il circuito Noir.
+  \item \textbf{Codice vendored}: il rilevamento trova solo copie esatte di file dell'indice; basta modificare
+        un carattere per eluderlo. È un'euristica di avviso; per questo la probabilità residua di
+        \codice{AC-INT-SBOM-01} nella tabella è stata alzata. Il codice copiato resta comunque soggetto
+        all'analisi SAST.
+  \item \textbf{Copertura delle dipendenze}: non sono cercate nel database le dipendenze da git o URL, i
+        pacchetti di sistema e i binari; le dipendenze transitive non fissate da un lockfile restano invisibili;
+        gli import dinamici (\codice{importlib}, \codice{\_\_import\_\_}) non sono rilevati; la
+        \emph{dependency confusion} non è controllata.
+  \item \textbf{Database offline}: le vulnerabilità pubblicate dopo la data del database (fino a sette giorni)
+        non sono visibili, e il database stesso è scaricato con la sola protezione di TLS.
+  \item \textbf{Riverifica}: poiché la \sbom{} è deterministica, una riverifica con un database più recente
+        produce lo stesso \codice{sbomHash}; il Certificate DB, che inserisce le \sbom{} senza aggiornarle,
+        conserva l'esito della prima verifica.
+\end{itemize}
+
+Il controllo \codice{MC-CLU-SBOM-01}, risultato non conveniente secondo il R.o.C.\ e quindi tollerato nella
+tabella, è stato comunque implementato in forma più ampia, come difesa in profondità: condivide i parser del
+controllo degli import scelto per \codice{AC-INT-SBOM-01}.
+\fussy
