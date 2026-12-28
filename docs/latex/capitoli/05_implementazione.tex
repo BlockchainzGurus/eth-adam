@@ -14,9 +14,10 @@
 \section{Principi comuni degli analizzatori}
 \label{sec:impl-analizzatori}
 
-I servizi \codice{sast-analyzer} e \codice{sbom-gen} ricevono dal \codice{verifier} lo snapshot del commit da
-analizzare e restituiscono un esito che contribuisce al certificato. Entrambi seguono le stesse regole di
-progetto, derivate dai principi di Saltzer e Schroeder e dal modello delle minacce.
+I servizi \codice{sast-analyzer}, \codice{sbom-gen}, \codice{dast-analyzer} e \codice{llm-analyzer} ricevono dal
+\codice{verifier} il codice del commit da analizzare e restituiscono un esito che contribuisce al certificato. Tutti
+seguono le stesse regole di progetto, derivate dai principi di Saltzer e Schroeder e dal modello delle minacce; le
+poche eccezioni (la sandbox della DAST, l'uscita di rete dell'LLM) sono descritte nelle rispettive sezioni.
 
 \begin{itemize}
   \item \textbf{Fail-closed e \emph{fail-safe defaults}.} Il verdetto ha tre valori con precedenza
@@ -35,7 +36,7 @@ progetto, derivate dai principi di Saltzer e Schroeder e dal modello delle minac
         \codice{.trivyignore}) non hanno effetto; gli strumenti girano con argomenti fissati nel codice, senza
         shell, con un ambiente minimo e con una cartella di lavoro esterna alla copia. Nessun file del
         repository viene eseguito.
-  \item \textbf{Minimo privilegio e isolamento.} I container sono non-root (UID 10001), con file system in sola
+  \item \textbf{Minimo privilegio e isolamento.} I container girano con utenti non privilegiati, con file system in sola
         lettura, \codice{cap\_drop: ALL} e \codice{no-new-privileges}; stanno sulla rete interna
         \codice{verifier-net}, senza uscita verso Internet, e accettano richieste solo dal \codice{verifier}
         (mTLS con controllo del CN). Regole e database delle vulnerabilità sono inclusi nell'immagine al momento
@@ -83,8 +84,8 @@ Il servizio \codice{sast-analyzer} (Go) esegue due analizzatori statici compleme
         firmata con la chiave Ed25519 dell'analizzatore sul payload canonico (\codice{jobId}, tipo,
         \codice{engineVersion}, \codice{rulesetHash}, commit, \codice{sourceDigest}, verdetto,
         \codice{reportHashSha256}, \codice{issuedAt} in UTC). Il report firmato contiene sia gli output grezzi
-        sia i finding normalizzati, così chi li riceve (per esempio l'analizzatore LLM) può verificare che non
-        siano stati alterati.
+        sia i finding normalizzati, più lo SHA-256 di ogni file analizzato, così chi li riceve (per esempio
+        l'analizzatore LLM) può verificare che finding e file non siano stati alterati.
 \end{enumerate}
 
 \begin{table}[ht]
@@ -232,4 +233,267 @@ URL dei requirements (ora oscurate) e risposte di dimensione illimitata.
 Il controllo \codice{MC-CLU-SBOM-01}, risultato non conveniente secondo il R.o.C.\ e quindi tollerato nella
 tabella, è stato comunque implementato in forma più ampia, come difesa in profondità: condivide i parser del
 controllo degli import scelto per \codice{AC-INT-SBOM-01}.
+\section{Analizzatore DAST}
+\label{sec:impl-dast}
+
+L'analisi dinamica esegue davvero il codice del repository, che per ipotesi può essere ostile. Per questo è divisa
+in due servizi: \codice{dast-target}, una sandbox che avvia l'applicazione, e \codice{dast-analyzer}, che la
+attacca con \textbf{OWASP ZAP}~2.17.1 (immagine \emph{bare} fissata per digest, con i soli 12 add-on necessari, senza
+aggiornamenti né download a runtime) e firma l'esito.
+
+\subsection{Pipeline}
+\begin{enumerate}
+  \item \textbf{Sandbox nuova per ogni job}: \codice{dast-analyzer} verifica il \codice{sourceDigest} e attende un
+        \codice{dast-target} mai usato, riconosciuto da un identificativo di avvio (\codice{bootId}) nuovo. A fine
+        job la sandbox termina e Docker la ricrea (\codice{restart: unless-stopped}): processi, anche staccati con
+        \codice{setsid}, \codice{/tmp} e \codice{/dev/shm} ripartono da zero. La politica di riavvio fa quindi parte
+        della protezione.
+  \item \textbf{Trasferimento del codice}: \codice{dast-target} non monta alcun volume; riceve lo snapshot come
+        archivio \codice{tar} e ricalcola a sua volta il \codice{sourceDigest}. Il codice non fidato non vede gli
+        snapshot degli altri job, nemmeno di repository privati.
+  \item \textbf{Avvio dell'applicazione}: il punto di ingresso è scelto in ordine fisso (indicato dall'utente,
+        file \codice{.eth-adam.json}, poi \codice{app.py}, \codice{main.py}, \codice{wsgi.py}, \codice{asgi.py}).
+        L'immagine contiene Python~3.12 con Flask, FastAPI, Uvicorn e Gunicorn in versioni fissate; una dipendenza
+        assente dà \codice{ERROR}, una versione diversa da quella dell'immagine un avviso firmato nel report.
+  \item \textbf{Scansione}: ZAP usa un piano fisso (documento OpenAPI~3 locale se presente, rotte individuate nel
+        codice, spider, regole passive e attive). Esce solo attraverso un proxy locale che ammette la sola
+        destinazione \codice{dast-target:8000}: link, redirect o documenti OpenAPI ostili non possono portarlo sui
+        servizi di \codice{verifier-net} (SSRF). Il servizio di controllo della sandbox aggiunge a ogni risposta un
+        nonce del job, che lega la risposta al container e al job giusti.
+  \item \textbf{Verdetto e attestazione}: secondo la Tabella~\ref{tab:dast-verdetto}, con attestazione Ed25519
+        sullo stesso payload canonico degli altri analizzatori; il report firmato è il JSON canonico degli alert.
+\end{enumerate}
+
+\begin{table}[ht]
+  \centering
+  \caption{Verdetto dell'analizzatore DAST.}
+  \label{tab:dast-verdetto}
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Esito} & \textbf{Condizione} \\
+    \midrule
+    \codice{ERROR} & applicazione che non si avvia o termina durante la scansione; dipendenza assente; errore o
+                     guasto di ZAP; scansione interrotta per tempo; nessuna risposta utile o più del 10\% di
+                     richieste senza risposta \\
+    \codice{FAIL}  & almeno un alert di rischio \emph{High}, con qualunque confidenza tranne \emph{False Positive};
+                     un rischio sconosciuto conta come \emph{High} \\
+    \codice{PASS}  & tutti gli altri casi; alert \emph{Medium}, \emph{Low} e informativi restano nel report \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Un guasto della sandbox prima dell'avvio dell'applicazione produce una risposta \codice{502} non firmata, che il
+\codice{verifier} può ritentare; un'attesa in coda oltre 90~s produce \codice{503}.
+
+\subsection{Confinamento di ZAP}
+ZAP elabora le risposte di un'applicazione ostile in esecuzione, quindi il rischio di compromissione è maggiore
+che per gli scanner statici. Il processo di ZAP è confinato con \textbf{Landlock} (ABI~4, Linux~$\geq$~6.7): legge
+solo la JVM, le librerie e la propria installazione, scrive solo nella propria home e apre connessioni TCP solo
+verso il proxy locale. Chiave di firma, certificati mTLS e snapshot gli sono negati, e \codice{PR\_SET\_DUMPABLE=0}
+protegge la memoria del servizio. Su un kernel senza Landlock il servizio non parte; l'opzione
+\codice{ALLOW\_UNCONFINED\_ZAP=true} lo fa partire senza confinamento, ma lo dichiara nel report firmato
+(\codice{confinement: "none"}). Le risorse sono limitate in Compose (sandbox: 1~GiB di memoria, 256 processi, 2 CPU;
+analizzatore: 2~GiB, 512 processi, 2 CPU).
+
+\subsection{Verifica}
+Test unitari e test di integrazione con ZAP reale e le voci effettive di \codice{docker-compose.yml}: un'applicazione
+Flask volutamente vulnerabile produce \codice{FAIL} con 7 alert \emph{High}, un'applicazione pulita e una FastAPI
+producono \codice{PASS}; un'applicazione ostile che cerca snapshot, chiavi e resti di altri job non trova nulla, e
+un processo lasciato attivo di proposito non sopravvive al job successivo. ZAP impiega
+circa 20~s su applicazioni piccole e 92~s su una di 50 pagine (limite 150~s), con un picco di circa 360~MB di memoria.
+Il confinamento Landlock è stato provato solo su WSL2.
+
+\subsection{Rischi residui}
+\begin{itemize}
+  \item \textbf{ZAP compromesso}: anche confinato, un exploit in ZAP può falsare il report del job in corso, inviare
+        pacchetti UDP o sfruttare un difetto del kernel. Contro la falsificazione del report un firmatario separato
+        non aiuterebbe, perché si fiderebbe dello stesso report; il rischio è coperto dalla diversità degli
+        analizzatori (\codice{AC-INT-CERT-01}).
+  \item \textbf{Copertura}: solo applicazioni web Python~3.12 con i framework dell'immagine; le applicazioni che
+        richiedono un database o variabili d'ambiente proprie danno \codice{ERROR}. Il blocco
+        \codice{if \_\_name\_\_ == "\_\_main\_\_"} non viene eseguito, le pagine dietro login e il JavaScript non sono
+        esplorati, e i parametri non raggiungibili da link, form, rotte o OpenAPI non sono provati.
+  \item \textbf{Applicazione che riconosce lo scanner}: un'applicazione può comportarsi bene solo durante la
+        scansione; è un limite di ogni DAST, compensato da SAST e LLM.
+\end{itemize}
+
+\section{Analizzatore LLM}
+\label{sec:impl-llm}
+
+Il servizio \codice{llm-analyzer} (Go) chiede a un modello linguistico una revisione di sicurezza del codice e
+dei finding della SAST. È l'unico analizzatore con uscita verso Internet (\codice{egress-net}) e l'unico che
+riceve codice scritto per influenzare chi lo legge: la minaccia principale è la \emph{prompt injection} indiretta
+(\codice{AC-INT-CODE-01}). Il modello quindi non decide mai da solo: può solo aggravare il verdetto.
+
+\subsection{Pipeline}
+\begin{enumerate}
+  \item \textbf{Evidenze SAST firmate}: la richiesta porta l'attestazione della SAST e il suo report grezzo.
+        Il servizio verifica firma, tipo, \codice{jobId}, commit, \codice{sourceDigest}, età (al massimo 24 ore) e
+        hash del report; i finding si leggono solo da quel report. Il report SAST elenca lo SHA-256 di ogni file
+        analizzato: ogni file ricevuto deve avere l'hash firmato, così il modello legge esattamente il codice che
+        la SAST ha legato al \codice{sourceDigest}, senza fidarsi del \codice{verifier}. Un'evidenza alterata dà
+        \codice{400}; un sorgente mancante dà \codice{ERROR}; una SAST in \codice{ERROR} dà \codice{ERROR} senza
+        inviare codice.
+  \item \textbf{Scelta del modello} (Tabella~\ref{tab:llm-backend}): due client HTTP propri, senza SDK, per
+        controllare host, redirect ed errori. Non c'è mai un passaggio automatico da un modello all'altro in caso
+        di guasto.
+  \item \textbf{Stripping} (controllo C1 di \codice{AC-INT-CODE-01}): con Tree-sitter (\codice{gotreesitter},
+        in Go puro, versione fissata) si tolgono i commenti e si sostituiscono stringhe, docstring, template,
+        regex, testo JSX e heredoc con segnaposto, mantenendo gli a capo perché le righe restino allineate ai
+        finding. Linguaggi supportati: Python, JavaScript/JSX, TypeScript/TSX e Bash; ogni altro sorgente, un
+        albero con errori o un testo ancora presente a un secondo controllo danno \codice{ERROR}. I percorsi
+        sono sostituiti da alias (\codice{F001.py}) e dei finding SAST passano solo strumento, regola, severità,
+        CWE, alias e riga, perché messaggi e snippet possono contenere testo del repository.
+  \item \textbf{Guardrail} (controllo C2): l'intero payload passa da \textbf{Shieldstral}, a finestre di 28~KiB
+        sovrapposte di 2~KiB per restare nel contesto di 32k token su cui il modello è addestrato; conta il
+        punteggio massimo. Oltre la soglia (0,50) l'esito è \codice{FAIL} firmato con
+        \codice{injectionDetected: true} e il modello non viene chiamato. Una soglia non valida (\codice{NaN} o
+        fuori da $(0,1]$) impedisce l'avvio del servizio: prima disattivava il controllo in silenzio.
+  \item \textbf{Modello}: il payload è racchiuso tra delimitatori con un nonce casuale, che il codice non può
+        conoscere; due nonce, all'inizio e alla fine, devono tornare nella risposta e scoprono un contesto troncato
+        in silenzio. La risposta deve rispettare uno schema JSON stretto, ricontrollato in Go: campi sconosciuti
+        o ripetuti, alias inesistenti, righe fuori dal file o più di 100 finding danno \codice{ERROR}.
+  \item \textbf{Verdetto e attestazione}: calcolato in Go secondo la Tabella~\ref{tab:llm-verdetto}; il parere del
+        modello resta nel report. \codice{engineVersion} è la versione del modello riportata dall'API,
+        \codice{rulesetHash} copre prompt, schema, politica, tabelle dei nodi, versione del parser, finestre,
+        soglia e modelli configurati.
+\end{enumerate}
+
+\begin{table}[ht]
+  \centering
+  \caption{Scelta del modello dell'analizzatore LLM.}
+  \label{tab:llm-backend}
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Repository} & \textbf{Modello usato} \\
+    \midrule
+    privato  & modello locale compatibile OpenAI; se manca, \codice{ERROR}. Gemini solo con
+               \codice{ALLOW\_GEMINI\_PRIVATE\_REPOS=true}, impostato esplicitamente dall'operatore \\
+    pubblico & Gemini; se non è configurato, il modello locale; se mancano entrambi, \codice{ERROR} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \caption{Verdetto dell'analizzatore LLM.}
+  \label{tab:llm-verdetto}
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Esito} & \textbf{Condizione} \\
+    \midrule
+    \codice{ERROR} & SAST in \codice{ERROR}; sorgente mancante o di un linguaggio non supportato; stripping fallito;
+                     payload oltre 512~KiB; nessun modello ammesso per il repository; guardrail irraggiungibile, in
+                     timeout o con risposta ambigua; modello in errore, rifiuto, risposta bloccata o non valida \\
+    \codice{FAIL}  & injection rilevata dal guardrail; SAST in \codice{FAIL}; il modello risponde \codice{FAIL}; almeno
+                     un finding \codice{HIGH} o \codice{CRITICAL} \\
+    \codice{PASS}  & tutti gli altri casi \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+La visibilità del repository (\codice{repoVisibility}) è un campo obbligatorio della richiesta: il
+\codice{verifier} la leggerà da GitHub dopo la conferma, e un valore assente vale come privato. Un payload oltre il
+limite dà \codice{ERROR} e mai una selezione dei file, perché un attaccante potrebbe aggiungere file di
+riempimento per escludere quello malevolo e ottenere un \codice{PASS} su codice mai letto.
+
+\subsection{Tempi, segreti e uscita di rete}
+Il servizio esegue un'analisi alla volta entro 140~s: attesa in coda fino a 40~s, poi \codice{503}; guardrail al
+massimo 55~s, modello 75~s. Un limite di richieste del modello (\codice{429}) diventa \codice{503} senza
+attestazione, da ritentare. La chiave di Gemini arriva solo dall'ambiente e viaggia in un header, mai nell'URL;
+log ed errori riportano solo motivi da un elenco chiuso, mai corpo delle risposte, chiave o codice. Docker non
+filtra \codice{egress-net} per destinazione, quindi il limite è applicativo: host di Gemini costante nel codice,
+proxy d'ambiente ignorati, redirect mai seguiti, modello locale e guardrail ammessi solo su indirizzi privati o di
+loopback. Il volume degli snapshot non è montato: il servizio riceve solo i file del job nel corpo della richiesta.
+
+\subsection{Controlli del modello delle minacce}
+Per \codice{AC-INT-CODE-01} la tabella DUAL-STRIDE seleziona C1 (stripping e codice passato come dato non
+fidato), che ha il R.o.C.\ più alto. Il guardrail C2 è implementato comunque come difesa in profondità, perché era
+già previsto dall'architettura; in più il verdetto calcolato in codice impedisce a un'injection riuscita di
+annullare un \codice{FAIL} della SAST. L'analizzatore contribuisce inoltre alla diversità richiesta da
+\codice{AC-INT-CERT-01} e firma il proprio esito come richiesto da \codice{AC-EXT-CERT-02}.
+
+\subsection{Verifica}
+Test unitari con modelli finti (risposte valide, JSON troncato o con campi ignoti, rifiuto, blocco, timeout,
+\codice{429}, redirect, nonce errato) e prove che, con un repository privato senza modello locale, con il guardrail
+assente o con la SAST in \codice{ERROR}, il finto Gemini non riceve alcuna richiesta. Lo stripping di Python coincide
+con il tokenizer di CPython su 1097 file della libreria standard (circa 2,1 milioni di token); sono stati provati
+anche 3734 file JavaScript, TypeScript e Bash di progetti noti, file ostili e fuzzing. I test di integrazione su CPU,
+con Shieldstral quantizzato e un modello locale tramite \codice{llama.cpp}, hanno prodotto \codice{FAIL} su codice
+vulnerabile e \codice{PASS} su codice pulito; Shieldstral ha classificato correttamente 7 esempi su 7.
+
+\subsection{Rischi residui}
+\begin{itemize}
+  \item \textbf{Injection non rilevata}: un'istruzione che supera Shieldstral e convince il modello a rispondere
+        \codice{PASS} non ha altre difese in questo servizio; non può però annullare un \codice{FAIL} di SAST,
+        DAST o SBOM. I nomi degli identificatori e le parole non quotate di Bash restano nel payload, e la scheda
+        di Shieldstral non cita la prompt injection tra gli usi previsti: 7 esempi sono un indizio, non una misura
+        di efficacia.
+  \item \textbf{Prestazioni}: su CPU una finestra piena richiede circa 3~min~45~s, quindi nel budget passano solo
+        circa 12~KiB; senza GPU (o Metal) ogni analisi di dimensione reale dà \codice{ERROR}. Su GPU servono
+        almeno circa 3300 token/s per il limite di 512~KiB, ancora da misurare.
+  \item \textbf{Riservatezza del codice}: con Gemini il codice dei repository pubblici esce dal sistema; per i
+        privati succede solo per scelta esplicita dell'operatore, che contraddice l'obiettivo di riservatezza di
+        \emph{Code}. Con le quote gratuite i termini di Google consentono di usare i contenuti inviati per
+        migliorare i prodotti.
+  \item \textbf{Modello locale}: un modello piccolo (3B nei test) si lascia influenzare dai finding ricevuti; per
+        un uso reale serve un modello più capace.
+  \item \textbf{Dipendenza}: \codice{gotreesitter} è un progetto giovane con un solo manutentore; la versione è
+        fissata e ogni errore di parsing dà \codice{ERROR}.
+  \item \textbf{Chiave di firma}: come negli altri analizzatori, la chiave sta nel processo che elabora input
+        ostili, anche se il parser è in Go puro e quindi sicuro rispetto alla memoria.
+\end{itemize}
+
+\section{Verifier}
+\label{sec:impl-verifier}
+
+Il servizio \codice{verifier} (Go) riceve dal \codice{gateway} la richiesta di analisi, scarica da GitHub il commit
+indicato e, nella parte ancora da completare, coordina gli analizzatori e consegna le attestazioni
+all'\codice{oracle}.
+
+\subsection{Flusso realizzato}
+\begin{enumerate}
+  \item \textbf{\codice{resolve}}: valida repository e commit (SHA di 40 caratteri, mai un riferimento a branch),
+        verifica che il commit sia raggiungibile dal branch di default e restituisce URL canonico, proprietario,
+        commit e messaggio per la conferma dell'utente (\codice{MC-CLU-CODE-01}). L'\codice{oracle} crea il job in
+        attesa di conferma, valida per 15 minuti.
+  \item \textbf{\codice{confirm}} e \codice{cancel}: la conferma avvia il download, fino a
+        \codice{MAX\_CONCURRENT\_JOBS} job insieme (default 2); oltre il limite la risposta è \codice{503} e il job
+        resta in attesa.
+  \item \textbf{Download e controllo}: l'albero Git del commit e l'archivio \codice{tar.gz} sono scaricati da GitHub
+        e confrontati; un archivio incompleto o diverso dall'albero rifiuta il job. Symlink, submodule, file Git LFS,
+        attributi \codice{export-ignore}/\codice{export-subst}, conversioni di fine riga, più di 20.000 file o
+        100~MiB, oltre 64 livelli di cartelle o percorsi oltre 1024 byte non sono supportati e portano a
+        \codice{REJECTED}, con un motivo scelto da un elenco chiuso.
+  \item \textbf{\codice{sourceDigest}}: calcolato sullo snapshot estratto, è il valore che tutti gli analizzatori
+        ricalcolano e che finisce on-chain (\codice{AC-INT-CODE-02}).
+\end{enumerate}
+
+\subsection{Scelte di sicurezza}
+\begin{itemize}
+  \item \textbf{Solo commit del branch di default}: GitHub serve sotto l'URL di un repository anche i commit che
+        esistono solo nei suoi fork; senza questo controllo si potrebbe certificare, a nome del repository, codice
+        che il proprietario non ha mai accettato.
+  \item \textbf{Anti-SSRF}: gli host di GitHub sono costanti nel codice, i proxy d'ambiente sono ignorati e i
+        redirect non vengono seguiti.
+  \item \textbf{Token di accesso}: il PAT dell'utente per i repository privati è usato solo durante il download e
+        poi azzerato in memoria; non viene mai scritto nei log.
+  \item \textbf{Limite di richieste GitHub}: \codice{429} o \codice{403} con le intestazioni del limite diventano
+        \codice{503} con \codice{Retry-After}; dopo la conferma, quando il client non può più ricevere
+        \codice{503}, il job passa a \codice{REJECTED} con un motivo dedicato.
+  \item \textbf{Dati non fidati verso la UI}: il messaggio di commit è scritto da chiunque possa fare commit; il
+        \codice{verifier} toglie i caratteri di controllo e bidirezionali e lo tronca, ma la UI deve mostrarlo come
+        testo semplice. I nomi dei file nei log sono sempre tra virgolette, così un nome con un a capo non può creare
+        righe di log false.
+\end{itemize}
+
+\subsection{Stato e rischi residui}
+Le chiamate agli analizzatori e l'invio delle attestazioni all'\codice{oracle} (\codice{POST /v1/oracle/attest})
+sono rimandati finché l'\codice{oracle} non sarà disponibile; oggi ogni job confermato termina in
+\codice{REJECTED} con un motivo esplicito. Restano come rischi accettati: copie del PAT nei buffer di
+\codice{net/http} fino al garbage collector; la fiducia in GitHub, che fornisce sia l'albero sia l'archivio (il
+\codice{REQUESTER} può ricontrollare il \codice{sourceDigest} da un clone); il limite di 60 richieste l'ora senza
+PAT, condiviso da tutti gli utenti, che dipende dal rate limiting del \codice{gateway}; job lasciati in uno stato
+non terminale se l'\codice{oracle} cade durante un aggiornamento, che spetta al watchdog dell'\codice{oracle}
+chiudere.
 \fussy
