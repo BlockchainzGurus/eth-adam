@@ -7,11 +7,8 @@ punto di aggancio è `verifier.pipeline` (`job.go`): oggi è `noPipeline`, quind
 `ANALYZING` e poi passa a `REJECTED` con il motivo "Pipeline di analisi non ancora disponibile.".
 
 ## Punti bloccanti da concordare con il gruppo
-- **DAST: `dast-target` non deve montare tutto il volume degli snapshot (bloccante prima di attivare la DAST).** Oggi
-  in Compose monta l'intero `job-snapshots` in lettura, esegue il codice non fidato del repository e gli snapshot sono
-  leggibili da tutti (`0755`/`0644`, necessario per gli analizzatori con UID 10001). Con due job in corso, il codice di
-  un repository può leggere i sorgenti di un altro, anche privato: viola la confidenzialità di Code. Ogni job deve
-  vedere solo la propria cartella.
+- ~~DAST: `dast-target` non deve montare tutto il volume degli snapshot.~~ **Risolto (28/12, `313e601`)**: `dast-target`
+  non monta più alcun volume e riceve solo lo snapshot del proprio job come tar (vedi `../analyzers/dast/NOTES-track3.md`).
 - **Timeout del job (Serena, bloccante per la parte 2).** `MONITOR_ANALYSIS_TIMEOUT` vale 300 s ed `EnforceGuarantee`
   lo misura da `CreatedAt`, cioè da prima della conferma, che può arrivare dopo 15 minuti. La sola DAST può durare
   330 s. Così job validi vengono rifiutati: il tempo va contato dalla conferma e il valore va alzato.
