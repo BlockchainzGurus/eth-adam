@@ -26,9 +26,10 @@ import (
 )
 
 const (
-	defaultRPCTimeout   = 10 * time.Second
-	defaultPollInterval = 250 * time.Millisecond
-	minTxGasLimit       = uint64(100_000)
+	defaultRPCTimeout      = 10 * time.Second
+	defaultPollInterval    = 250 * time.Millisecond
+	defaultTxSubmitTimeout = 45 * time.Second
+	minTxGasLimit          = uint64(100_000)
 )
 
 const certificateRegistryABIJSON = `[
@@ -60,13 +61,14 @@ const certificateRegistryABIJSON = `[
 ]`
 
 type besuConfig struct {
-	PrimaryURL    string
-	FallbackURL   string
-	RegistryAddr  string
-	OraclePrivKey string
-	RevokerKey    string
-	RPCTimeout    time.Duration
-	PollInterval  time.Duration
+	PrimaryURL      string
+	FallbackURL     string
+	RegistryAddr    string
+	OraclePrivKey   string
+	RevokerKey      string
+	RPCTimeout      time.Duration
+	PollInterval    time.Duration
+	TxSubmitTimeout time.Duration
 }
 
 type signerAccount struct {
@@ -76,14 +78,15 @@ type signerAccount struct {
 }
 
 type besuChainClient struct {
-	primary      *ethclient.Client
-	fallback     *ethclient.Client
-	registry     common.Address
-	registryABI  abi.ABI
-	oracle       signerAccount
-	revoker      signerAccount
-	rpcTimeout   time.Duration
-	pollInterval time.Duration
+	primary         *ethclient.Client
+	fallback        *ethclient.Client
+	registry        common.Address
+	registryABI     abi.ABI
+	oracle          signerAccount
+	revoker         signerAccount
+	rpcTimeout      time.Duration
+	pollInterval    time.Duration
+	txSubmitTimeout time.Duration
 }
 
 func parseHexPrivateKey(name, raw string) (*ecdsa.PrivateKey, common.Address, error) {
@@ -157,20 +160,25 @@ func newBesuChainClient(ctx context.Context, cfg besuConfig) (*besuChainClient, 
 	if pollInterval <= 0 {
 		pollInterval = defaultPollInterval
 	}
+	txSubmitTimeout := cfg.TxSubmitTimeout
+	if txSubmitTimeout <= 0 {
+		txSubmitTimeout = defaultTxSubmitTimeout
+	}
 	primary, fallback, err := dialBesuNodes(ctx, cfg.PrimaryURL, cfg.FallbackURL, rpcTimeout)
 	if err != nil {
 		return nil, err
 	}
 
 	return &besuChainClient{
-		primary:      primary,
-		fallback:     fallback,
-		registry:     registry,
-		registryABI:  parsedABI,
-		oracle:       signerAccount{key: oracleKey, addr: oracleAddr},
-		revoker:      signerAccount{key: revokerKey, addr: revokerAddr},
-		rpcTimeout:   rpcTimeout,
-		pollInterval: pollInterval,
+		primary:         primary,
+		fallback:        fallback,
+		registry:        registry,
+		registryABI:     parsedABI,
+		oracle:          signerAccount{key: oracleKey, addr: oracleAddr},
+		revoker:         signerAccount{key: revokerKey, addr: revokerAddr},
+		rpcTimeout:      rpcTimeout,
+		pollInterval:    pollInterval,
+		txSubmitTimeout: txSubmitTimeout,
 	}, nil
 }
 
@@ -360,7 +368,13 @@ func (c *besuChainClient) submitTx(ctx context.Context, signer *signerAccount, c
 	signer.mu.Lock()
 	defer signer.mu.Unlock()
 
-	chainID, nonce, gasLimit, usedFallback, err := c.prepareWithFailover(ctx, signer.addr, calldata)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	submitCtx, cancel := context.WithTimeout(ctx, c.txSubmitTimeout)
+	defer cancel()
+
+	chainID, nonce, gasLimit, usedFallback, err := c.prepareWithFailover(submitCtx, signer.addr, calldata)
 	if err != nil {
 		return "", err
 	}
@@ -378,12 +392,12 @@ func (c *besuChainClient) submitTx(ctx context.Context, signer *signerAccount, c
 		return "", fmt.Errorf("sign transaction: %w", err)
 	}
 
-	usedFallback, err = c.broadcastWithFailover(ctx, signedTx, usedFallback)
+	usedFallback, err = c.broadcastWithFailover(submitCtx, signedTx, usedFallback)
 	if err != nil {
 		return "", fmt.Errorf("broadcast transaction: %w", err)
 	}
 
-	receipt, err := c.waitReceiptWithFailover(ctx, signedTx.Hash(), usedFallback)
+	receipt, err := c.waitReceiptWithFailover(submitCtx, signedTx.Hash(), usedFallback)
 	if err != nil {
 		return "", fmt.Errorf("wait transaction receipt: %w", err)
 	}

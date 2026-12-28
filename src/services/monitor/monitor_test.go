@@ -28,6 +28,7 @@ type mockBesuNode struct {
 	failSendTransport bool
 	sendAlreadyKnown  bool
 	revertOnEstimate  bool
+	neverMine         bool
 	calls             int
 	rawTxs            []string
 	mined             map[string]bool
@@ -100,6 +101,10 @@ func (n *mockBesuNode) handleSendRawTx(
 	if n.sendAlreadyKnown {
 		n.mined[txHash] = true
 		writeRPCError(w, id, -32000, "already known")
+		return
+	}
+	if n.neverMine {
+		writeRPCResult(w, id, txHash)
 		return
 	}
 	n.mined[txHash] = true
@@ -339,6 +344,51 @@ func TestBesuChainClientNoFailoverOnEVMRevert(t *testing.T) {
 	defer fallback.mu.Unlock()
 	if fallback.calls != 0 {
 		t.Fatalf("fallback must not be called on EVM revert, got %d calls", fallback.calls)
+	}
+}
+
+func TestBesuChainClientSubmitTimeoutReleasesMutex(t *testing.T) {
+	primary, primarySrv := newMockBesuNode()
+	defer primarySrv.Close()
+	primary.neverMine = true
+
+	oracleKey, _ := generateTestAccount(t)
+	revokerKey, _ := generateTestAccount(t)
+	client, err := newBesuChainClient(context.Background(), besuConfig{
+		PrimaryURL:      primarySrv.URL,
+		RegistryAddr:    "0x1111111111111111111111111111111111111111",
+		OraclePrivKey:   oracleKey,
+		RevokerKey:      revokerKey,
+		RPCTimeout:      1 * time.Second,
+		PollInterval:    10 * time.Millisecond,
+		TxSubmitTimeout: 80 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("newBesuChainClient: %v", err)
+	}
+	defer client.Close()
+
+	req, _, _ := setupMonitorFixture(t)
+	start := time.Now()
+	_, err = client.RegisterCertificate(context.Background(), req)
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected context.DeadlineExceeded on unmined tx, got: %v", err)
+	}
+	if elapsed >= time.Second {
+		t.Fatalf("expected timeout in < 1s, took %s", elapsed)
+	}
+
+	primary.mu.Lock()
+	primary.neverMine = false
+	primary.mu.Unlock()
+
+	txHash, err := client.RegisterCertificate(context.Background(), req)
+	if err != nil {
+		t.Fatalf("expected subsequent tx to succeed after mutex release, got: %v", err)
+	}
+	if !strings.HasPrefix(txHash, "0x") || len(txHash) != 66 {
+		t.Fatalf("unexpected txHash: %q", txHash)
 	}
 }
 
