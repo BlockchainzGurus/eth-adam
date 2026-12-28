@@ -13,12 +13,13 @@
 \section{Limiti della soluzione}
 \todo{Limiti noti e lavori futuri.}
 
+% Aggiornato lo stato dei test Playwright (Virtual Authenticator e RPC mockato); integrazione E2E reale ancora da completare - AleStella01
 \section{Valutazione delle funzionalità Track 2}
 
 \subsection{Metodologia}
-Per il Track 2 sono stati eseguiti i test Go con controllo delle race condition, il lint Go completo, i test unitari Vitest per la conversione WebAuthn e per la valutazione dei risultati \texttt{viem}, il controllo TypeScript/Svelte e la build di produzione. Sono stati inoltre eseguiti il secret scan e il controllo delle vulnerabilità delle dipendenze frontend.
+Per il Track 2 sono stati eseguiti i test Go con controllo delle race condition, il lint Go completo, i test unitari Vitest per la conversione WebAuthn e per la valutazione dei risultati \texttt{viem}, i test Playwright con Virtual Authenticator e RPC mockato, il controllo TypeScript/Svelte e la build di produzione. Sono stati inoltre eseguiti il secret scan e il controllo delle vulnerabilità delle dipendenze frontend.
 
 \subsection{Risultati e limiti}
 I test unitari coprono i flussi principali di autenticazione, le regole di autorizzazione del gateway e i casi di rifiuto di un certificato revocato, scaduto o con digest non coincidenti. Il controllo Svelte e la build di produzione non riportano errori o warning.
 
-La verifica end-to-end completa dipende dall'implementazione dei servizi \texttt{verifier} e \texttt{oracle}, assegnata ad altre Track e ancora non disponibile. Restano inoltre da eseguire il test browser con Virtual Authenticator WebAuthn e l'integrazione reale con Besu; questi limiti non vengono presentati come test superati.
+I test Playwright coprono la registrazione di una Passkey con Virtual Authenticator e il flusso Requester con risposte RPC mockate. La verifica end-to-end completa dipende dall'implementazione dei servizi \texttt{verifier} e \texttt{oracle}, assegnata ad altre Track e ancora non disponibile; resta anche da verificare l'integrazione reale con Besu. Questi limiti non vengono presentati come test superati.
