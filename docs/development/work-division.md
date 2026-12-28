@@ -53,11 +53,18 @@ Contratti congelati in Fase 0:
 #### Pronto da Fase 0
 - `Caddyfile` / `Caddyfile.dev` (CSP `default-src 'none'` solo su `/api/*` e `/rpc`; quella dell'HTML la emette SvelteKit con nonce), `rpc-proxy` (+ test, failover su `BESU_RPC_FALLBACK_URL`), `verify.ts` (`viem` a 4 hash), schema `identity-db` con `webauthn_credentials` e `sessions.aal` (`init-identity.sh`), tipi `AuthAssuranceLevel` e `SessionInfo` in `types.go`, dipendenze `pgx/v5`, `golang.org/x/crypto` e `go-webauthn/webauthn` in `go.mod`.
 
+#### Completato (`feat/track2`)
+- **`auth`** (`src/services/auth/`): implementati `register`, `login` (Argon2id + HIBP k-anonymity `AAL1`), `logout`, `verify-session` (`aal` e `hasPasskey`), flussi WebAuthn/FIDO2 Passkey (`register/{begin,finish}`, `login/{begin,finish}` per `AAL2`, `userVerification: required`) e audit log append-only.
+- **`gateway`** (`src/services/gateway/`): implementate tutte le 22 rotte di [openapi.yaml](./openapi.yaml), enforcement `AAL2` obbligatorio su `POST /api/v1/certificates/{certHash}/revoke` (`403 STEP_UP_REQUIRED`), lookup ristretto per `REQUESTER` (`GET /api/v1/certificates/lookup?repoUrl=...&commitSha=...`), proxy notifiche `DEVELOPER` (`/api/v1/notifications*`), CSRF Fetch Metadata e rate limiting.
+- **`src/web/`**: UI Svelte 5 per login password, registrazione e step-up Passkey, dashboard Developer con badge/banner di ri-verifica e vista Requester di ricerca fuori banda con verifica obbligatoria `viem`.
+- **Test**: unit test Go per `auth`, `gateway` e `rpc-proxy`; test unitari Vitest (12/12 superati) e `svelte-check` (0 errori, 0 warning); test browser Playwright (`developer.spec.ts`, `requester.spec.ts`, `webauthn.spec.ts` con Virtual Authenticator e RPC mockato).
+- **Da provare**: l'integrazione end-to-end reale con `verifier` (Track 3), `oracle` (Track 4) e Hyperledger Besu; in locale non erano inoltre presenti `go`, `golangci-lint`, `govulncheck` e `gitleaks` per rieseguire i controlli Go/sicurezza della DoD.
+
+> **Nota:** Track 2 completata sul piano implementativo e di test sul branch `feat/track2`; restano da finalizzare le sezioni LaTeX e la verifica end-to-end con gli altri servizi. — **AleStella01**
+
 #### Task rimanenti (Track 2)
-1. **`auth`**: implementare `register`, `login` (Argon2id + HIBP k-anonymity `AAL1`), `logout`, `verify-session` (restituisce `aal` e `hasPasskey`), flussi WebAuthn/FIDO2 Passkey (`register/{begin,finish}`, `login/{begin,finish}` per `AAL2`, `userVerification: required`) e audit log append-only.
-2. **`gateway`**: implementare tutte le rotte di [openapi.yaml](./openapi.yaml), enforcement `AAL2` obbligatorio su `POST /api/v1/certificates/{certHash}/revoke` (`403 STEP_UP_REQUIRED`), lookup ristretto per `REQUESTER` (`GET /api/v1/certificates/lookup?repoUrl=...&commitSha=...`), proxy notifiche `DEVELOPER` (`/api/v1/notifications*`), CSRF Fetch Metadata e rate limiting.
-3. **`src/web/`**: UI Svelte 5 per login password + registrazione/step-up Passkey (testabile con Virtual Authenticator WebAuthn in Playwright/DevTools), dashboard Developer con badge/banner ri-verifica, vista Requester di ricerca fuori banda + verifica obbligatoria `viem`.
-4. Unit test Go + test UI + sezioni LaTeX su auth/RBAC/UI.
+1. **Relazione LaTeX**: completare e allineare le sezioni auth/RBAC/UI in [05_implementazione.tex](../latex/capitoli/05_implementazione.tex) e [06_valutazione.tex](../latex/capitoli/06_valutazione.tex) (bozze già presenti) con i risultati finali di integrazione.
+2. *(Dopo Track 3/4)* Rieseguire la verifica end-to-end contro `verifier`, `oracle` e Besu reali.
 
 ---
 
