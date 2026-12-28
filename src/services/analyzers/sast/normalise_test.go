@@ -143,9 +143,9 @@ func TestScriptsWithoutBashRulesAreNotRenamed(t *testing.T) {
 func TestReportHashCoversCanonicalFindings(t *testing.T) {
 	got, err := canonicalJSON(rawReport{
 		Semgrep: json.RawMessage(`{"z": 1.50, "a": [2]}`), Findings: []finding{{Tool: "bandit", Line: 1}}, Problems: []string{},
-		RejectedFiles: []string{},
+		RejectedFiles: []string{}, Files: []analysedFile{},
 	})
-	want := `{"bandit":null,"findings":[{"filePath":"","line":1,"message":"","ruleId":"","severity":"","tool":"bandit"}],` +
+	want := `{"bandit":null,"files":[],"findings":[{"filePath":"","line":1,"message":"","ruleId":"","severity":"","tool":"bandit"}],` +
 		`"problems":[],"rejectedFiles":[],"semgrep":{"a":[2],"z":1.50}}`
 	if err != nil || !bytes.Equal(got, []byte(want)) {
 		t.Fatalf("%s %v", got, err)
