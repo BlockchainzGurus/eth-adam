@@ -283,6 +283,8 @@ services:
     networks:
       - verifier-net
 
+  # Esegue il codice del repository: nessun volume, lo snapshot del solo job corrente arriva da dast-analyzer. A fine
+  # job il processo esce e Docker riavvia il container pulito: `restart` fa parte dell'isolamento, non va tolto.
   dast-target:
     build:
       context: ../src/services
@@ -293,13 +295,15 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Limiti: il codice del repository non e' fidato (fork bomb, memoria). /tmp conta nel limite di memoria.
+    mem_limit: 1g
+    pids_limit: 256
+    cpus: 2
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=128m
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
     environment:
       - SERVICE_ADDR=:8081
       - SERVICE_NAME=dast-target
-    volumes:
-      - job-snapshots:/work/shared-snapshots:ro
     networks:
       - dast-sandbox-net
 
@@ -313,8 +317,11 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 2g
+    pids_limit: 512
+    cpus: 2
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,nodev,size=512m
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=dast-analyzer
