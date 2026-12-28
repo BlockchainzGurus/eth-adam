@@ -157,7 +157,8 @@ func (a *analyzer) analyze(ctx context.Context, req snapshotRequest) (analysisRe
 			log.Printf("[sast-analyzer] job=%s cleanup: %v", req.JobID, err)
 		}
 	}()
-	if err := prepareSnapshot(req.SnapshotPath, work, req.SourceDigestSHA256, a.limits); err != nil {
+	files, err := prepareSnapshot(req.SnapshotPath, work, req.SourceDigestSHA256, a.limits)
+	if err != nil {
 		return analysisResponse{}, err
 	}
 	sources, err := normaliseSources(work, a.bashRules)
@@ -185,5 +186,5 @@ func (a *analyzer) analyze(ctx context.Context, req snapshotRequest) (analysisRe
 	}
 	findings := finalise(work, append(semgrep.findings, bandit.findings...), sources.origins)
 	return a.attest(req, rawReport{Semgrep: semgrep.raw, Bandit: bandit.raw, Findings: findings, Problems: problems,
-		RejectedFiles: uncovered.rejected})
+		RejectedFiles: uncovered.rejected, Files: markSources(files, sources)})
 }

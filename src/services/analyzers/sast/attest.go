@@ -16,12 +16,12 @@ import (
 
 // policyVersion describes how raw results become a verdict. Change it together with the code: it is
 // part of rulesetHash, so that oracle flags the existing certificates for re-verification.
-const policyVersion = "sast-policy/4: " +
+const policyVersion = "sast-policy/5: " +
 	"severity=max(native, metadata.impact) for category=security, native ERROR>HIGH WARNING>MEDIUM INFO>LOW; " +
 	"notebook cells, extensionless python/node/sh/bash scripts, .pth and upper-case extensions analysed; " +
 	"only covered sources and admitted data files (fail-safe defaults), only UTF-8/ASCII declarations; ERROR on scanner failure, timeout on any file, unanalysed or " +
 	"uncovered source, executable binary, parse error, zero coverage; FAIL on HIGH/CRITICAL; " +
-	"repository scanner config neutralised; report=canonical JSON with findings"
+	"repository scanner config neutralised; report=canonical JSON with findings and the SHA-256 of every file"
 
 // maxEngineVersionBytes is MAX_FIELD_LEN of zk-prover.
 const maxEngineVersionBytes = 64
@@ -76,6 +76,8 @@ type rawReport struct {
 	Problems []string        `json:"problems"`
 	// RejectedFiles are the repository files refused by the coverage and file type policy.
 	RejectedFiles []string `json:"rejectedFiles"`
+	// Files lists every file of the snapshot with its digest.
+	Files []analysedFile `json:"files"`
 }
 
 // canonicalJSON encodes v with sorted object keys, no insignificant space and numbers kept as written.

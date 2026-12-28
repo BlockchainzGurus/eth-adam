@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -33,30 +35,32 @@ type copier struct {
 	src, dst string
 	left     limits
 	control  []string
+	files    []analysedFile
 }
 
 // prepareSnapshot copies src into dst, checks that the copy (the bytes actually analysed) has the
 // expected sourceDigest (AC-INT-CODE-02) and then neutralises the scanner control files of the repository.
-func prepareSnapshot(src, dst, wantDigest string, lim limits) error {
+// It returns the files of the snapshot with the digest of their original bytes.
+func prepareSnapshot(src, dst, wantDigest string, lim limits) ([]analysedFile, error) {
 	info, err := os.Lstat(src)
 	if err != nil {
-		return fmt.Errorf("stat snapshot: %w", err)
+		return nil, fmt.Errorf("stat snapshot: %w", err)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%w: not a directory", errBadSnapshot)
+		return nil, fmt.Errorf("%w: not a directory", errBadSnapshot)
 	}
 	c := &copier{src: src, dst: dst, left: lim}
 	if err := filepath.WalkDir(src, c.visit); err != nil {
-		return err
+		return nil, err
 	}
 	digest, err := crypto.ComputeSourceDigest(dst)
 	if err != nil {
-		return fmt.Errorf("%w: %v", errBadSnapshot, err)
+		return nil, fmt.Errorf("%w: %v", errBadSnapshot, err)
 	}
 	if digest != wantDigest {
-		return fmt.Errorf("%w: sourceDigest mismatch", errBadSnapshot)
+		return nil, fmt.Errorf("%w: sourceDigest mismatch", errBadSnapshot)
 	}
-	return neutraliseControlFiles(dst, c.control)
+	return c.files, neutraliseControlFiles(dst, c.control)
 }
 
 func (c *copier) visit(path string, d fs.DirEntry, walkErr error) error {
@@ -88,35 +92,39 @@ func (c *copier) visit(path string, d fs.DirEntry, walkErr error) error {
 	if isControl {
 		c.control = append(c.control, target)
 	}
-	return c.copyFile(path, target)
+	sum, err := c.copyFile(path, target)
+	c.files = append(c.files, analysedFile{Path: filepath.ToSlash(rel), SHA256: sum})
+	return err
 }
 
-func (c *copier) copyFile(src, dst string) error {
+// copyFile copies one file and returns its SHA-256.
+func (c *copier) copyFile(src, dst string) (string, error) {
 	if c.left.maxFiles--; c.left.maxFiles < 0 {
-		return fmt.Errorf("%w: too many files", errBadSnapshot)
+		return "", fmt.Errorf("%w: too many files", errBadSnapshot)
 	}
 	// #nosec G304 -- src comes from walking the validated snapshot directory; O_NOFOLLOW rejects symlinks
 	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return fmt.Errorf("open source file: %w", err)
+		return "", fmt.Errorf("open source file: %w", err)
 	}
 	defer func() { _ = in.Close() }()
 	// #nosec G304 -- dst is below the private work directory
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return fmt.Errorf("create copy: %w", err)
+		return "", fmt.Errorf("create copy: %w", err)
 	}
-	n, err := io.Copy(out, io.LimitReader(in, c.left.maxBytes+1))
+	sum := sha256.New()
+	n, err := io.Copy(io.MultiWriter(out, sum), io.LimitReader(in, c.left.maxBytes+1))
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		return fmt.Errorf("copy source file: %w", err)
+		return "", fmt.Errorf("copy source file: %w", err)
 	}
 	if c.left.maxBytes -= n; c.left.maxBytes < 0 {
-		return fmt.Errorf("%w: too large", errBadSnapshot)
+		return "", fmt.Errorf("%w: too large", errBadSnapshot)
 	}
-	return nil
+	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
 // neutraliseControlFiles removes every .semgrepignore and .bandit of the repository, at any depth,

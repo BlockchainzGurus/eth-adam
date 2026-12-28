@@ -705,7 +705,7 @@ paths:
     post:
       tags: [AnalyzersInternal]
       operationId: internalAnalyzeLLM
-      summary: Esegue AST strip Tree-sitter, screening fail-closed Shieldstral-1.0-3B, audit semantico Gemini e firma Ed25519 (`AC-INT-CODE-01`)
+      summary: Verifica le evidenze SAST firmate, toglie commenti e stringhe (Tree-sitter), screening fail-closed Shieldstral-1.0-3B, audit con Gemini o modello locale e firma Ed25519 (`AC-INT-CODE-01`). Body massimo 16 MiB
       servers:
         - url: https://llm-analyzer:8443
       security:
@@ -721,7 +721,7 @@ paths:
               $ref: "#/components/schemas/LLMAnalysisRequest"
       responses:
         "200":
-          description: Attestazione LLM firmata Ed25519 (o verdetto FAIL firmato in caso di prompt injection rilevata da Shieldstral)
+          description: Attestazione LLM firmata Ed25519, anche con verdetto FAIL (prompt injection rilevata da Shieldstral) o ERROR (guardrail o modello non disponibile, analisi incompleta)
           content:
             application/json:
               schema:
@@ -730,10 +730,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "422":
-          $ref: "#/components/responses/UnprocessableEntity"
         "502":
           $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   # ============================================================================
   # 3.7 ZK Prover (Rust tlsn v0.1.0-beta.1, https://zk-prover:8443, caller: oracle)
@@ -2423,6 +2423,9 @@ components:
           items:
             $ref: "#/components/schemas/SASTFinding"
         rawReportJson:
+          description: >-
+            JSON canonico coperto da `reportHashSha256`. Contiene anche `files`: `[{path, sha256, source}]` per ogni file
+            dello snapshot (SHA-256 dei byte originali; `source` = codice in un linguaggio coperto)
           type: string
           contentEncoding: base64
 
@@ -2562,6 +2565,7 @@ components:
             type: string
 
     CodeFile:
+      description: File sorgente byte per byte come nello snapshot; lo SHA-256 deve coincidere con quello firmato dalla SAST
       type: object
       required: [path, language, content]
       additionalProperties: false
@@ -2569,13 +2573,14 @@ components:
         path:
           type: string
         language:
+          description: Informativo, il linguaggio viene ricavato dal file
           type: string
         content:
           type: string
 
     LLMAnalysisRequest:
       type: object
-      required: [jobId, commitSha, sourceDigestSha256]
+      required: [jobId, commitSha, sourceDigestSha256, repoVisibility, codeFiles, sastAttestation, sastRawReportJson]
       additionalProperties: false
       properties:
         jobId:
@@ -2584,18 +2589,23 @@ components:
           $ref: "#/components/schemas/CommitSHA"
         sourceDigestSha256:
           $ref: "#/components/schemas/SHA256Hex"
+        repoVisibility:
+          description: Campo `private` di GitHub; il codice `private` va solo al modello locale
+          type: string
+          enum: [public, private]
         vendoredCodeDetected:
           type: boolean
         codeFiles:
+          description: Tutti i file con `source = true` nel report SAST
           type: array
           items:
             $ref: "#/components/schemas/CodeFile"
-        sastVerdict:
-          $ref: "#/components/schemas/Verdict"
-        sastFindings:
-          type: array
-          items:
-            $ref: "#/components/schemas/SASTFinding"
+        sastAttestation:
+          $ref: "#/components/schemas/AnalyzerAttestation"
+        sastRawReportJson:
+          description: Gli stessi byte di `rawReportJson` ricevuti da sast-analyzer; verdetto e finding si leggono solo da qui
+          type: string
+          contentEncoding: base64
 
     LLMAnalysisResponse:
       type: object

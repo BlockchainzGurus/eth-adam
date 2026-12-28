@@ -119,7 +119,7 @@ func TestPrepareSnapshotNeutralisesControlFiles(t *testing.T) {
 		".semgrepignore": "app.py\n", "sub/.semgrepignore": "*\n", "sub/.bandit": "[bandit]\n", "app.py": "x = 1\n",
 	})
 	dst := t.TempDir()
-	if err := prepareSnapshot(req.SnapshotPath, dst, req.SourceDigestSHA256, a.limits); err != nil {
+	if _, err := prepareSnapshot(req.SnapshotPath, dst, req.SourceDigestSHA256, a.limits); err != nil {
 		t.Fatal(err)
 	}
 	for _, gone := range []string{"sub/.semgrepignore", "sub/.bandit"} {

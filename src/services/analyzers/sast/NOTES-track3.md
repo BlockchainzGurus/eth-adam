@@ -16,7 +16,7 @@
   default va oltre `AC-INT-CERT-02` (che cita solo `nosem`/`nosec`) e conviene descriverla.
 - **Repo demo vulnerabile**: deve contenere almeno un finding `HIGH` (per esempio `shell=True` o SQL injection).
 
-## Severità e regole bloccanti (`sast-policy/4`)
+## Severità e regole bloccanti (`sast-policy/5`)
 La severità è la più alta tra quella nativa (`ERROR`→`HIGH`, `WARNING`→`MEDIUM`, `INFO`→`LOW`) e, per le regole
 `category: security`, `metadata.impact`. Sul set fissato (commit `bcee624f…`, 1501 regole):
 
@@ -24,14 +24,17 @@ La severità è la più alta tra quella nativa (`ERROR`→`HIGH`, `WARNING`→`M
 |---|---|
 | solo severità nativa | 349 |
 | `sast-policy/1` (impact sostituisce la nativa) | 300 |
-| **`sast-policy/4` (la più alta)** | **520** |
+| **da `sast-policy/4` (la più alta)** | **520** |
 
 ## Report firmato
 `rawReportJson` è JSON canonico (chiavi ordinate, senza spazi, come `encoding/json` di Go) con `semgrep`, `bandit`,
-`findings` e `problems`; `reportHashSha256` è il suo SHA-256. Chi riceve i finding verifica la firma
-dell'attestazione, ricalcola l'hash su quei byte e confronta `findings`. **Da fare**: `LLMAnalysisRequest`
-(`pkg/schema`) oggi porta solo `sastFindings`; per la verifica nell'LLM analyzer deve portare anche l'attestazione
-SAST e `rawReportJson` (contratto condiviso, da concordare).
+`findings`, `problems`, `rejectedFiles` e `files`; `reportHashSha256` è il suo SHA-256. Chi riceve i finding verifica la firma
+dell'attestazione e ricalcola l'hash su quei byte: `llm-analyzer` legge i finding solo da qui.
+
+`files` (da `sast-policy/5`) elenca **tutti** i file dello snapshot: `path`, `sha256` dei byte originali (prima di rinomine e
+celle estratte, durante la copia verificata contro il `sourceDigest`) e `source`. `source: true` vale per le estensioni
+coperte, gli script riconosciuti dallo shebang, i `.pth` e i notebook; `false` per Markdown, JSON e gli altri dati.
+`llm-analyzer` lo usa per controllare i `codeFiles` ricevuti dal `verifier`.
 
 I report grezzi citano i sorgenti generati (`x.ipynb.cell-2.py`, `gradlew.sh`); `findings` cita i file del repo.
 
@@ -54,7 +57,7 @@ attivata dal repository analizzato, permetterebbe di leggere `sast.key` (o la me
    lavoro, regole, runtime Python) prima di eseguire lo scanner. Nessun servizio in più; richiede un kernel con
    Landlock (verificare sull'host Docker) e va abbinato a UID o `PR_SET_DUMPABLE` per proteggere `/proc`.
 
-## File ammessi: fail-safe defaults (`sast-policy/4`)
+## File ammessi: fail-safe defaults (`sast-policy/5`)
 Lo snapshot può contenere solo sorgenti dei linguaggi coperti dalle regole (`coveredExtensions`) e dati,
 documentazione e nomi noti (`admitted.go`). Tutto il resto dà `ERROR`, con i file in `rawReportJson.rejectedFiles`.
 Scelta motivata dal principio di **fail-safe defaults** (Saltzer e Schroeder): con un elenco di estensioni vietate,

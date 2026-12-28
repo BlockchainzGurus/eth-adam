@@ -54,9 +54,9 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo degli **11 mi
 | `412` | `SAFETY_VIOLATION` | Il Runtime Enforcement Monitor ha bloccato l'ancoraggio su Besu (solo interno `monitor <-> oracle`). |
 | `422` | `BREACHED_PASSWORD` | Password presente nel dataset HIBP (`AC-EXT-LOGIN-01`) o repo privato senza PAT / commit inesistente. |
 | `422` | `TARGET_NOT_STARTABLE` | L'applicazione non si avvia nella sandbox DAST (solo interno `dast-target` -> `dast-analyzer`, con `reason`). |
-| `422` | `PROMPT_INJECTION_DETECTED` | Shieldstral ha rilevato un tentativo di *prompt injection* (`score >= threshold`). |
+| `422` | `PROMPT_INJECTION_DETECTED` | Shieldstral ha rilevato un tentativo di *prompt injection* (`score >= threshold`). Non usato da `llm-analyzer`, che firma un `FAIL` (§3.6). |
 | `429` | `RATE_LIMITED` | Superata la soglia di richieste per IP/sessione. |
-| `502` | `GUARDRAIL_ERROR` | Shieldstral non raggiungibile o risposta ambigua (*fail-closed*). |
+| `502` | `GUARDRAIL_ERROR` | Shieldstral non raggiungibile o risposta ambigua (*fail-closed*). Non usato da `llm-analyzer`, che firma un `ERROR` (§3.6). |
 | `502` | `UPSTREAM_ERROR` | Errore su GitHub API, Besu o microservizio a valle. |
 | `503` | `SERVICE_UNAVAILABLE` | Dipendenza critica non pronta (DB, `zk-prover` con configurazione/file mancanti in `tlsnotary` o `noir`, o con una prova `noir` già in corso). |
 
@@ -194,6 +194,8 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
     ```
   - *(Anche `dast-analyzer` e `llm-analyzer` includono `engineVersion` e `rulesetHash` nel payload canonico firmato Ed25519.)*
   - Regola fail-closed: presenza di finding `HIGH`/`CRITICAL` -> `verdict: "FAIL"`; errore esecuzione scanner -> `verdict: "ERROR"`.
+  - `rawReportJson` contiene anche `files`: `[{ "path", "sha256", "source" }]` per ogni file dello snapshot. `sha256` è quello dei
+    byte originali, `source` è `true` per il codice nei linguaggi coperti. `llm-analyzer` lo usa per verificare i `codeFiles`.
 
 ### 3.5 `dast-analyzer` (`:8443`, reti `verifier-net` + `dast-sandbox-net`, caller ammessi: `verifier`)
 - **Perimetro v1**: **webapp Python** eseguita dal sidecar dedicato `dast-target` su `dast-sandbox-net` (`internal: true`).
@@ -223,8 +225,8 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 - **`:8000`** è del servizio di controllo, che inoltra all'applicazione su loopback e aggiunge a ogni risposta `X-Eth-Adam-Nonce` con il nonce del job.
 - **`POST /v1/sandbox/stop`**: `{ "jobId": "..." }` -> verifica ownership `jobId`, termina tutti i processi, risponde `200` e fa ripartire il container.
 
-### 3.6 `llm-analyzer` (`:8443`, rete `verifier-net`, caller ammessi: `verifier`)
-- **Timeout**: `150s` (`HTTP_WRITE_TIMEOUT=150s`) | **Max Body**: `512 KiB`
+### 3.6 `llm-analyzer` (`:8443`, reti `verifier-net` + `egress-net`, caller ammessi: `verifier`)
+- **Timeout**: `150s` (`HTTP_WRITE_TIMEOUT=150s`) | **Max Body**: `16 MiB` | **Payload per il modello**: al massimo `512 KiB`
 - **`POST /v1/analyze/llm`**
   - Request ([LLMAnalysisRequest](../../src/services/pkg/schema/types.go)):
     ```json
@@ -232,32 +234,41 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
       "jobId": "...",
       "commitSha": "<40-hex>",
       "sourceDigestSha256": "<64-hex>",
+      "repoVisibility": "private",
       "vendoredCodeDetected": false,
       "codeFiles": [
-        { "path": "app.py", "language": "python", "content": "<codice dopo Tree-sitter AST strip>" }
+        { "path": "app.py", "language": "python", "content": "<file originale, byte per byte>" }
       ],
-      "sastVerdict": "FAIL",
-      "sastFindings": [
-        {
-          "tool": "semgrep",
-          "ruleId": "...",
-          "severity": "HIGH",
-          "filePath": "app.py",
-          "line": 42,
-          "cwe": "CWE-489",
-          "message": "...",
-          "snippet": "..."
-        }
-      ]
+      "sastAttestation": { "...": "AnalyzerAttestation ricevuta da sast-analyzer" },
+      "sastRawReportJson": "<base64, gli stessi byte ricevuti da sast-analyzer>"
     }
     ```
-    *(Il campo duplicato di codice è stato rimosso da `LLMAnalysisRequest`: l'unica fonte è `codeFiles`.)*
+    `codeFiles` contiene **tutti** i file con `source: true` nell'elenco `files` del report SAST, senza stripping. `repoVisibility` è il
+    campo `private` di GitHub, senza valore predefinito. Verdetto e finding SAST si leggono solo dal report firmato.
   - Flusso obbligatorio *fail-closed*:
-    1. Tree-sitter AST stripping per linguaggio (`codeFiles[].language`) e su `sastFindings[].snippet`.
-    2. `BuildGuardedPayload(codeFiles, sastFindings)` serializza `codeFiles` e `sastFindings` con `json.Marshal` (che in Go escapa `<`, `>` e `&` in `\u003c`, `\u003e`, `\u0026`) dentro `<UNTRUSTED_CODE_JSON>...</UNTRUSTED_CODE_JSON>` e `<UNTRUSTED_SAST_EVIDENCE_JSON>...</UNTRUSTED_SAST_EVIDENCE_JSON>`: un file che contiene `</UNTRUSTED_CODE>` non può chiudere il blocco.
-    3. **Shieldstral-1.0-3B locale** (`GUARDRAIL_BASE_URL`) valuta l'intero payload combinato: se errore -> HTTP `502 GUARDRAIL_ERROR`; se `score >= GUARDRAIL_INJECTION_THRESHOLD` -> attestazione firmata Ed25519 con `verdict: "FAIL"` e `injectionDetected: true`.
-    4. Solo se Shieldstral dà semaforo verde, invoca **Gemini API** in structured JSON mode e firma `AnalyzerAttestation` (`kind: "LLM"`).
+    1. Verifica di firma, job, commit, `sourceDigest`, età (24 h) e hash del report SAST, poi dello SHA-256 di ogni `codeFile`.
+    2. Scelta del modello: `private` solo al modello locale (`LOCAL_LLM_BASE_URL`), a Gemini soltanto se il locale non è configurato e
+       `ALLOW_GEMINI_PRIVATE_REPOS=true`; `public` a Gemini, o al locale se Gemini non è configurato. Mai un ripiego dopo un guasto.
+    3. Commenti e stringhe tolti con Tree-sitter (Python, JavaScript, TypeScript, TSX, Bash), percorsi sostituiti da alias, `message` e
+       `snippet` dei finding esclusi.
+    4. `BuildGuardedPayload` serializza codice e finding con `json.Marshal` (che escapa `<`, `>` e `&`) dentro
+       `<UNTRUSTED_CODE_JSON>` e `<UNTRUSTED_SAST_EVIDENCE_JSON>`: un file non può chiudere il blocco.
+    5. **Shieldstral-1.0-3B locale** (`GUARDRAIL_BASE_URL`) valuta tutto il payload, a finestre sovrapposte.
+    6. Solo dopo il via libera di Shieldstral, chiamata al modello con output JSON a schema stretto e firma dell'attestazione.
+  - Esiti:
+
+    | Caso | Risposta |
+    |---|---|
+    | richiesta non valida; evidenze SAST o file alterati, sconosciuti o ripetuti | `400` |
+    | servizio occupato o limite di richieste del modello (`429`) | `503`, da ritentare |
+    | prompt injection (`score >= GUARDRAIL_INJECTION_THRESHOLD`) | `200`, `FAIL` firmato, `injectionDetected: true` |
+    | SAST `FAIL`, modello `FAIL` o finding `HIGH`/`CRITICAL` del modello | `200`, `FAIL` firmato |
+    | SAST `ERROR`, sorgente mancante o in un linguaggio non supportato, payload oltre il limite, nessun modello ammesso, Shieldstral non raggiungibile, modello in errore, rifiuto o risposta non conforme | `200`, `ERROR` firmato |
+    | tutto superato | `200`, `PASS` firmato |
+
   - Response `200`: `{ "attestation": AnalyzerAttestation, "injectionDetected": false, "guardrailScore": 0.04, "findings": [...], "rawReportJson": "<base64>" }`.
+    Senza screening `guardrailScore` vale `1`. `engineVersion` è il modello riportato dall'API; senza risposta del modello è
+    `guardrail:<modello>` (injection) o `none`. `/healthz` riporta sempre il modello dello stesso backend: il sync va fatto da lì.
   - **Invariante non-override (`AC-INT-CERT-01`)**: `LLM` può confermare o aggravare il rischio (`PASS -> FAIL`), ma un `PASS` dell'LLM non può mai annullare un `FAIL` della SAST.
 
 ### 3.7 `zk-prover` & `zk-notary` (Rust, `tlsn` `v0.1.0-beta.1`) (`:8443`, rete `oracle-net`, zero `egress-net`)

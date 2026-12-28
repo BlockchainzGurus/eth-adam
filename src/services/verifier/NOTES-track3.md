@@ -2,7 +2,7 @@
 
 ## Cosa c'è e cosa manca
 Fatto: `resolve`, `confirm`, `cancel`, download del commit, confronto con l'albero Git, `sourceDigest`, pulizia dello
-snapshot. **Manca la parte 2**: chiamate a SBOM, SAST, DAST e LLM, sync delle versioni, `POST /v1/oracle/attest`. Il
+snapshot. **Manca la parte 2**: chiamate a SBOM, SAST, DAST e LLM, sync delle versioni, `POST /v1/oracle/attest`. Cosa mandare a `llm-analyzer`: `../analyzers/llm/NOTES-track3.md`. Il
 punto di aggancio è `verifier.pipeline` (`job.go`): oggi è `noPipeline`, quindi ogni job confermato arriva ad
 `ANALYZING` e poi passa a `REJECTED` con il motivo "Pipeline di analisi non ancora disponibile.".
 
