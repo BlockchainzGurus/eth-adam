@@ -1,13 +1,33 @@
 package main
 
 import (
+	"context"
+	"crypto/ed25519"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
-	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/mtls"
+	"eth-adam/services/pkg/schema"
 )
+
+type oracleServer struct {
+	cfg     oracleConfig
+	store   certStore
+	pubKeys map[schema.AnalyzerKind]ed25519.PublicKey
+	bundles *bundleCache
+	prover  zkProverClient
+	monitor monitorClient
+	nowFn   func() time.Time
+}
+
+func (s *oracleServer) now() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn().UTC()
+	}
+	return time.Now().UTC()
+}
 
 func guardCallers(useMTLS bool, allowedCNs []string, next http.HandlerFunc) http.Handler {
 	if useMTLS {
@@ -16,89 +36,103 @@ func guardCallers(useMTLS bool, allowedCNs []string, next http.HandlerFunc) http
 	return next
 }
 
-func notImplementedHandler(msg string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		apierr.WritePublic(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", msg, nil)
-	}
-}
-
 // bundleRoute è l'unica rotta del listener TLS 1.2 dedicato a zk-prover (:8444). Non è registrata su :8443.
 const bundleRoute = "GET /v1/oracle/jobs/{jobId}/verification-bundle"
 
 // newBundleServer costruisce il listener mTLS TLS 1.2 (solo CN=zk-prover) che serve unicamente il bundle di
 // verifica al motore MPC-TLS di zk-prover, che non parla TLS 1.3.
-func newBundleServer(certDir string) (*http.Server, error) {
-	addr := mtls.EnvOrDefault("ORACLE_BUNDLE_TLS12_ADDR", ":8444")
-	return mtls.NewBundleServer(addr, certDir, "oracle", []string{"zk-prover"}, bundleRoute,
-		notImplementedHandler("Lettura bundle di verifica per zk-prover in fase di completamento."))
+func newBundleServer(addr, certDir string, handler http.Handler) (*http.Server, error) {
+	return mtls.NewBundleServer(addr, certDir, "oracle", []string{"zk-prover"}, bundleRoute, handler)
+}
+
+func newOracleMux(useMTLS bool, srv *oracleServer) *http.ServeMux {
+	mux := http.NewServeMux()
+
+	// Lifecycle jobs (verifier crea/aggiorna; gateway/verifier leggono)
+	mux.Handle("POST /v1/jobs", guardCallers(useMTLS, []string{"verifier"}, srv.handleCreateJob))
+	mux.Handle("PATCH /v1/jobs/{jobId}", guardCallers(useMTLS, []string{"verifier"}, srv.handleUpdateJob))
+	mux.Handle("GET /v1/jobs", guardCallers(useMTLS, []string{"gateway"}, srv.handleListJobs))
+	mux.Handle("GET /v1/jobs/{jobId}", guardCallers(useMTLS, []string{"gateway", "verifier"}, srv.handleGetJob))
+
+	// Sincronizzazione versioni analizzatori. Il bundle di verifica per zk-prover NON è su :8443:
+	// vive solo sul listener TLS 1.2 dedicato (newBundleServer).
+	mux.Handle("POST /v1/oracle/analyzers/sync", guardCallers(useMTLS, []string{"verifier"}, srv.handleSyncAnalyzers))
+
+	// Attestazione finale e ancoraggio tramite zk-prover + monitor
+	mux.Handle("POST /v1/oracle/attest", guardCallers(useMTLS, []string{"verifier"}, srv.handleAttest))
+
+	// Lettura pubblica (per utenti autenticati DEVELOPER/REQUESTER) e revoca (solo DEVELOPER proprietario)
+	mux.Handle("GET /v1/certificates", guardCallers(useMTLS, []string{"gateway"}, srv.handleListCertificates))
+	mux.Handle("GET /v1/certificates/lookup", guardCallers(useMTLS, []string{"gateway"}, srv.handleLookupCertificate))
+	mux.Handle("GET /v1/certificates/{certHash}", guardCallers(useMTLS, []string{"gateway"}, srv.handleDownloadCertificateRaw))
+	mux.Handle("GET /v1/certificates/{certHash}/metadata", guardCallers(useMTLS, []string{"gateway"}, srv.handleGetCertificateMetadata))
+	mux.Handle("GET /v1/certificates/{certHash}/sbom", guardCallers(useMTLS, []string{"gateway"}, srv.handleDownloadCertificateSBOM))
+	mux.Handle("POST /v1/certificates/{certHash}/revoke", guardCallers(useMTLS, []string{"gateway"}, srv.handleRevokeCertificate))
+
+	// Notifiche in-app ri-verifica (solo DEVELOPER proprietario tramite gateway)
+	mux.Handle("GET /v1/notifications", guardCallers(useMTLS, []string{"gateway"}, srv.handleListNotifications))
+	mux.Handle("POST /v1/notifications/{notificationId}/read", guardCallers(useMTLS, []string{"gateway"}, srv.handleMarkNotificationRead))
+
+	return mux
 }
 
 func main() {
-	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
 	useMTLS, err := mtls.RequireMTLSOrDevOverride()
 	if err != nil {
 		log.Fatalf("oracle: %v", err)
 	}
+	cfg, err := loadOracleConfig(useMTLS)
+	if err != nil {
+		log.Fatalf("oracle: invalid config: %v", err)
+	}
 
-	// TODO: avviare background watchdog/reaper su certificate-db via pgx/v5 per:
-	// - scadenza AWAITING_CONFIRMATION -> REJECTED oltre CONFIRMATION_TTL;
-	// - EnforceGuarantee -> REJECTED oltre MONITOR_ANALYSIS_TIMEOUT;
-	// - CERTIFIED -> EXPIRED quando NOW() >= expires_at.
+	var pubKeys map[schema.AnalyzerKind]ed25519.PublicKey
+	if useMTLS || cfg.KeysDir != "" {
+		pubKeys, err = loadAnalyzerPublicKeys(cfg.KeysDir)
+		if err != nil {
+			log.Fatalf("oracle: load analyzer keys: %v", err)
+		}
+	}
 
-	mux := http.NewServeMux()
+	certDir := os.Getenv("TLS_CERT_DIR")
+	proverHTTP, err := newInternalHTTPClient(useMTLS, certDir, defaultProverTimeout)
+	if err != nil {
+		log.Fatalf("oracle: init zk-prover client: %v", err)
+	}
+	monitorHTTP, err := newInternalHTTPClient(useMTLS, certDir, defaultMonitorTimeout)
+	if err != nil {
+		log.Fatalf("oracle: init monitor client: %v", err)
+	}
 
-	// Lifecycle jobs (verifier crea/aggiorna; gateway/verifier leggono)
-	mux.Handle("POST /v1/jobs", guardCallers(useMTLS, []string{"verifier"},
-		notImplementedHandler("Creazione job su Certificate DB in fase di completamento.")))
-	mux.Handle("PATCH /v1/jobs/{jobId}", guardCallers(useMTLS, []string{"verifier"},
-		notImplementedHandler("Aggiornamento stato job in fase di completamento.")))
-	mux.Handle("GET /v1/jobs", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Lista paginata job in fase di completamento.")))
-	mux.Handle("GET /v1/jobs/{jobId}", guardCallers(useMTLS, []string{"gateway", "verifier"},
-		notImplementedHandler("Lettura dettaglio job in fase di completamento.")))
+	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	store, err := newPGStore(dbCtx, cfg.DatabaseURL, cfg.DBMaxConns)
+	cancel()
+	if err != nil {
+		log.Fatalf("oracle: connect certificate-db: %v", err)
+	}
 
-	// Sincronizzazione versioni analizzatori. Il bundle di verifica per zk-prover NON è su :8443: vive solo
-	// sul listener TLS 1.2 dedicato (newBundleServer).
-	mux.Handle("POST /v1/oracle/analyzers/sync", guardCallers(useMTLS, []string{"verifier"},
-		notImplementedHandler("Sincronizzazione versioni analizzatori e notifiche in fase di completamento.")))
+	watchdogCtx, cancelWatchdog := context.WithCancel(context.Background())
+	watchdogDone := startWatchdog(watchdogCtx, store, defaultWatchdogInterval, cfg.AnalysisTimeout, nil)
 
-	// Attestazione finale e ancoraggio tramite zk-prover + monitor
-	mux.Handle("POST /v1/oracle/attest", guardCallers(useMTLS, []string{"verifier"}, func(w http.ResponseWriter, _ *http.Request) {
-		// TODO:
-		// 1) Verificare le firme Ed25519 delle 3 attestazioni (SAST+DAST+LLM) e coerenza sourceDigest/commitSHA (AC-EXT-CERT-02, AC-INT-CERT-01).
-		// 2) Costruire CertificateDocument canonico e chiamare zk-prover (/prove) per generare la prova zkTLS.
-		// 3) Salvare analyzer_attestations, sboms (ON CONFLICT DO NOTHING), certificates (raw_json BYTEA + metadata JSONB)
-		//    e aggiornamento jobs in certificate-db (PostgreSQL 19) in un'unica transazione ACID via pgx/v5.
-		// 4) Sottomettere a monitor (/v1/monitor/enforce) per registerCertificate() su Hyperledger Besu e aggiornare tx_hash.
-		apierr.WritePublic(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Off-Chain Oracle in fase di completamento.", nil)
-	}))
-
-	// Lettura pubblica (per utenti autenticati DEVELOPER/REQUESTER) e revoca (solo DEVELOPER proprietario)
-	mux.Handle("GET /v1/certificates", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Ricerca certificati in fase di completamento.")))
-	mux.Handle("GET /v1/certificates/lookup", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Lookup fuori banda certificato per repoUrl e commitSha in fase di completamento.")))
-	mux.Handle("GET /v1/certificates/{certHash}", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Download CertificateDocument canonico in fase di completamento.")))
-	mux.Handle("GET /v1/certificates/{certHash}/metadata", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Lettura metadati CertificateSummary in fase di completamento.")))
-	mux.Handle("GET /v1/certificates/{certHash}/sbom", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Download SBOM CycloneDX canonica in fase di completamento.")))
-	mux.Handle("POST /v1/certificates/{certHash}/revoke", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Revoca certificato via monitor + DB in fase di completamento.")))
-
-	// Notifiche in-app ri-verifica (solo DEVELOPER proprietario tramite gateway)
-	mux.Handle("GET /v1/notifications", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Lista notifiche in-app in fase di completamento.")))
-	mux.Handle("POST /v1/notifications/{notificationId}/read", guardCallers(useMTLS, []string{"gateway"},
-		notImplementedHandler("Conferma lettura notifica in-app in fase di completamento.")))
+	srv := &oracleServer{
+		cfg:     cfg,
+		store:   store,
+		pubKeys: pubKeys,
+		bundles: newBundleCache(),
+		prover:  newHTTPZKProverClient(cfg.ZKProverURL, proverHTTP),
+		monitor: newHTTPMonitorClient(cfg.MonitorURL, monitorHTTP),
+	}
+	mux := newOracleMux(useMTLS, srv)
 
 	// Fail-closed in sviluppo: con ALLOW_INSECURE_DEV_HTTP=true e senza TLS_CERT_DIR il listener :8444 NON viene
 	// avviato (e la rotta non esiste su :8443), così il bundle non viene mai servito in chiaro.
 	var bundleSrv *http.Server
 	if useMTLS {
-		bundleSrv, err = newBundleServer(os.Getenv("TLS_CERT_DIR"))
+		bundleSrv, err = newBundleServer(cfg.BundleAddr, certDir, http.HandlerFunc(srv.handleGetVerificationBundle))
 		if err != nil {
+			cancelWatchdog()
+			<-watchdogDone
+			store.Close()
 			log.Fatalf("oracle: bundle listener: %v", err)
 		}
 	} else {
@@ -106,7 +140,11 @@ func main() {
 	}
 
 	// Se uno dei due listener termina, ServeServiceWithBundle ritorna un errore e il processo esce.
-	if err := mtls.ServeServiceWithBundle("oracle", addr, useMTLS, mux, bundleSrv); err != nil {
-		log.Fatalf("oracle exited: %v", err)
+	serveErr := mtls.ServeServiceWithBundle("oracle", cfg.ServiceAddr, useMTLS, mux, bundleSrv)
+	cancelWatchdog()
+	<-watchdogDone
+	store.Close()
+	if serveErr != nil {
+		log.Fatalf("oracle exited: %v", serveErr)
 	}
 }
