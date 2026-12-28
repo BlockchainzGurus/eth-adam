@@ -16,6 +16,9 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt && \
     pip check && \
     rm /tmp/requirements.txt && \
     useradd --create-home --uid 10001 --shell /usr/sbin/nologin sandbox
+COPY --chmod=0555 analyzers/dast-target/launch.py analyzers/dast-target/check_deps.py /opt/dast/
 COPY --from=builder /out/dast-target /usr/local/bin/dast-target
-USER sandbox
+# UID 10001. Il server di controllo e' il PID 1: quando esce, il kernel termina ogni processo del job e Docker riavvia
+# il container con /tmp vuoto (nessun init intermedio, nessuna shell).
+USER 10001
 ENTRYPOINT ["/usr/local/bin/dast-target"]

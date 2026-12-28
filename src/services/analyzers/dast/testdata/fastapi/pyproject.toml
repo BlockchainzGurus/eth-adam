@@ -1,0 +1,4 @@
+[project]
+name = "demo-api"
+version = "1.0.0"
+dependencies = ["fastapi==0.168.3", "pydantic==2.14.4"]

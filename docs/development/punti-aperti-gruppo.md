@@ -1,8 +1,8 @@
-# Punti aperti da decidere insieme (aggiornato al 27/12/2026)
+# Punti aperti da decidere insieme (aggiornato al 28/12/2026)
 
 Raccolta dei punti emersi durante lo sviluppo che toccano più persone o file condivisi.
 Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NOTES-track3.md` di
-`src/services/analyzers/sast/`, `src/services/sbom-gen/` e `src/services/verifier/`.
+`src/services/analyzers/{sast,dast}/`, `src/services/sbom-gen/` e `src/services/verifier/`.
 
 ## 1. Decisioni di tutto il gruppo
 
@@ -70,6 +70,9 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 - [ ] `architecture.md`: versioni di Syft (`v1.58.0`) e Trivy (`0.77.0`); riga `AC-INT-SBOM-01` (il codice vendored è
       solo un avviso); `AC-EXT-CERT-04` (la tabella sceglie C2, l'architettura implementa C1); `AC-INT-LOGIN-01` (TPM
       sostituito da chiave confinata nel container).
+- [ ] **Gabriele, `architecture.md` e DAST:** `dast-target` non ha più il volume `job-snapshots` (lo snapshot arriva via
+      tar da `dast-analyzer`) e si riavvia a ogni job. Aggiornare la §5.3 (trust model) e lo schema delle reti (la
+      freccia `DAST -> DASTTarget` ora porta anche lo snapshot). File non toccato dalla Track 3.
 - [ ] Frontespizio LaTeX: il nome del corso contiene una `&` non protetta (va scritta `\&`).
 
 ## 6. Tabella DUAL-STRIDE v3
@@ -92,7 +95,20 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 
 ## 8. Prossimi passi della Track 3 (Nicola)
 
-- [ ] **DAST:** prima di scrivere codice, risolvere l'isolamento: oggi `dast-target` monta il volume con gli snapshot di
-      tutti i job ed esegue codice non fidato, quindi potrebbe leggere i sorgenti (anche privati) di altri job.
+- [x] **DAST: isolamento risolto (28/12).** `dast-target` non monta più il volume degli snapshot: `dast-analyzer`
+      verifica il `sourceDigest` e gli invia solo lo snapshot del job. Dopo ogni job il container esce e Docker lo
+      riavvia pulito: `restart: unless-stopped` nel Compose fa parte della protezione e non va tolto.
+      Nuovi endpoint interni: `GET /v1/sandbox/status`, `PUT /v1/sandbox/{jobId}/snapshot`; `start` non riceve più
+      `snapshotPath`. L'API verso il verifier non cambia. Dettagli in `src/services/analyzers/dast/NOTES-track3.md`.
+      Limiti: solo Python 3.12 e i framework dell'immagine; database o variabili proprie danno `ERROR`; niente pagine
+      dietro login; un job alla volta, fino a circa 4 minuti.
+- [ ] **DAST, per tutti:** `dast-analyzer` parte solo se il kernel di Docker offre Landlock (ABI 4, Linux 6.7). Provato
+      solo su WSL2: chi usa macOS o Linux controlli il log; `ALLOW_UNCONFINED_ZAP=true` lo fa partire senza protezione.
+- [ ] **DAST, per Serena e per la parte 2 del verifier:** una DAST può durare fino a circa 330 s (coda compresa); il client
+      deve attendere almeno 330 s e ritentare su `502` e `503`. Il timeout del monitor va alzato di conseguenza (§2).
+- [x] **DAST, contratti (28/12):** `api-contracts.md` §3.5/§3.5.1 e `openapi-internal.yaml` aggiornati con i nuovi
+      endpoint di `dast-target` e la tabella del verdetto (High → `FAIL`; app non avviabile, dipendenza assente o
+      scansione incompleta → `ERROR` firmato). Nel Compose: limiti `mem_limit`/`pids_limit`/`cpus` su `dast-target` e
+      `dast-analyzer`, `/tmp` più grandi.
 - [ ] **LLM:** dopo la decisione su Gemini (§1).
 - [ ] **Verifier parte 2** (chiamate agli analizzatori, `POST /v1/oracle/attest`): dopo l'oracle di Serena.

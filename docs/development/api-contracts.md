@@ -53,6 +53,7 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo degli **11 mi
 | `409` | `CONFLICT` / `JOB_STATE_CONFLICT` / `SANDBOX_BUSY` | Utente già esistente, certificato già revocato, transizione di stato non valida o sandbox `dast-target` occupata. |
 | `412` | `SAFETY_VIOLATION` | Il Runtime Enforcement Monitor ha bloccato l'ancoraggio su Besu (solo interno `monitor <-> oracle`). |
 | `422` | `BREACHED_PASSWORD` | Password presente nel dataset HIBP (`AC-EXT-LOGIN-01`) o repo privato senza PAT / commit inesistente. |
+| `422` | `TARGET_NOT_STARTABLE` | L'applicazione non si avvia nella sandbox DAST (solo interno `dast-target` -> `dast-analyzer`, con `reason`). |
 | `422` | `PROMPT_INJECTION_DETECTED` | Shieldstral ha rilevato un tentativo di *prompt injection* (`score >= threshold`). |
 | `429` | `RATE_LIMITED` | Superata la soglia di richieste per IP/sessione. |
 | `502` | `GUARDRAIL_ERROR` | Shieldstral non raggiungibile o risposta ambigua (*fail-closed*). |
@@ -200,15 +201,27 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 - **Serializzazione concorrenza**: `dast-analyzer` applica un semaforo FIFO a singolo slot (`serializeDAST`, `chan struct{}, 1`) oltre a `mtls.RequireClientCN(["verifier"])`, accodando eventuali job simultanei entro la scadenza del contesto HTTP (`503 SERVICE_UNAVAILABLE` se scade l'attesa).
 - **`POST /v1/analyze/dast`**
   - Request: `{ "jobId": "...", "snapshotPath": "/work/shared-snapshots/<jobId>", "commitSha": "<40-hex>", "sourceDigestSha256": "<64-hex>", "targetProfile": "python-webapp", "dastEntrypoint": "<opzionale>" }`
-  - Sequenza: acquisisce lo slot singolo -> chiama `dast-target POST /v1/sandbox/start`, attende `/healthz` su `http://dast-target:8000`, esegue scan OWASP ZAP, chiama sempre in `defer` `dast-target POST /v1/sandbox/stop` e firma `AnalyzerAttestation` Ed25519.
-  - Response `200`: `{ "attestation": ..., "alerts": [...], "rawReportJson": "<base64>" }`.
-  - Regola fail-closed: se il target Python non è avviabile o fallisce healthcheck in sandbox -> `verdict: "ERROR"` (blocca l'ancoraggio nel Runtime Enforcement Monitor).
+  - Sequenza: acquisisce lo slot singolo, verifica il `sourceDigest` dello snapshot, attende un container `dast-target` nuovo (`status: "idle"` con un `bootId` mai usato), gli invia lo snapshot come tar, avvia l'applicazione, esegue OWASP ZAP (Automation Framework, senza demone) contro `http://dast-target:8000`, chiama sempre in `defer` `POST /v1/sandbox/stop` e firma `AnalyzerAttestation` Ed25519.
+  - Response `200`: `{ "attestation": ..., "alerts": [...], "rawReportJson": "<base64>" }`. `reportHashSha256` copre `rawReportJson`: JSON canonico con report di ZAP, `alerts` normalizzati, `problems`, `target`, `coverage` e `confinement`.
+  - **Verdetto** (precedenza `ERROR` > `FAIL` > `PASS`):
+
+    | Esito | Condizione |
+    | :--- | :--- |
+    | `ERROR` | target Python non avviabile (motivo in `problems`), caduto durante la scansione o senza risposte utili; ZAP fallito, con errori interni o non finito in 150 s; risposta senza il nonce del job; OpenAPI con riferimenti esterni |
+    | `FAIL` | almeno un alert ZAP con rischio `High` (o non riconosciuto), qualunque confidenza tranne `False Positive` |
+    | `PASS` | tutto il resto; `Medium`, `Low` e `Informational` restano nel report, non bloccanti |
+
+  - `502 UPSTREAM_ERROR`, senza attestazione: guasto dell'infrastruttura prima di eseguire codice del repository (sandbox irraggiungibile o non riavviata). `503`: coda scaduta, ritentare.
+  - ZAP gira confinato con Landlock (niente chiavi né snapshot, TCP solo verso un proxy locale che ammette solo `dast-target:8000`). Senza Landlock il servizio non parte, salvo `ALLOW_UNCONFINED_ZAP=true`.
 
 ### 3.5.1 `dast-target` (`:8081`, rete `dast-sandbox-net`, caller ammessi: `dast-analyzer`, zero `docker.sock`)
-- Container fisso non-root (`read_only: true`, `cap_drop: [ALL]`, `internal: true`) che monta `job-snapshots` in sola lettura (`/work/shared-snapshots:ro`).
-- **Esclusione mutua defense-in-depth (`sandboxSlot`)**: `dast-target` mantiene un `sync.Mutex` interno sull'`activeJobID`; qualsiasi tentativo concorrente di avviare o fermare la sandbox da un `jobId` diverso riceve HTTP **`409 SANDBOX_BUSY`**.
-- **`POST /v1/sandbox/start`**: `{ "jobId": "...", "snapshotPath": "/work/shared-snapshots/<jobId>", "entrypoint": "<opzionale>", "port": 8000 }`. Ordine discovery target Python: `entrypoint` esplicito -> file `.eth-adam.json` nel repo -> `app.py`/`main.py`/`wsgi.py`/`asgi.py` (con `requirements.txt` o `pyproject.toml`).
-- **`POST /v1/sandbox/stop`**: `{ "jobId": "..." }` -> verifica ownership `jobId`, termina il processo Python target, pulisce `/tmp` e rilascia il lock.
+- Container fisso non-root (`read_only: true`, `cap_drop: [ALL]`, `internal: true`) **senza volumi**: riceve solo lo snapshot del job corrente e lo scrive nel proprio `tmpfs` (`/tmp`, 256 MiB).
+- **Un container, un job (`sandboxSlot`)**: dopo `stop` il processo principale esce e Docker riavvia il container (`restart: unless-stopped`), con processi e `tmpfs` nuovi. `bootId` identifica l'istanza; un secondo job sulla stessa istanza riceve **`409 SANDBOX_BUSY`**. Il container vive almeno 10,5 s (backoff di Docker) e un job al massimo 300 s.
+- **`GET /v1/sandbox/status`** -> `{ "status": "idle|loading|loaded|starting|running|exited|draining", "bootId": "...", "jobId": "...", "connectErrors": 0 }`.
+- **`PUT /v1/sandbox/{jobId}/snapshot?sourceDigestSha256=<64-hex>`** (`application/x-tar`, solo file regolari, max 100 MiB e 20.000 file): estrae, ricalcola il `sourceDigest` e risponde `400` se non coincide.
+- **`POST /v1/sandbox/start`**: `{ "jobId": "...", "sourceDigestSha256": "<64-hex>", "nonce": "...", "entrypoint": "<opzionale>" }`. Ordine discovery target Python: `entrypoint` esplicito -> `.eth-adam.json` (`{ "entrypoint": "percorso.py:oggetto" }`) -> `app.py`/`main.py`/`wsgi.py`/`asgi.py` nella radice, sempre con `requirements.txt` o `pyproject.toml`. L'applicazione è pronta quando `/` risponde con stato < 500 entro 45 s. Risponde `200` con `target` (entrypoint, framework, rotte, avvisi, versioni installate) oppure `422 TARGET_NOT_STARTABLE` con `reason`.
+- **`:8000`** è del servizio di controllo, che inoltra all'applicazione su loopback e aggiunge a ogni risposta `X-Eth-Adam-Nonce` con il nonce del job.
+- **`POST /v1/sandbox/stop`**: `{ "jobId": "..." }` -> verifica ownership `jobId`, termina tutti i processi, risponde `200` e fa ripartire il container.
 
 ### 3.6 `llm-analyzer` (`:8443`, rete `verifier-net`, caller ammessi: `verifier`)
 - **Timeout**: `150s` (`HTTP_WRITE_TIMEOUT=150s`) | **Max Body**: `512 KiB`

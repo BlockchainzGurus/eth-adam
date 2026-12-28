@@ -1,0 +1,29 @@
+# Test harness on top of deploy/docker-compose.yml: same limits, networks and restart policy as the real stack, throwaway
+# keys and certificates (IT_DIR) and a client in the place of verifier.
+services:
+  dast-target:
+    image: dast-target:test
+  dast-analyzer:
+    image: dast-analyzer:test
+    volumes:
+      - ${IT_DIR}/certs/dast-analyzer:/etc/eth-adam/certs:ro
+      - ${IT_DIR}/keys:/etc/eth-adam/keys:ro
+  it-client:
+    image: alpine:3.21.10
+    user: "65532:65532"
+    entrypoint: ["/it/dast.test", "-test.v", "-test.timeout=14m", "-test.run=${IT_RUN:-TestReal}"]
+    environment:
+      - TLS_CERT_DIR=/it/certs/verifier
+      - IT_PUBLIC_KEY=/it/keys/dast.pub
+      - IT_TESTDATA=/it/testdata
+    volumes:
+      - ${IT_DIR}:/it:ro
+      - job-snapshots:/work/shared-snapshots
+    depends_on:
+      snapshots-init:
+        condition: service_completed_successfully
+      dast-analyzer:
+        condition: service_started
+    networks:
+      verifier-net:
+        aliases: [verifier]

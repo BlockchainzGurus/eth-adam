@@ -587,11 +587,67 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /v1/sandbox/status:
+    get:
+      tags: [DASTSandboxInternal]
+      operationId: getDASTTargetStatus
+      summary: Stato del container corrente; `idle` con un `bootId` nuovo indica una sandbox mai usata
+      servers:
+        - url: http://dast-target:8081
+      x-allowed-caller: [dast-analyzer]
+      responses:
+        "200":
+          description: Stato della sandbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxStatusResponse"
+
+  /v1/sandbox/{jobId}/snapshot:
+    put:
+      tags: [DASTSandboxInternal]
+      operationId: loadDASTTargetSnapshot
+      summary: Assegna il container al job, estrae lo snapshot (tar) nel `tmpfs` e ne ricalcola il `sourceDigest`
+      servers:
+        - url: http://dast-target:8081
+      x-allowed-caller: [dast-analyzer]
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,64}$"
+        - name: sourceDigestSha256
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/SHA256Hex"
+      requestBody:
+        required: true
+        description: Tar non compresso di soli file regolari (max 100 MiB, 20.000 file)
+        content:
+          application/x-tar:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Snapshot verificato (`loaded`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxStatusResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /v1/sandbox/start:
     post:
       tags: [DASTSandboxInternal]
       operationId: startDASTTargetSandbox
-      summary: Acquisisce il mutex `sandboxSlot` e avvia la webapp Python target su `:8000` in `dast-sandbox-net` (zero `docker.sock`)
+      summary: Avvia la webapp Python dello snapshot caricato, raggiungibile su `:8000` in `dast-sandbox-net` (zero `docker.sock`)
       servers:
         - url: http://dast-target:8081
       x-allowed-caller: [dast-analyzer]
@@ -612,14 +668,18 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "409":
           $ref: "#/components/responses/Conflict"
-        "502":
-          $ref: "#/components/responses/BadGateway"
+        "422":
+          description: Applicazione non avviabile (`TARGET_NOT_STARTABLE`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxStartFailure"
 
   /v1/sandbox/stop:
     post:
       tags: [DASTSandboxInternal]
       operationId: stopDASTTargetSandbox
-      summary: Termina il processo Python del `jobId` attivo, pulisce `/tmp` e rilascia `sandboxSlot`
+      summary: Termina ogni processo del job e fa uscire il container, che Docker riavvia con processi e `/tmp` nuovi
       servers:
         - url: http://dast-target:8081
       x-allowed-caller: [dast-analyzer]
@@ -631,7 +691,7 @@ paths:
               $ref: "#/components/schemas/SandboxStopRequest"
       responses:
         "200":
-          description: Sandbox arrestata e ripulita
+          description: Processi terminati, container in riavvio (`draining`)
           content:
             application/json:
               schema:
@@ -2420,21 +2480,34 @@ components:
 
     SandboxStartRequest:
       type: object
-      required: [jobId, snapshotPath]
+      required: [jobId, sourceDigestSha256, nonce]
       additionalProperties: false
       properties:
         jobId:
           type: string
           pattern: "^[A-Za-z0-9_-]{8,64}$"
-        snapshotPath:
-          $ref: "#/components/schemas/SnapshotPath"
+        sourceDigestSha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        nonce:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{16,64}$"
+          description: Riportato in `X-Eth-Adam-Nonce` su ogni risposta di `:8000`
         entrypoint:
           type: string
           maxLength: 256
-        port:
-          type: integer
-          default: 8000
-          const: 8000
+
+    SandboxStartFailure:
+      type: object
+      required: [error, code, reason]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          const: TARGET_NOT_STARTABLE
+        reason:
+          type: string
 
     SandboxStopRequest:
       type: object
@@ -2447,17 +2520,46 @@ components:
 
     SandboxStatusResponse:
       type: object
-      required: [jobId, status]
+      required: [status, bootId, connectErrors]
       additionalProperties: false
       properties:
-        jobId:
-          type: string
         status:
           type: string
-          enum: [running, stopped]
-        appUrl:
+          enum: [idle, loading, loaded, starting, running, exited, draining]
+        bootId:
           type: string
-          format: uri
+          description: Casuale a ogni avvio del container
+        jobId:
+          type: string
+        connectErrors:
+          type: integer
+          minimum: 0
+          description: Richieste che non hanno trovato l'applicazione in ascolto
+        target:
+          $ref: "#/components/schemas/SandboxTarget"
+
+    SandboxTarget:
+      type: object
+      description: Presente solo nella risposta `200` di `/v1/sandbox/start`
+      required: [entrypoint, framework, routes, warnings, runtime]
+      additionalProperties: false
+      properties:
+        entrypoint:
+          type: string
+        framework:
+          type: string
+        routes:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        runtime:
+          type: array
+          items:
+            type: string
 
     CodeFile:
       type: object
