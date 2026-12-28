@@ -2,7 +2,7 @@
 
 Raccolta dei punti emersi durante lo sviluppo che toccano più persone o file condivisi.
 Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NOTES-track3.md` di
-`src/services/analyzers/{sast,dast}/`, `src/services/sbom-gen/` e `src/services/verifier/`.
+`src/services/analyzers/{sast,dast,llm}/`, `src/services/sbom-gen/` e `src/services/verifier/`.
 
 ## 1. Decisioni di tutto il gruppo
 
@@ -13,7 +13,16 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 - [ ] **Gemini e repo privati.** L'obiettivo di Code (tabella v3) dice che il codice dei repo privati non esce dalla
       pipeline, ma `llm-analyzer` lo invierebbe a Gemini. Opzioni: (a) backend LLM configurabile, con un modello locale
       compatibile OpenAI per i repo privati e Gemini solo per i pubblici; (b) Gemini per tutti, dichiarato come
-      assunzione di fiducia, con un nuovo caso di fuga del codice in tabella. Blocca lo sviluppo dell'LLM (Track 3).
+      assunzione di fiducia, con un nuovo caso di fuga del codice in tabella. **Dal 28/12 il codice supporta entrambe** e parte
+      da (a): i repo privati vanno solo al modello locale, altrimenti `ERROR`. Per (b): `ALLOW_GEMINI_PRIVATE_REPOS=true`.
+- [ ] **Quote gratuite di Gemini.** Con le quote gratuite Google può usare i contenuti inviati per migliorare i prodotti, anche con
+      revisori umani; per gli utenti di SEE, Svizzera e Regno Unito i termini applicano le regole dei servizi a pagamento. Rileggere
+      i termini prima della demo, decidere quale chiave usare e citarlo in relazione.
+- [ ] **La demo richiede una GPU NVIDIA o un Mac con Metal.** Senza Shieldstral `llm-analyzer` firma sempre `ERROR` e nessun certificato
+      può essere emesso. Decidere su quale computer farla e provarla lì; per i repo privati serve anche un modello locale.
+      Misura su CPU (28/12): una finestra di Shieldstral da 28 KiB richiede circa 3 min 45 s, quindi su CPU nel budget passano
+      solo circa 12 KiB; sulla GPU servono almeno 3.300 token/s per tenere il limite di 512 KiB. Il modello locale da 3B usato
+      nei test ha segnalato un problema inesistente: per la demo con repo privati serve un modello più capace.
 - [ ] **Prova ZK: Noir, non zkVM.** Il prof aveva indicato una zkVM; la Track 1 usa un circuito Noir (UltraHonk) per
       requisiti hardware più bassi. Dirlo al prof e scriverlo così nella relazione.
 - [ ] **Commit con `Co-Authored-By: Claude`.** 5 commit del 20/12 fanno comparire Claude tra i contributor. Per
@@ -38,6 +47,9 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 - [ ] **Tabella `sboms`:** `ON CONFLICT (sbom_hash_sha256) DO NOTHING` conserva l'esito della prima verifica; poiché la
       SBOM è deterministica, una riverifica con un database CVE più recente non aggiorna verdetto e metadati.
 
+- [ ] **Versione del modello LLM:** Gemini e il modello locale riportano `engineVersion` diversi. Il sync deve leggere `/healthz` di
+      `llm-analyzer` (sempre lo stesso backend), non le attestazioni, altrimenti a ogni job i certificati risultano da riverificare.
+
 ## 3. Gabriele (Track 1) e parti condivise
 
 - [ ] **SBOM non firmata e non coperta da Noir:** l'esito di `sbom-gen` è protetto solo dall'mTLS e la prova non copre
@@ -49,7 +61,8 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       Landlock. Altrimenti: rischio residuo dichiarato in relazione.
 - [ ] **Funzioni in `pkg/`:** `/healthz` con `engineVersion` e `rulesetHash` (`ServeServiceWithHealth` in `pkg/mtls`)
       e `LoadEd25519PrivateKey` (`pkg/crypto`). Oggi sono duplicate nella SAST con un TODO; servono anche a DAST e LLM.
-- [ ] **`go.mod`:** aggiunta `github.com/BurntSushi/toml v1.6.0` (per `pyproject.toml`). Fare pull prima di toccarlo.
+- [ ] **`go.mod`:** aggiunte `github.com/BurntSushi/toml v1.6.0` (per `pyproject.toml`) e `github.com/odvcencio/gotreesitter v0.59.0`
+      (stripping per l'LLM; un solo manutentore, controlli in `analyzers/llm/NOTES-track3.md`). Fare pull prima di toccarlo.
 
 ## 4. Alessandro (Track 2: auth, gateway, UI)
 
@@ -65,8 +78,13 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 - [ ] `api-contracts.md` §3.3/§3.4: `--network=none` non è esatto, SAST e SBOM stanno su `verifier-net` (interna).
 - [ ] `openapi-internal.yaml`: manca la risposta `503` per `/v1/analyze/sast` e `/v1/sbom/generate`.
 - [ ] `api-contracts.md` §3.2: aggiungere la regola "solo commit raggiungibili dal branch di default" e i due codici 422.
-- [ ] `LLMAnalysisRequest` (`pkg/schema`): per verificare i finding ricevuti deve portare anche l'attestazione SAST e
-      `rawReportJson`.
+- [x] `LLMAnalysisRequest` (`pkg/schema`, 28/12): porta `repoVisibility`, l'attestazione SAST e `rawReportJson`; tolti `sastFindings` e
+      `sastVerdict`. Body fino a 16 MiB, guardrail assente → `ERROR` firmato (via `502 GUARDRAIL_ERROR` e `422`). Il report SAST elenca i
+      file con il loro SHA-256 (`sast-policy/5`). Aggiornati `api-contracts.md` §3.4/§3.6 e `openapi-internal.yaml`.
+- [ ] **Compose, `llm-analyzer` (28/12):** tolto il volume `job-snapshots`, aggiunti `keys/pub/sast.pub`, le variabili `LOCAL_LLM_*` e
+      `ALLOW_GEMINI_PRIVATE_REPOS`, `mem_limit`. Dopo il pull aggiornare il proprio `deploy/.env` da `.env.example`.
+- [ ] `architecture.md` e LLM: client Gemini in `net/http` invece dell'SDK `genai`; Tree-sitter in Go puro per Python, JavaScript,
+      TypeScript e Bash (non "language-agnostic"); backend locale; `llm-analyzer` non legge più gli snapshot (§5.3).
 - [ ] `architecture.md`: versioni di Syft (`v1.58.0`) e Trivy (`0.77.0`); riga `AC-INT-SBOM-01` (il codice vendored è
       solo un avviso); `AC-EXT-CERT-04` (la tabella sceglie C2, l'architettura implementa C1); `AC-INT-LOGIN-01` (TPM
       sostituito da chiave confinata nel container).
@@ -110,5 +128,9 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       endpoint di `dast-target` e la tabella del verdetto (High → `FAIL`; app non avviabile, dipendenza assente o
       scansione incompleta → `ERROR` firmato). Nel Compose: limiti `mem_limit`/`pids_limit`/`cpus` su `dast-target` e
       `dast-analyzer`, `/tmp` più grandi.
-- [ ] **LLM:** dopo la decisione su Gemini (§1).
-- [ ] **Verifier parte 2** (chiamate agli analizzatori, `POST /v1/oracle/attest`): dopo l'oracle di Serena.
+- [x] **LLM (28/12):** `llm-analyzer` completo e provato con modelli locali su CPU. Supporta Python, JavaScript, TypeScript e Bash; ogni
+      altro sorgente dà `ERROR`.
+- [ ] **LLM, da provare:** tempi di Shieldstral su GPU con un payload vicino a 512 KiB (se superano 55 s si abbassa il limite) e
+      una chiamata vera a Gemini.
+- [ ] **Verifier parte 2** (chiamate agli analizzatori, `POST /v1/oracle/attest`): dopo l'oracle di Serena. A
+      `llm-analyzer` vanno mandati tutti i file con `source: true` nel report SAST e la visibilità del repo letta da GitHub.

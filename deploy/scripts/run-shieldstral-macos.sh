@@ -21,7 +21,9 @@ ARGS=(
   --host 0.0.0.0
   --port "${PORT}"
   --n-gpu-layers 99
-  --ctx-size 4096
+  # Contesto su cui il modello è stato addestrato, intero per una sola richiesta: con più slot verrebbe diviso.
+  --ctx-size 32768
+  --parallel 1
 )
 
 if [[ -n "${MODEL_PATH}" ]]; then

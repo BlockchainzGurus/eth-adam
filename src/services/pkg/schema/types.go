@@ -173,22 +173,34 @@ type CVEFinding struct {
 	Title            string `json:"title,omitempty"`
 }
 
-// CodeFile carries a single AST-stripped source file with its relative path and language for Tree-sitter/LLM.
+// CodeFile carries a source file as it is in the snapshot, byte for byte: llm-analyzer checks it against the SHA-256
+// signed by sast-analyzer and removes comments and literals itself. Language is informative.
 type CodeFile struct {
 	Path     string `json:"path"`
 	Language string `json:"language"`
 	Content  string `json:"content"`
 }
 
-// LLMAnalysisRequest transports AST-stripped code and SAST findings to the Shieldstral-guarded LLM analyzer.
+// RepoVisibility tells whether the code of a repository may leave the pipeline (AC-INT-CODE-01).
+type RepoVisibility string
+
+// Supported repository visibilities. There is no default: a missing value is refused.
+const (
+	RepoPublic  RepoVisibility = "public"
+	RepoPrivate RepoVisibility = "private"
+)
+
+// LLMAnalysisRequest transports the sources and the signed SAST evidence to the Shieldstral-guarded LLM analyzer.
+// SAST verdict and findings are read only from SASTRawReportJSON, whose digest is signed in SASTAttestation.
 type LLMAnalysisRequest struct {
-	JobID                string        `json:"jobId"`
-	CommitSHA            string        `json:"commitSha"`
-	SourceDigestSHA256   string        `json:"sourceDigestSha256"`
-	VendoredCodeDetected bool          `json:"vendoredCodeDetected,omitempty"`
-	CodeFiles            []CodeFile    `json:"codeFiles,omitempty"`
-	SASTVerdict          Verdict       `json:"sastVerdict,omitempty"`
-	SASTFindings         []SASTFinding `json:"sastFindings,omitempty"`
+	JobID                string              `json:"jobId"`
+	CommitSHA            string              `json:"commitSha"`
+	SourceDigestSHA256   string              `json:"sourceDigestSha256"`
+	RepoVisibility       RepoVisibility      `json:"repoVisibility"`
+	VendoredCodeDetected bool                `json:"vendoredCodeDetected,omitempty"`
+	CodeFiles            []CodeFile          `json:"codeFiles"`
+	SASTAttestation      AnalyzerAttestation `json:"sastAttestation"`
+	SASTRawReportJSON    []byte              `json:"sastRawReportJson"`
 }
 
 // SBOMDocument stores the CycloneDX SBOM digest, lockfile/CVE verdict, vendored-code flag, and canonical payload.

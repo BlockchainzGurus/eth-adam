@@ -3,13 +3,17 @@
 
 services:
   shieldstral-vllm:
-    image: vllm/vllm-openai:latest
+    # Shieldstral richiede vLLM >= 0.26.0
+    image: vllm/vllm-openai:v0.36.0@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
     restart: unless-stopped
     command:
       - --model
       - ${GUARDRAIL_MODEL:-mistralai/Shieldstral-1.0-3B}
       - --tokenizer-mode
       - mistral
+      # Contesto su cui il modello è stato addestrato: llm-analyzer invia finestre che ci stanno sempre.
+      - --max-model-len
+      - "32768"
       - --host
       - 0.0.0.0
       - --port
@@ -28,6 +32,8 @@ services:
       - egress-net
 
   llm-analyzer:
+    extra_hosts: # per un LOCAL_LLM_BASE_URL sull'host
+      - "host.docker.internal:host-gateway"
     environment:
       - GUARDRAIL_BASE_URL=http://shieldstral-vllm:8000/v1
     depends_on:

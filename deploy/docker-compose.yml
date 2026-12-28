@@ -353,22 +353,30 @@ services:
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /tmp
+      - /tmp:size=16m,mode=1777
+    mem_limit: 1g
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=llm-analyzer
       - HTTP_WRITE_TIMEOUT=150s
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      # Modello locale compatibile OpenAI (vLLM, Ollama, LM Studio, llama-server), solo su indirizzi privati.
+      # I repository privati vanno solo qui; se manca, l'analisi LLM dà ERROR (AC-INT-CODE-01).
+      - LOCAL_LLM_BASE_URL=${LOCAL_LLM_BASE_URL:-}
+      - LOCAL_LLM_MODEL=${LOCAL_LLM_MODEL:-}
+      - LOCAL_LLM_MAX_PAYLOAD_BYTES=${LOCAL_LLM_MAX_PAYLOAD_BYTES:-}
+      - ALLOW_GEMINI_PRIVATE_REPOS=${ALLOW_GEMINI_PRIVATE_REPOS:-false}
       - GUARDRAIL_BASE_URL=${GUARDRAIL_BASE_URL:-http://host.docker.internal:11435/v1}
       - GUARDRAIL_MODEL=${GUARDRAIL_MODEL:-mistralai/Shieldstral-1.0-3B}
       - GUARDRAIL_INJECTION_THRESHOLD=${GUARDRAIL_INJECTION_THRESHOLD:-0.50}
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - SIGNING_KEY_PATH=/etc/eth-adam/keys/llm.key
+      - SAST_PUBLIC_KEY_PATH=/etc/eth-adam/sast.pub
     volumes:
       - ./certs/llm-analyzer:/etc/eth-adam/certs:ro
       - ./keys/llm:/etc/eth-adam/keys:ro
-      - job-snapshots:/work/shared-snapshots:ro
+      - ./keys/pub/sast.pub:/etc/eth-adam/sast.pub:ro
     networks:
       - verifier-net
       - egress-net
