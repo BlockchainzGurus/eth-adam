@@ -1,0 +1,52 @@
+// Proprieta' formali PCTL per eth_adam_monitor.pm
+// Fonti:
+//   - docs/development/evaluation/eval_criteria.md (Safety/Guarantee/Response con PRISM)
+//   - docs/development/architecture.md §4.4 (formule PCTL di progetto)
+//   - Modello delle minacce DUAl-STRIDE (AC-INT-CERT-01, MC-CLU-SBOM-01, Shieldstral)
+
+// --- 1. PROPRIETA' DI SAFETY (la cosa cattiva non accade MAI: P = 0) ---
+
+// P1: Safety globale — nessun certificato emesso senza tutti i controlli e entro il timeout
+P<=0 [ F ("certified" & !("safety_ok" & within_timeout)) ]
+
+// P2: Non-override LLM su SAST (AC-INT-CERT-01) — un LLM PASS non puo' mai coprire un SAST FAIL
+P<=0 [ F ("certified" & !sast_pass & llm_pass) ]
+
+// P3: Integrita' SBOM (MC-CLU-SBOM-01) — nessun certificato se lo scan SBOM/Trivy fallisce
+P<=0 [ F ("certified" & !sbom_pass) ]
+
+// P4: Protezione Prompt Injection (Shieldstral) — nessun certificato se rilevata injection
+P<=0 [ F ("certified" & injection_detected) ]
+
+// P5: Integrita' crittografica — nessun certificato senza firme Ed25519, digest coerenti e prova ZK valida
+P<=0 [ F ("certified" & (!sigs_valid | !digest_match | !zk_valid)) ]
+
+// --- 2. PROPRIETA' DI GUARANTEE / BOUNDED RESPONSE (entro T step si termina sempre: P = 1) ---
+
+// P6: Da FETCHING (job confermato), terminazione certa in CERTIFIED o REJECTED entro 11 step
+filter(forall, P>=1 [ F<=11 ("certified" | "rejected") ], "fetching")
+
+// P7: Da SUBMITTED (stato iniziale), terminazione certa in CERTIFIED o REJECTED entro 13 step
+P>=1 [ F<=13 ("certified" | "rejected") ]
+
+// --- 3. STRUTTURA MARKOVIANA E BSCC (assorbimento finale senza rollback) ---
+
+// P8: Con probabilita' 1 il sistema raggiunge una delle tre BSCC finali (REJECTED, EXPIRED, REVOKED)
+P>=1 [ F "absorbing" ]
+
+// P9: Irreversibilita' delle BSCC — una volta entrato in uno stato terminale, il job non ne esce mai
+filter(forall, P>=1 [ G "absorbing" ], "absorbing")
+
+// --- 4. ANALISI QUANTITATIVA (metriche per capitolo 6 della relazione) ---
+
+// P10: Probabilita' complessiva di certificazione dato il profilo di parametri correnti
+P=? [ F "certified" ]
+
+// P11: Probabilita' complessiva di rigetto
+P=? [ F "rejected" ]
+
+// P12a: Probabilita' di scadenza naturale dopo 90 giorni (MC-CLU-CERT-02)
+P=? [ F "expired" ]
+
+// P12b: Probabilita' di revoca manuale AAL2
+P=? [ F "revoked" ]
