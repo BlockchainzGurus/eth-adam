@@ -38,6 +38,8 @@ interface JobMock {
   // Dettagli restituiti in ordine dalle GET del job; l'ultimo si ripete.
   details?: Record<string, unknown>[];
   detailRequests?: number;
+  // Se impostato, le GET del job rispondono con questo errore.
+  detailStatus?: number;
   pages?: Record<string, unknown>;
 }
 
@@ -52,13 +54,19 @@ interface CertificateMock {
   listGates?: Promise<void>[];
 }
 
+interface SessionMock {
+  // Sessione scaduta: ogni rotta protetta risponde 401 fino a un nuovo login.
+  expired?: boolean;
+}
+
 async function mockDeveloperApi(
   page: Page,
   requests: { prepare?: unknown; confirm?: unknown; cancel?: unknown },
   requireLogin = false,
   jobs: JobMock = {},
   preparedOverrides: Partial<typeof prepared> = {},
-  certificates: CertificateMock = {}
+  certificates: CertificateMock = {},
+  session: SessionMock = {}
 ): Promise<void> {
   const current = { ...developer, ...certificates.user };
   let authenticated = !requireLogin;
@@ -68,11 +76,16 @@ async function mockDeveloperApi(
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
+    // Le rotte di login restano raggiungibili anche senza sessione, come nel Gateway.
+    if (session.expired && !/\/auth\/(login|webauthn\/login\/(begin|finish))$/.test(path)) {
+      return json({ error: 'Sessione assente o non valida.', code: 'UNAUTHORIZED' }, 401);
+    }
     if (request.method() === 'GET' && path === '/api/v1/auth/me') {
       return authenticated ? json(current) : json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }
     if (request.method() === 'POST' && path === '/api/v1/auth/login') {
       authenticated = true;
+      session.expired = false;
       return json(current);
     }
     if (request.method() === 'GET' && path === '/api/v1/certificates') {
@@ -113,6 +126,7 @@ async function mockDeveloperApi(
       const details = jobs.details ?? [jobSummary];
       const index = jobs.detailRequests ?? 0;
       jobs.detailRequests = index + 1;
+      if (jobs.detailStatus) return json({ error: 'Job non trovato.', code: 'NOT_FOUND' }, jobs.detailStatus);
       const detail = details[Math.min(index, details.length - 1)];
       return route.fulfill({
         status: 200,
@@ -548,6 +562,23 @@ test('ordine della pagina, pulsanti distinti e ricarica dopo CERTIFIED', async (
   expect(certificates.listRequests).toBe(2);
 });
 
+for (const status of [403, 404]) {
+  test(`dopo un ${status} il job non risulta più in corso`, async ({ page }) => {
+    const jobs: JobMock = { pages: { '': { items: [jobSummary] } }, detailStatus: status };
+    await mockDeveloperApi(page, {}, false, jobs);
+    await page.goto('/');
+
+    const panel = jobsPanel(page);
+    await expect(panel.getByText('Aggiornamento non riuscito: Job non trovato.')).toBeVisible();
+    await expect(panel.getByText('in corso…')).toHaveCount(0);
+
+    // L'aggiornamento manuale riavvia il polling, e con esso l'indicazione.
+    jobs.detailStatus = undefined;
+    await panel.getByRole('button', { name: 'Aggiorna' }).click();
+    await expect(panel.getByText('in corso…')).toBeVisible();
+  });
+}
+
 test('un elenco chiesto prima della revoca non riporta il certificato', async ({ page }) => {
   let release = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
@@ -570,4 +601,111 @@ test('un elenco chiesto prima della revoca non riporta il certificato', async ({
   await page.waitForTimeout(500);
   await expect(page.getByText('Certificato revocato: chiave compromessa.')).toBeVisible();
   await expect(revokeButton(page)).toHaveCount(0);
+});
+
+const sessionExpired = 'Sessione scaduta: accedi di nuovo.';
+const loginHeading = (page: Page) => page.getByRole('heading', { name: 'Accesso' });
+const tokenField = (page: Page) => page.getByLabel('Token GitHub (opzionale, repository privati)');
+
+async function loginAgain(page: Page): Promise<void> {
+  await page.getByLabel('Username o email').fill('developer');
+  await page.getByLabel('Password', { exact: true }).fill('password');
+  await page.getByRole('button', { name: 'Accedi con password' }).click();
+  await expect(page.getByText('Sessione attiva')).toBeVisible();
+}
+
+test('sessione scaduta durante il polling: torna al login, poi elenco e polling riprendono', async ({ page }) => {
+  const session: SessionMock = {};
+  const jobs: JobMock = { pages: { '': { items: [{ ...jobSummary, state: 'ANALYZING' }] } }, details: [{ ...jobSummary, state: 'ANALYZING' }] };
+  await mockDeveloperApi(page, {}, false, jobs, {}, {}, session);
+  await page.goto('/');
+  await page.getByLabel('URL Repository GitHub').fill(prepared.canonicalRepoUrl);
+  await tokenField(page).fill('github-pat');
+  await page.getByRole('button', { name: 'Verifica Metadati Pre-Analisi' }).click();
+  await expect(confirmButton(page)).toBeVisible();
+
+  session.expired = true;
+  await expect(loginHeading(page)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(sessionExpired);
+  await expect(page.getByText('URL canonico pronto per conferma')).toHaveCount(0);
+
+  const requests = jobs.detailRequests ?? 0;
+  await loginAgain(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(confirmButton(page)).toHaveCount(0);
+  await expect(tokenField(page)).toHaveValue('');
+  await expect(jobsPanel(page).getByRole('heading', { name: 'owner/repo' })).toBeVisible();
+  await expect.poll(() => jobs.detailRequests ?? 0).toBeGreaterThan(requests + 1);
+});
+
+test('sessione scaduta su "Esci": torna al login', async ({ page }) => {
+  const session: SessionMock = {};
+  await mockDeveloperApi(page, {}, false, {}, {}, {}, session);
+  await page.goto('/');
+  await expect(page.getByText('Nessun job.')).toBeVisible();
+
+  session.expired = true;
+  await page.getByRole('button', { name: 'Esci' }).click();
+  await expect(loginHeading(page)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(sessionExpired);
+  await loginAgain(page);
+});
+
+test('sessione scaduta alla revoca: torna al login', async ({ page }) => {
+  const session: SessionMock = {};
+  const certificates: CertificateMock = { items: [certificate()] };
+  await mockDeveloperApi(page, {}, false, {}, {}, certificates, session);
+  await openRevokeForm(page, 'chiave compromessa');
+
+  session.expired = true;
+  await confirmRevoke(page).click();
+  await expect(loginHeading(page)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(sessionExpired);
+  await loginAgain(page);
+  await expect(revokeButton(page)).toBeVisible();
+});
+
+const passkeyRejected = { error: 'Autenticazione richiesta.', code: 'UNAUTHORIZED' };
+
+test('passkey rifiutata nello step-up della revoca: la sessione resta', async ({ page }) => {
+  const certificates: CertificateMock = { items: [certificate()], revocations: [stepUpRequired] };
+  await stubPasskey(page);
+  await mockDeveloperApi(page, {}, false, {}, {}, certificates);
+  await page.route('**/webauthn/login/finish', (route) => route.fulfill({ status: 401, json: passkeyRejected }));
+  await openRevokeForm(page, 'chiave compromessa');
+  const probe = page.waitForResponse('**/api/v1/auth/me');
+  await confirmRevoke(page).click();
+
+  await probe;
+  await expect(certificatesPanel(page).getByRole('alert')).toHaveText('Autenticazione richiesta.');
+  await expect(page.getByText('Sessione attiva')).toBeVisible();
+  await expect(page.getByText(sessionExpired)).toHaveCount(0);
+});
+
+test('passkey rifiutata nello step-up esplicito: la sessione resta', async ({ page }) => {
+  await stubPasskey(page);
+  await mockDeveloperApi(page, {});
+  await page.route('**/webauthn/login/finish', (route) => route.fulfill({ status: 401, json: passkeyRejected }));
+  await page.goto('/');
+  // Senza questa attesa la sonda potrebbe prendere il primo /auth/me della pagina.
+  await expect(page.getByText('Nessun job.')).toBeVisible();
+  const probe = page.waitForResponse('**/api/v1/auth/me');
+  await page.getByRole('button', { name: 'Esegui step-up AAL2' }).click();
+
+  await probe;
+  await expect(page.getByRole('alert')).toHaveText('Autenticazione richiesta.');
+  await expect(page.getByText('Sessione attiva')).toBeVisible();
+});
+
+test('password errata al login: nessun avviso di sessione scaduta', async ({ page }) => {
+  await mockDeveloperApi(page, {}, true);
+  await page.route('**/api/v1/auth/login', (route) =>
+    route.fulfill({ status: 401, json: { error: 'Credenziali non valide.', code: 'UNAUTHORIZED' } })
+  );
+  await page.goto('/');
+  await page.getByLabel('Username o email').fill('developer');
+  await page.getByLabel('Password', { exact: true }).fill('sbagliata');
+  await page.getByRole('button', { name: 'Accedi con password' }).click();
+
+  await expect(page.getByRole('alert')).toHaveText('Credenziali non valide.');
 });

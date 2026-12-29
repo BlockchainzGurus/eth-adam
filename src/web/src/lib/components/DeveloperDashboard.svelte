@@ -12,7 +12,15 @@
   import { errorText } from '../api/errors';
   import { revokeWithStepUp } from '../certificates/revoke';
 
-  let { user, onUserChange }: { user: UserProfile; onUserChange: (user: UserProfile) => void } = $props();
+  let {
+    user,
+    onUserChange,
+    onRequestError
+  }: {
+    user: UserProfile;
+    onUserChange: (user: UserProfile) => void;
+    onRequestError: (err: unknown) => void;
+  } = $props();
 
   let certificates = $state<CertificateSummary[]>([]);
   let notifications = $state<DeveloperNotification[]>([]);
@@ -77,6 +85,7 @@
           ? 'Esito della revoca sconosciuto: potrebbe essere stata eseguita. Puoi ripetere la richiesta.'
           : errorText(err)
       };
+      onRequestError(err);
       // Conflitto: lo stato sul server è diverso da quello mostrato.
       if (status === 409) await load();
     } finally {
@@ -98,6 +107,7 @@
       notifications = notificationItems;
     } catch (err) {
       if (current === latestLoad) error = errorText(err);
+      onRequestError(err);
     } finally {
       if (current === latestLoad) loading = false;
     }
@@ -113,6 +123,7 @@
       );
     } catch (err) {
       error = errorText(err);
+      onRequestError(err);
     } finally {
       acknowledging = null;
     }

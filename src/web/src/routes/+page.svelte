@@ -57,6 +57,27 @@
     if (user?.userId === updated.userId) user = updated;
   }
 
+  function sessionLost(): void {
+    user = null;
+    prepared = null;
+    githubToken = '';
+    dastEntrypoint = '';
+    message = '';
+    error = 'Sessione scaduta: accedi di nuovo.';
+  }
+
+  // Un 401 può venire anche da una passkey rifiutata a sessione valida: decide /auth/me.
+  async function checkSession(err: unknown): Promise<void> {
+    const current = user;
+    if (!current || !(err instanceof ApiError && err.status === 401)) return;
+    try {
+      await getCurrentUser();
+    } catch (probe) {
+      // La verifica di una sessione ormai sostituita non deve chiudere quella nuova.
+      if (probe instanceof ApiError && probe.status === 401 && user === current) sessionLost();
+    }
+  }
+
   function timeText(value: string): string {
     return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   }
@@ -69,6 +90,7 @@
       await action();
     } catch (err) {
       error = errorText(err);
+      await checkSession(err);
     } finally {
       busy = false;
     }
@@ -348,8 +370,17 @@
         </div>
       {/if}
     </section>
-    <JobsPanel bind:this={jobsPanel} onCertified={() => dashboard?.load()} />
-    <DeveloperDashboard bind:this={dashboard} {user} onUserChange={updateUser} />
+    <JobsPanel
+      bind:this={jobsPanel}
+      onCertified={() => dashboard?.load()}
+      onRequestError={checkSession}
+    />
+    <DeveloperDashboard
+      bind:this={dashboard}
+      {user}
+      onUserChange={updateUser}
+      onRequestError={checkSession}
+    />
   {:else}
     <RequesterView />
   {/if}

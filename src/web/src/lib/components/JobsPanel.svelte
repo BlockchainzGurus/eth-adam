@@ -4,12 +4,17 @@
   import { errorText } from '../api/errors';
   import { isTerminal, pollJob } from '../jobs/poll';
 
-  let { onCertified }: { onCertified?: () => void } = $props();
+  let {
+    onCertified,
+    onRequestError
+  }: { onCertified?: () => void; onRequestError: (err: unknown) => void } = $props();
 
   let jobs = $state<JobSummary[]>([]);
   let details = $state<Record<string, JobDetail>>({});
   let jobErrors = $state<Record<string, string>>({});
   let expanded = $state<Record<string, boolean>>({});
+  // Job il cui polling si è fermato per un errore che non si ritenta.
+  let halted = $state<Record<string, boolean>>({});
   let nextCursor = $state<string | undefined>(undefined);
   let loading = $state(true);
   let error = $state('');
@@ -36,6 +41,7 @@
 
   function startPolling(jobId: string): void {
     if (destroyed || pollers.has(jobId)) return;
+    delete halted[jobId];
     const stop = pollJob(
       jobId,
       (job) => {
@@ -47,7 +53,11 @@
       {
         onError: (err, stopped) => {
           jobErrors[jobId] = errorText(err);
-          if (stopped) pollers.delete(jobId);
+          if (stopped) {
+            halted[jobId] = true;
+            pollers.delete(jobId);
+          }
+          onRequestError(err);
         }
       }
     );
@@ -98,6 +108,7 @@
       }
     } catch (err) {
       error = errorText(err);
+      onRequestError(err);
     } finally {
       loading = false;
     }
@@ -117,6 +128,7 @@
       follow(detail);
     } catch (err) {
       jobErrors[id] = errorText(err);
+      onRequestError(err);
     }
   }
 
@@ -153,7 +165,7 @@
         <p><code>{job.commitSha}</code></p>
         {#if job.state === 'AWAITING_CONFIRMATION'}
           <p class="muted">in attesa di conferma</p>
-        {:else if !isTerminal(job.state)}
+        {:else if !isTerminal(job.state) && !halted[job.jobId]}
           <p class="muted">in corso…</p>
         {/if}
         {#if job.state === 'REJECTED' && detail?.rejectionReason}
