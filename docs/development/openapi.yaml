@@ -678,7 +678,8 @@ paths:
       summary: Revoca un certificato esistente propagando revokeCertificate() su Hyperledger Besu (solo DEVELOPER proprietario, richiede AAL2 WebAuthn)
       description: |
         Se l'esito su blockchain è incerto la risposta è `502`: ripetere la richiesta è sicuro, e un certificato che risulta già
-        revocato on-chain viene allineato sul database con risposta `200`.
+        revocato on-chain viene allineato sul database con risposta `200`. La risposta è `502` anche se la revoca è avvenuta
+        on-chain ma non è stata registrata: la richiesta va ripetuta.
       security:
         - sessionCookie: []
       parameters:

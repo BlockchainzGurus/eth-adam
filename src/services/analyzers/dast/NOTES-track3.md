@@ -53,7 +53,7 @@ ZAP: circa 20 s su applicazioni piccole, 92 s su una da 50 pagine (limite 150 s)
   `dast-analyzer` gira con UID 1000.
 - **`pkg/`** (da proporre al gruppo): `key.go` e `server.go` sono copie della SAST. In più qui il server deve poter
   escludere un'interfaccia di rete.
-- **`MONITOR_ANALYSIS_TIMEOUT`** (300 s) è troppo basso per la pipeline completa: Serena.
+- **`MONITOR_ANALYSIS_TIMEOUT`**: fatto, ora 900 s (300 s erano troppo pochi per la pipeline completa).
 - **`architecture.md`**: Gabriele, vedi `punti-aperti-gruppo.md` §5.
 
 ## Aggiornare ZAP

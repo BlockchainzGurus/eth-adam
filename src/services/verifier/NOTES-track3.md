@@ -20,7 +20,7 @@ non è più certificabile e si libera la coda degli analizzatori. File: `pipelin
 | `sast-analyzer` | 215 s | come sopra | 4 |
 | `dast-analyzer` | 335 s | come sopra | 4 |
 | `llm-analyzer` | 155 s | come sopra | 4 |
-| `oracle` attest | 130 s | **solo `503`** | 3 |
+| `oracle` attest | 190 s | **solo `503`** | 3 |
 
 Pausa: `Retry-After` se presente, altrimenti 5, 10 e 15 s; al massimo 30 s. `400` e risultati non validi non si ritentano.
 
@@ -34,8 +34,8 @@ Pausa: `Retry-After` se presente, altrimenti 5, 10 e 15 s; al massimo 30 s. `400
 ### Scadenza
 `MONITOR_ANALYSIS_TIMEOUT` (T, stesso valore di `oracle` e `monitor`) si conta da subito prima della `PATCH` a `FETCHING`; `oracle`
 scrive da sé `details.confirmedAt` in quel momento e ignora un valore del client, quindi il `verifier` non lo manda. Tutto
-finisce entro T − 15 s; download e analisi lasciano ad attest `min(120 s, T/4)`. Con 300 s restano 210 s per download e
-analisi, con 900 s ne restano 765.
+finisce entro T − 15 s; download e analisi lasciano ad attest `min(190 s, T/4)`. Con 900 s restano 695 s per download e
+analisi, con 300 s ne restano 210.
 
 **Misure del 29/12** (giro in Compose, esempi di un solo file, LLM senza modello, quindi subito `ERROR`): `clean` 22 s, `vulnerable`
 46 s, due job insieme 24 e 45 s. SBOM 0,6 s, SAST 22 s, DAST da 12 a 47 s. Un repository piccolo sta quindi nei 300 s; il valore
@@ -102,11 +102,11 @@ modello non ha risposto una volta (altrimenti ogni riavvio sembrerebbe un cambio
 |---|---|---|
 | `MAX_CONCURRENT_JOBS` | `2` | job scaricati e analizzati insieme, da 1 a 16 (`AC-EXT-CERT-04`). Un valore non valido usa il default e lo scrive nel log. Oltre il limite `confirm` risponde `503` e il job resta in attesa di conferma |
 | `CONFIRMATION_TTL` | `15m` | validità della conferma, da `1m` a `24h` |
-| `MONITOR_ANALYSIS_TIMEOUT` | `300s` | durata massima del job dalla conferma: stesso valore di `oracle` e `monitor` |
+| `MONITOR_ANALYSIS_TIMEOUT` | `900s` | durata massima del job dalla conferma: stesso valore di `oracle` e `monitor` |
 | `ORACLE_URL`, `SBOM_URL`, `SAST_URL`, `DAST_URL`, `LLM_URL` | `https://<servizio>:8443` | indirizzi dei servizi interni |
 
 `MAX_CONCURRENT_JOBS=2` ha senso anche se ogni analizzatore esegue un job alla volta: mentre un job è nella DAST, l'altro usa SAST
-e LLM. Oltre 2 si allunga solo la coda a spese della scadenza (avviso nel log). Con 300 s conviene 1.
+e LLM. Oltre 2 si allunga solo la coda a spese della scadenza (avviso nel log). Se la scadenza si abbassa a 300 s conviene 1.
 
 Gli host di GitHub sono costanti nel codice (anti-SSRF) e i proxy d'ambiente sono ignorati.
 

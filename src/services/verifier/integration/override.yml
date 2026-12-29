@@ -8,7 +8,7 @@ services:
       - LOCAL_LLM_BASE_URL=${IT_LOCAL_LLM_BASE_URL:-}
       - LOCAL_LLM_MODEL=${IT_LOCAL_LLM_MODEL:-}
       - ALLOW_GEMINI_PRIVATE_REPOS=false
-  # 900 s only here: measures must not be cut by the shared default of 300 s.
+  # Fixed at 900 s, the Compose default: the caller's environment must not change the measures.
   oracle:
     environment:
       - MONITOR_ANALYSIS_TIMEOUT=900s

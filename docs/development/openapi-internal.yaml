@@ -1090,7 +1090,8 @@ paths:
 
         Da `PROVING` in poi il lavoro prosegue anche se il chiamante si disconnette, con un limite per fase (prova 80 s,
         ancoraggio 65 s, lettura on-chain 10 s, ogni scrittura 5 s). Un prover in errore porta il job a `REJECTED`
-        (`Prova ZK non completata: riprovare più tardi.`).
+        (`Prova ZK non completata: riprovare più tardi.`). Con lo stesso motivo il watchdog chiude i job in `PROVING`
+        non aggiornati da 120 s (riavvio di `oracle` o rilascio non registrato).
       servers:
         - url: https://oracle:8443
       security:
@@ -1128,7 +1129,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: Servizio non disponibile; con il prover occupato o il salvataggio degli artefatti non riuscito il job torna in `AGGREGATING` e la richiesta si può ripetere (se il rilascio è rifiutato perché il job non è più in `PROVING` la risposta è `409`)
+          description: Servizio non disponibile; con il prover occupato o il salvataggio degli artefatti non riuscito il job torna in `AGGREGATING` e la richiesta si può ripetere (se il rilascio è rifiutato perché il job non è più in `PROVING` la risposta è `409`; se non si riesce a registrarlo il job resta in `PROVING` finché non lo chiude il watchdog)
           content:
             application/json:
               schema:
@@ -1396,7 +1397,8 @@ paths:
       description: |
         La revoca prosegue anche se il chiamante si disconnette. Se `monitor` risponde con un errore si legge lo stato on-chain:
         se il certificato risulta revocato, il DB viene allineato con hash e motivo presi dall'evento e la risposta è `200`
-        (ripetere una revoca interrotta funziona); altrimenti `502`.
+        (ripetere una revoca interrotta funziona); altrimenti `502`. Anche una revoca avvenuta on-chain ma non registrata
+        sul DB dà `502`: la richiesta va ripetuta.
       servers:
         - url: https://oracle:8443
       security:
@@ -1515,7 +1517,7 @@ paths:
         - `REGISTERED`: `getCertificate` trova il certificato su almeno un nodo. Gli hash delle transazioni e il motivo della
           revoca vengono dagli eventi `CertificateRegistered` e `CertificateRevoked`, cercati a ritroso a blocchi di 5000.
         - `PENDING`: il certificato non c'è ma un esito è ancora possibile (invio in coda o in corso, invio dell'account
-          oracle fallito dal broadcast in poi da meno di 90 s, nonce pendente dell'account oracle maggiore di quello confermato,
+          oracle fallito dal broadcast in poi da meno di 90 s (lo stesso vale nei primi 90 s dall'avvio di `monitor`), nonce pendente dell'account oracle maggiore di quello confermato,
           oppure un nodo configurato non risponde).
         - `ABSENT`: tutti i nodi configurati rispondono e nessuna delle condizioni precedenti vale.
 

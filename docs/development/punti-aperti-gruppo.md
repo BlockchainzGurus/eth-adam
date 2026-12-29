@@ -46,18 +46,18 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       mentre `attest` è fermo su prova o ancoraggio, la finalizzazione lo riporta a `CERTIFIED`: la garanzia del monitor
       (`EnforceGuarantee`) si aggira. Serve `AND state = 'MONITOR_CHECK'` (o lo stato atteso) con controllo delle righe aggiornate, e una
       decisione su cosa fare del certificato già ancorato on-chain. Trovato leggendo il codice, non riprodotto.
-- [x] **Fatto (29/12):** i rifiuti li registra l'oracle con il loro motivo, e un job con esito incerto resta in `MONITOR_CHECK` finché non lo chiude il riconciliatore. **Job fermo dopo un `502` di `attest`.** Da `PROVING` in poi la `PATCH` a `REJECTED` del verifier riceve `409`: se prova o
+- [x] **Fatto (29/12):** i rifiuti li registra l'oracle con il loro motivo, e un job con esito incerto resta in `MONITOR_CHECK` finché non lo chiude il riconciliatore. Problema originale: **Job fermo dopo un `502` di `attest`.** Da `PROVING` in poi la `PATCH` a `REJECTED` del verifier riceve `409`: se prova o
       ancoraggio falliscono, il job resta aperto fino al watchdog, che scrive "timeout" invece del motivo vero. Dovrebbe chiuderlo l'oracle.
-- [x] **Fatto (29/12):** portato a 180 s. **`HTTP_WRITE_TIMEOUT` dell'oracle (120 s) è minore di prover (75 s) + monitor (65 s):** la risposta di `attest` può perdersi anche
+- [x] **Fatto (29/12):** portato a 180 s. Problema originale: **`HTTP_WRITE_TIMEOUT` dell'oracle (120 s) è minore di prover (75 s) + monitor (65 s):** la risposta di `attest` può perdersi anche
       se il certificato è stato emesso. Il verifier non ripete la chiamata.
-- [x] **Fatto (29/12):** il `sourceDigest` si confronta quando il job ne ha già uno salvato. **`jobMatchesStored` non confronta il `sourceDigest`** della richiesta con quello salvato nel job (il verifier manda sempre quello
+- [x] **Fatto (29/12):** il `sourceDigest` si confronta quando il job ne ha già uno salvato. Problema originale: **`jobMatchesStored` non confronta il `sourceDigest`** della richiesta con quello salvato nel job (il verifier manda sempre quello
       salvato, ma il controllo sarebbe di difesa in profondità).
 - [ ] **Motivi di rifiuto dell'oracle in inglese** (per esempio `Analyzer LLM verdict is ERROR (PASS required)`), quelli del verifier in
       italiano: scegliere una lingua per la UI.
 - [x] **Timeout dalla conferma (29/12, `feat/track4`):** il watchdog dell'oracle conta `MONITOR_ANALYSIS_TIMEOUT` da
       `details.confirmedAt` (fallback `created_at`). **Lo scrive l'oracle** alla transizione verso `FETCHING` e ignora un valore del client
       (`mergeJobDetails`): il verifier quindi non lo manda. Contratti corretti.
-- [x] **Fatto (29/12):** 900 s in Compose e `.env.example` (il `deploy/.env` locale va aggiornato a mano); il commento "5m" nel modello PRISM è rimasto. **`MONITOR_ANALYSIS_TIMEOUT` è ancora 300 s** (Compose e `.env.example`): la pipeline completa può superarlo (SAST fino a
+- [x] **Fatto (29/12):** 900 s in Compose e `.env.example` (il `deploy/.env` locale va aggiornato a mano); il commento "5m" nel modello PRISM è rimasto. Problema originale: **`MONITOR_ANALYSIS_TIMEOUT` è ancora 300 s** (Compose e `.env.example`): la pipeline completa può superarlo (SAST fino a
       200 s, DAST fino a circa 330 s, LLM fino a 150 s, più download, prova ZK e ancoraggio). **Proposta: 900 s.** Nel giro
       completo (29/12, repository di un file, senza GPU) un job dura da 22 a 46 s, quindi i 300 s bastano per i repository piccoli; nel
       caso peggiore i limiti dei servizi sommano circa 560 s, e di più con un secondo job in coda. Vanno cambiati insieme Compose,
@@ -91,8 +91,8 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       possiede la chiave Ed25519. Un exploit in un parser permetterebbe di firmare falsi PASS (attaccante
       *Compromised Security Analyzer*). Opzioni: container firmatario separato (tocca il Compose) o confinamento con
       Landlock. Altrimenti: rischio residuo dichiarato in relazione.
-- [ ] **Funzioni in `pkg/`:** `/healthz` con `engineVersion` e `rulesetHash` (`ServeServiceWithHealth` in `pkg/mtls`)
-      e `LoadEd25519PrivateKey` (`pkg/crypto`). Oggi sono duplicate nella SAST con un TODO; servono anche a DAST e LLM.
+- [x] **Fatto (29/12):** `ServeServiceWithHealth` è in `pkg/mtls` (usata da SAST, LLM e `sbom-gen`) e
+      `LoadEd25519PrivateKey` in `pkg/crypto` (usata dai tre analizzatori); le copie sono state tolte. **Funzioni in `pkg/`.**
 - [ ] **`go.mod`:** aggiunte `github.com/BurntSushi/toml v1.6.0` (per `pyproject.toml`) e `github.com/odvcencio/gotreesitter v0.59.0`
       (stripping per l'LLM; un solo manutentore, controlli in `analyzers/llm/NOTES-track3.md`). Fare pull prima di toccarlo.
 

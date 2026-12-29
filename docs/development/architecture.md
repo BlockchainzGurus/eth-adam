@@ -595,7 +595,7 @@ stateDiagram-v2
     AGGREGATING --> REJECTED : Almeno 1 FAIL/ERROR, injection rilevata o firma invalida
 
     PROVING --> MONITOR_CHECK : Prova generata (firma di attestazione del notary o mock)
-    PROVING --> REJECTED : Errore prover o timeout
+    PROVING --> REJECTED : Errore prover, timeout o PROVING fermo da 120 s
     PROVING --> AGGREGATING : Prover occupato o artefatti non salvati (503, si può ritentare)
 
     MONITOR_CHECK --> CERTIFIED : Safety OK -> Tx Besu confermata (anche letta dalla catena)
