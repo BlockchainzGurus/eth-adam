@@ -63,14 +63,12 @@ func (a *analyzer) healthBackend() modelBackend {
 	return a.backends.local
 }
 
+// engineVersion is the last model name reported by the healthBackend, empty until its first answer.
 func (a *analyzer) engineVersion() string {
 	if v := a.reported.Load(); v != nil {
 		return *v
 	}
-	if b := a.healthBackend(); b != nil {
-		return b.configuredModel()
-	}
-	return engineNone
+	return ""
 }
 
 type requestError struct{ code, message string }

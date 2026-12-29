@@ -18,13 +18,16 @@ import (
 // (InternalHealthResponse). Until pkg/mtls accepts them, this file serves the service itself with the
 // same TLS configuration and timeouts.
 
-// healthzHandler answers with the engine version known at the time of the request: the model reported by the backend.
+// healthzHandler answers with the model reported by the backend. Until the first answer the exact version is unknown and
+// engineVersion is omitted: the configured name would look like a new version to oracle after every restart.
 func healthzHandler(engine func() string, ruleset string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"status": "ok", "service": serviceName, "engineVersion": engine(), "rulesetHash": ruleset,
-		})
+		health := map[string]string{"status": "ok", "service": serviceName, "rulesetHash": ruleset}
+		if v := engine(); v != "" {
+			health["engineVersion"] = v
+		}
+		_ = json.NewEncoder(w).Encode(health)
 	}
 }
 

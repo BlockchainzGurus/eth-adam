@@ -15,7 +15,8 @@ in Go → firma. Contratto ed esiti: `docs/development/api-contracts.md` §3.6.
 - **`verifier`, tempi**: attendere almeno 150 s e ritentare su `503` (coda o limite di richieste del modello).
 - **Sync delle versioni (Serena)**: leggere `engineVersion` da `/healthz`, non dalle attestazioni. Con due backend le attestazioni
   riportano modelli diversi, e i certificati verrebbero segnati da riverificare a ogni job. `/healthz` riporta sempre lo stesso
-  backend (Gemini se configurato). Dopo la prima risposta può passare dal nome configurato alla versione esatta dell'API.
+  backend (Gemini se configurato). Finché il modello non ha risposto una volta `engineVersion` manca: prima riportava
+  il nome configurato, e a ogni riavvio il sync avrebbe segnato i certificati da riverificare.
 - **Limite di Docker**: `egress-net` non filtra per host. L'uscita verso la sola API scelta è imposta dal codice (host di Gemini costante,
   niente redirect né proxy, modello locale e Shieldstral solo su indirizzi privati). Va detto in relazione.
 
@@ -63,6 +64,12 @@ Misure del 28/12 su CPU (Q4_K_M, 6 core), perché la GPU in WSL non era accessib
 | file piccoli | ~230 | 0,3–0,6 s |
 | 6 KiB | ~2.000 | 22–26 s |
 | 28 KiB (una finestra piena) | 9.206 | 3 min 45 s |
+
+**Misura su GPU (29/12)**, RTX serie 50 da 8 GB (portatile, WSL2), vLLM 0.36.0 con pesi e KV cache in fp8: **500 KiB, 20 finestre,
+180.000 token circa: 40,5 s** (circa 4.400 token/s), sotto i 55 s. Il limite di 512 KiB resta. Esempi a soglia 0,50: innocui 0,001–0,22,
+ostili 0,85–0,89. In bf16 il modello non entra in 8 GB con il contesto da 32k. Opzioni di vLLM usate:
+`--quantization fp8_per_tensor --kv-cache-dtype fp8 --max-num-seqs 1 --max-num-batched-tokens 1024 --enforce-eager
+--limit-mm-per-prompt '{"image":0}' --kv-cache-memory 2147483648 --gpu-memory-utilization 0.83`.
 
 - **Su CPU** in 55 s passano circa 12 KiB: va bene solo per prove su repository minimi, oltre si ottiene `ERROR`.
 - **Un payload di 512 KiB** sono 20 finestre e circa 180.000 token: servono almeno 3.300 token/s. È **da misurare sulla GPU**; se non ci
