@@ -167,7 +167,7 @@ eth-adam/
     │   │   ├── dast-target/                # Dockerfile + runner sandbox fisso non-root per webapp Python su dast-sandbox-net
     │   │   └── llm/                        # Go: AST strip -> Shieldstral guardrail -> Gemini + signer
     │   ├── zk-common/                      # Crate Rust: mTLS TLS 1.3 con verifica del CN, tipi JSON condivisi, Keccak-256 e firma EIP-191 (k256)
-    │   ├── zk-prover/                      # Servizio Rust (oracle-net, zero egress): ZKTLS_MODE=mock | tlsnotary; accetta solo CN=oracle su /prove
+    │   ├── zk-prover/                      # Servizio Rust (oracle-net, zero egress): ZKTLS_MODE=noir | tlsnotary | mock; accetta solo CN=oracle su /prove
     │   │   └── src/{main.rs,prover.rs}     # POST /prove (mock deterministico o sessione MPC-TLS verso zk-notary e oracle:8444)
     │   ├── zk-notary/                      # Servizio Rust (oracle-net, zero egress): Verifier MPC-TLS 2PC; accetta solo CN=zk-prover su GET /session
     │   │   └── src/{main.rs,verifier.rs}   # Verifica transcript, 3 firme Ed25519 e match degli hash; firma EIP-191 con ZK_NOTARY_PRIVATE_KEY
@@ -671,7 +671,7 @@ In modalità **`noir`** (`src/services/zk-circuit/`), prima di avviare `noir-exe
 
 - Il flusso E2E completo in modalità **`noir`** su **Hyperledger Besu QBFT a 4 nodi** è provato da [`src/services/test/e2e/run.sh`](../../src/services/test/e2e/run.sh) (8/8 scenari `PASS`: bootstrap + verifica chiavi/`vk_hash`, rifiuto `stale` 25h, rifiuto `tampered` `502`, rifiuto prova alterata, registrazione valida + 4 hash, failover 3/4, revoca e recovery 4/4), usando però un **finto oracle confinato** (`//go:build e2e`) con credenziali e nodi effimeri.
 - La rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle` dell'**oracle vero (Track 4)** su `oracle:8444` **risponde ancora `501`**: l'integrazione con l'oracle reale resta ancora da provare.
-- `ZKTLS_MODE=mock` (default di sviluppo) è pienamente operativo e sblocca le Track 2–4; `ZKTLS_MODE=noir` e `ZKTLS_MODE=tlsnotary` sono entrambi selezionabili esplicitamente (nessun fallback silenzioso a `mock`). Se il registro esiste già su Besu e la modalità o le chiavi cambiano, `contract-deployer` (`verifier_status()`, `SEC-07`) deploya il nuovo verifier e chiama `setZKVerifier` (solo `DEFAULT_ADMIN_ROLE`, cioè `ADMIN_ADDRESS`).
+- `ZKTLS_MODE=noir` è il default (`deploy/.env.example` e `docker-compose.yml`): è l'unica modalità che verifica on-chain una prova ZK dell'analisi. `ZKTLS_MODE=tlsnotary` resta disponibile come alternativa e `ZKTLS_MODE=mock` solo per sviluppo e test; vanno scelti esplicitamente (nessun fallback silenzioso a `mock`). Se il registro esiste già su Besu e la modalità o le chiavi cambiano, `contract-deployer` (`verifier_status()`, `SEC-07`) deploya il nuovo verifier e chiama `setZKVerifier` (solo `DEFAULT_ADMIN_ROLE`, cioè `ADMIN_ADDRESS`).
 
 ### 5.5 Confronto: `tlsnotary` vs `noir` (UltraHonk) vs `zkVM`
 
