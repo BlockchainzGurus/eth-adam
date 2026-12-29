@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CertificateSummary } from '../api/client';
-import { assessCertificate } from './assessment';
+import { assessCertificate, parseGitHubRepo } from './assessment';
 import type { OnChainVerificationResult } from './verify';
 
 const certHash = 'a'.repeat(64);
@@ -93,5 +93,80 @@ describe('assessCertificate', () => {
     );
     expect(assessment.valid).toBe(false);
     expect(assessment.reasons.join(' ')).toContain('certHash');
+  });
+});
+
+const otherRepo = 'Il certificato appartiene a un altro repository o commit.';
+
+function assessRequest(url: string, document: unknown = { canonicalRepoUrl: certificate.canonicalRepoUrl, commitSha }, requestedSha = commitSha) {
+  const repo = parseGitHubRepo(url);
+  if (!repo) throw new Error(`URL non valido: ${url}`);
+  const bytes = new TextEncoder().encode(typeof document === 'string' ? document : JSON.stringify(document));
+  return assessCertificate(certificate, result(), certHash, sbomHash, 1_000_000_000n, {
+    repo,
+    commitSha: requestedSha,
+    certificateBytes: bytes
+  });
+}
+
+describe('repository e commit richiesti', () => {
+  it.each([
+    'https://github.com/owner/repo',
+    '  https://github.com/owner/repo  ',
+    'https://github.com/owner/repo/',
+    'https://github.com//owner/repo//',
+    'https://github.com/owner/repo.git',
+    'https://github.com/owner/repo.git/',
+    'HTTPS://GitHub.COM/owner/repo',
+    'https://github.com/Owner/REPO'
+  ])('accetta %s', (url) => {
+    expect(assessRequest(url)).toMatchObject({ valid: true, reasons: [] });
+  });
+
+  it.each(['https://github.com/owner/other', 'https://github.com/other/repo', 'https://github.com/owner/repo.git.git'])(
+    'rifiuta un altro repository (%s)',
+    (url) => {
+      expect(assessRequest(url)).toMatchObject({ valid: false, reasons: [otherRepo] });
+    }
+  );
+
+  it('rifiuta un altro commit', () => {
+    const assessment = assessRequest(certificate.canonicalRepoUrl, undefined, 'e'.repeat(40));
+    expect(assessment).toMatchObject({ valid: false, reasons: [otherRepo] });
+  });
+
+  it.each([
+    { commitSha },
+    { canonicalRepoUrl: 42, commitSha },
+    { canonicalRepoUrl: 'owner/repo', commitSha },
+    { canonicalRepoUrl: 'https://example.org/owner/repo', commitSha },
+    { canonicalRepoUrl: 'https://github.com/owner/repo' },
+    { canonicalRepoUrl: 'https://github.com/owner/repo', commitSha: 7 },
+    'null',
+    'non json'
+  ])('un documento mancante o malformato conta come diverso (%o)', (document) => {
+    expect(assessRequest(certificate.canonicalRepoUrl, document)).toMatchObject({ valid: false, reasons: [otherRepo] });
+  });
+
+  it('senza richiesta non confronta il repository', () => {
+    expect(assess()).toMatchObject({ valid: true, reasons: [] });
+  });
+
+  it.each([
+    '',
+    'github.com/owner/repo',
+    'http://github.com/owner/repo',
+    'https://example.org/owner/repo',
+    'https://github.com.evil.org/owner/repo',
+    'https://user@github.com/owner/repo',
+    'https://github.com:443/owner/repo',
+    'https://github.com/owner/repo?tab=1',
+    'https://github.com/owner/repo#readme',
+    'https://github.com/owner',
+    'https://github.com/owner/repo/tree/main',
+    'https://github.com/owner/..',
+    'https://github.com/-owner/repo'
+  ])('non accetta l\'URL %s', (url) => {
+    expect(parseGitHubRepo(url)).toBeNull();
   });
 });
