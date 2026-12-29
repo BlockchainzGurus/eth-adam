@@ -2,7 +2,7 @@
 
 Documento di riferimento per la progettazione sicura e l'implementazione del sistema **eth-adam** (*Oracles for Software Bill of Materials on DLT*).
 Allinea i modelli i\* ([system-decomposition.lonestar.json](../iStar%20model/system-decomposition.lonestar.json)), i controlli selezionati nell'analisi DUAL-STRIDE ([03_requisiti_threat_model.tex](../latex/capitoli/03_requisiti_threat_model.tex), [DUAl-STRIDE_version3.xlsx](../threat%20model/DUAl-STRIDE_version3.xlsx)) e i criteri di valutazione del corso ([eval_criteria.md](./evaluation/eval_criteria.md)).
-I contratti operativi e la ripartizione delle attività per lo sviluppo in parallelo sono definiti in [api-contracts.md](./api-contracts.md), [openapi.yaml](./openapi.yaml), [openapi-internal.yaml](./openapi-internal.yaml), [database.md](./database.md) e [work-division.md](./work-division.md).
+I contratti operativi per lo sviluppo in parallelo sono definiti in [api-contracts.md](./api-contracts.md), [openapi.yaml](./openapi.yaml) e [openapi-internal.yaml](./openapi-internal.yaml). Schema del database e ripartizione originale del lavoro sono nei documenti superati [old/database.md](./old/database.md) e [old/work-division.md](./old/work-division.md).
 
 ---
 
@@ -88,8 +88,7 @@ eth-adam/
 │   │   ├── api-contracts.md                # Contratti API pubbliche, mTLS interni e RPC Besu
 │   │   ├── openapi.yaml                    # Specifica OpenAPI 3.1.0 delle API pubbliche (/api/v1/*)
 │   │   ├── openapi-internal.yaml           # Specifica OpenAPI 3.1.0 delle API interne mTLS, sandbox e rpc-proxy
-│   │   ├── database.md                     # Schemi PostgreSQL 19 (relazionale + BYTEA + JSONB), indici e RBAC
-│   │   ├── work-division.md                # Piano dettagliato di suddivisione del lavoro (4 track) e milestone
+│   │   ├── old/                            # Documenti superati (database, work-division, prova di Shieldstral, note iniziali)
 │   │   └── evaluation/eval_criteria.md     # Criteri di valutazione ufficiali
 │   ├── formal/
 │   │   └── README.md                       # Verifica formale PRISM (modello .pm e .pctl da realizzare in Track 4)
@@ -189,7 +188,7 @@ eth-adam/
 
 ### Ripartizione suggerita del lavoro (4 membri)
 
-La specifica operativa completa (stato attuale, task rimanenti, mock per sviluppo isolato, milestone di integrazione e *Definition of Done*) è in [work-division.md](./work-division.md):
+La ripartizione originale (task, mock per sviluppo isolato, milestone di integrazione e *Definition of Done*) è in [old/work-division.md](./old/work-division.md), documento superato:
 
 1. **Blockchain & ZK**: `deploy/besu/`, `src/contracts/` (Foundry, OpenZeppelin, Solhint/Remix, EthTrust SL v2) e il workspace Rust `src/services/{zk-common,zk-prover,zk-notary}`.
 2. **Auth, Gateway, RPC Proxy & Frontend**: `deploy/proxy/`, `deploy/postgres/init-identity.sh`, `src/services/{auth,gateway,rpc-proxy}` e `src/web/` (Svelte 5 + verifica `viem`).
@@ -689,7 +688,7 @@ In modalità **`noir`** (`src/services/zk-circuit/`), prima di avviare `noir-exe
 
 ## 6. ADR-02: Persistenza Ibrida PostgreSQL 19 (`BYTEA` + `JSONB`) vs NoSQL / CAS Esterno
 
-La strategia di persistenza off-chain di `eth-adam` rifiuta sia un Content-Addressable Storage esterno (IPFS / MinIO) sia uno storage puramente documentale NoSQL (MongoDB), adottando due istanze **PostgreSQL 19** (`identity-db` e `certificate-db`) con **schema ibrido relazionale + `BYTEA` + `JSONB`** (specifica dettagliata in [database.md](./database.md)).
+La strategia di persistenza off-chain di `eth-adam` rifiuta sia un Content-Addressable Storage esterno (IPFS / MinIO) sia uno storage puramente documentale NoSQL (MongoDB), adottando due istanze **PostgreSQL 19** (`identity-db` e `certificate-db`) con **schema ibrido relazionale + `BYTEA` + `JSONB`** (schema in [init-identity.sh](../../deploy/postgres/init-identity.sh) e [init-cert.sh](../../deploy/postgres/init-cert.sh); la specifica originale, superata, è in [old/database.md](./old/database.md)).
 
 ### Motivazioni architetturali e di sicurezza
 

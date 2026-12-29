@@ -4,9 +4,9 @@ Documento contrattuale di riferimento per lo sviluppo in parallelo degli **11 mi
 
 - Specifica formale delle API pubbliche (OpenAPI 3.1.0): [openapi.yaml](./openapi.yaml)
 - Specifica formale delle API interne mTLS, sandbox & RPC (OpenAPI 3.1.0): [openapi-internal.yaml](./openapi-internal.yaml)
-- Schemi database PostgreSQL 19: [database.md](./database.md)
+- Schemi database PostgreSQL 19: [old/database.md](./old/database.md) (documento superato; lo schema in uso è in [init-identity.sh](../../deploy/postgres/init-identity.sh) e [init-cert.sh](../../deploy/postgres/init-cert.sh))
 - Architettura, UML e threat traceability: [architecture.md](./architecture.md)
-- Piano di suddivisione del lavoro e milestone (4 membri): [work-division.md](./work-division.md)
+- Piano di suddivisione del lavoro e milestone (4 membri): [old/work-division.md](./old/work-division.md) (documento superato)
 
 ---
 

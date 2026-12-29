@@ -92,7 +92,7 @@ eth-adam/
 │   ├── services/                    # Modulo Go 1.27 (11 microservizi), circuito Noir (zk-circuit/), workspace Rust e test E2E (test/e2e/)
 │   └── web/                         # Frontend Svelte 5 / SvelteKit 3 / Vite 8 + TypeScript 6 + viem
 └── docs/
-    ├── development/                 # Architettura (ADR-01/02), OpenAPI 3.1.0, contratti API, DB schema, work-division
+    ├── development/                 # Architettura (ADR-01/02), OpenAPI 3.1.0, contratti API; documenti superati in old/
     ├── formal/                      # Verifica formale PRISM (da realizzare in Track 4)
     ├── iStar model/                 # Modelli i* / piStar
     ├── risk_assessment/             # Analisi rischi (Jacobson)
@@ -237,8 +237,8 @@ Gli hook in [.githooks/](.githooks/) vengono attivati da `setup.sh` (oppure manu
 - [Contratti API (Pubbliche, mTLS interne e RPC Besu)](docs/development/api-contracts.md)
 - [Specifica OpenAPI 3.1.0 (`/api/v1/*`)](docs/development/openapi.yaml)
 - [Specifica OpenAPI 3.1.0 Interna (mTLS, Sandbox, ZK Notary & RPC)](docs/development/openapi-internal.yaml)
-- [Schemi PostgreSQL 19, Indici, `BYTEA`/`JSONB` e Privilegi Column-Level](docs/development/database.md)
-- [Piano di Ripartizione del Lavoro (4 Track)](docs/development/work-division.md)
+- [Schemi PostgreSQL 19, Indici, `BYTEA`/`JSONB` e Privilegi Column-Level](docs/development/old/database.md) *(documento superato; lo schema in uso è in [deploy/postgres/](deploy/postgres/))*
+- [Piano di Ripartizione del Lavoro (4 Track)](docs/development/old/work-division.md) *(documento superato)*
 - [Criteri di Valutazione](docs/development/evaluation/eval_criteria.md)
 - [Verifica Formale PRISM](docs/formal/README.md) *(file `.pm` e `.pctl` da realizzare in Track 4)*
 

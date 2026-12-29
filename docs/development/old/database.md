@@ -2,9 +2,9 @@
 
 Specifica degli schemi relazionali ibridi (**colonne fisse + `BYTEA` + `JSONB`**), dei vincoli `CHECK`, degli indici, della configurazione TLS/SCRAM e dei ruoli *least-privilege* (anche a livello di colonna) delle due istanze **PostgreSQL 19** (`postgres:19`) fisicamente separate (`identity-db` e `certificate-db`).
 
-- Script di inizializzazione: [init-identity.sh](../../deploy/postgres/init-identity.sh), [init-cert.sh](../../deploy/postgres/init-cert.sh)
-- Policy HBA e wrapper TLS: [pg_hba.conf](../../deploy/postgres/pg_hba.conf), [docker-entrypoint-tls.sh](../../deploy/postgres/docker-entrypoint-tls.sh)
-- Helper validazione Go (`CWE-89` / SSRF / SHA): [validate.go](../../src/services/pkg/validate/validate.go)
+- Script di inizializzazione: [init-identity.sh](../../../deploy/postgres/init-identity.sh), [init-cert.sh](../../../deploy/postgres/init-cert.sh)
+- Policy HBA e wrapper TLS: [pg_hba.conf](../../../deploy/postgres/pg_hba.conf), [docker-entrypoint-tls.sh](../../../deploy/postgres/docker-entrypoint-tls.sh)
+- Helper validazione Go (`CWE-89` / SSRF / SHA): [validate.go](../../../src/services/pkg/validate/validate.go)
 
 ---
 
@@ -19,7 +19,7 @@ Le due istanze non condividono rete Docker, volumi, chiavi TLS né credenziali:
 | **Trasporto (`pg_hba.conf` + flags)** | `ssl=on`, `ssl_min_protocol_version=TLSv1.3`, `hostnossl ... reject`, client `sslmode=verify-full` | `ssl=on`, `ssl_min_protocol_version=TLSv1.3`, `hostnossl ... reject`, client `sslmode=verify-full` |
 | **Autenticazione** | `password_encryption=scram-sha-256` + `hostssl ... scram-sha-256` | `password_encryption=scram-sha-256` + `hostssl ... scram-sha-256` |
 | **Storage & Integrità dischi** | `--data-checksums`, volume montato su `/var/lib/postgresql` (layout PG 18+/19) | `--data-checksums`, volume montato su `/var/lib/postgresql` (layout PG 18+/19) |
-| **Protezione SQLi (`CWE-89`)** | Query parametrizzate `pgx/v5` (`$1, $2`) + [validate.go](../../src/services/pkg/validate/validate.go) + `REVOKE ALL ON SCHEMA public FROM PUBLIC` | Query parametrizzate `pgx/v5` (`$1, $2`) + vincoli `CHECK` su SHA/state/URL + transazioni ACID |
+| **Protezione SQLi (`CWE-89`)** | Query parametrizzate `pgx/v5` (`$1, $2`) + [validate.go](../../../src/services/pkg/validate/validate.go) + `REVOKE ALL ON SCHEMA public FROM PUBLIC` | Query parametrizzate `pgx/v5` (`$1, $2`) + vincoli `CHECK` su SHA/state/URL + transazioni ACID |
 
 ---
 
@@ -181,7 +181,7 @@ erDiagram
 
 ## 3. Istanza 1 — Identity DB (`eth_adam_identity`)
 
-Definita in [init-identity.sh](../../deploy/postgres/init-identity.sh). Gli identificatori primari utilizzano `uuidv7()` nativo di PostgreSQL 18+/19.
+Definita in [init-identity.sh](../../../deploy/postgres/init-identity.sh). Gli identificatori primari utilizzano `uuidv7()` nativo di PostgreSQL 18+/19.
 
 ### 3.1 Tabella `users`
 - `id`: `UUID PRIMARY KEY DEFAULT uuidv7()`
@@ -240,7 +240,7 @@ Dopo `REVOKE ALL ON SCHEMA public FROM PUBLIC`:
 
 ## 4. Istanza 2 — Certificate & SBOM DB (`eth_adam_certs`)
 
-Definita in [init-cert.sh](../../deploy/postgres/init-cert.sh).
+Definita in [init-cert.sh](../../../deploy/postgres/init-cert.sh).
 
 ### 4.1 Tabella `jobs`
 Invariata rispetto al contratto base: `id`, `job_id`, `user_id`, `canonical_repo_url`, `owner`, `repo`, `commit_sha`, `commit_message`, `committed_at`, `source_digest_sha256`, `state` (11 stati PRISM), `confirmation_expires_at`, `expires_at` (`issued_at + 90 days`), `rejection_reason`, `details JSONB`, `created_at`, `updated_at` (trigger `trg_jobs_set_updated_at`).
@@ -250,7 +250,7 @@ Invariata rispetto al contratto base: `id`, `job_id`, `user_id`, `canonical_repo
 - **`engine_version`**: `VARCHAR(128) NOT NULL`, `CHECK (char_length(engine_version) >= 1)`
 - **`ruleset_hash`**: `CHAR(64) NOT NULL`, `CHECK (ruleset_hash ~ '^[0-9a-f]{64}$')`
 - `commit_sha`, `source_digest_sha256`, `verdict`, `report_hash_sha256`, `issued_at`, `signature BYTEA`, `created_at`, `UNIQUE (job_id, kind)`
-- `engine_version` e `ruleset_hash` sono obbligatori per riverificare in modo deterministico la firma Ed25519 di `canonicalAttestationPayload` ([attestation.go](../../src/services/pkg/crypto/attestation.go)) e per individuare i certificati emessi con versioni/regole superate.
+- `engine_version` e `ruleset_hash` sono obbligatori per riverificare in modo deterministico la firma Ed25519 di `canonicalAttestationPayload` ([attestation.go](../../../src/services/pkg/crypto/attestation.go)) e per individuare i certificati emessi con versioni/regole superate.
 
 ### 4.3 Tabella `analyzer_versions` *(Notifiche aggiornamento analizzatori i\*)*
 - `analyzer_kind`: `TEXT PRIMARY KEY`, `CHECK (analyzer_kind IN ('SBOM', 'SAST', 'DAST', 'LLM'))`

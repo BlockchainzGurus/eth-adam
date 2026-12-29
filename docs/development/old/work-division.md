@@ -7,12 +7,12 @@ Documento operativo post-**Fase 0 (Foundation Freeze)** per lo sviluppo indipend
 - **Gabriele Vianello** (matr. `1126993`)
 
 Contratti congelati in Fase 0:
-- API pubbliche (`/api/v1/*`): [openapi.yaml](./openapi.yaml)
-- API interne mTLS, sandbox, `zk-prover` / `zk-notary` (Rust, `tlsn v0.1.0-beta.1`) & RPC: [openapi-internal.yaml](./openapi-internal.yaml) e [api-contracts.md](./api-contracts.md)
-- Fixture condivisa Go/Rust/Solidity per il formato del digest e delle firme zkTLS: [src/services/testdata/zktls/](../../src/services/testdata/zktls/) (contratto in [architecture.md](./architecture.md#5-adr-01-zktls-mpc-tls-locale-tlsn-v010-beta1--adapter-ecdsa-on-chain--predisposizione-zkvm))
+- API pubbliche (`/api/v1/*`): [openapi.yaml](../openapi.yaml)
+- API interne mTLS, sandbox, `zk-prover` / `zk-notary` (Rust, `tlsn v0.1.0-beta.1`) & RPC: [openapi-internal.yaml](../openapi-internal.yaml) e [api-contracts.md](../api-contracts.md)
+- Fixture condivisa Go/Rust/Solidity per il formato del digest e delle firme zkTLS: [src/services/testdata/zktls/](../../../src/services/testdata/zktls/) (contratto in [architecture.md](../architecture.md#5-adr-01-zktls-mpc-tls-locale-tlsn-v010-beta1--adapter-ecdsa-on-chain--predisposizione-zkvm))
 - Schemi PostgreSQL 19 e privilegi column-level: [database.md](./database.md)
-- Tipi Go e `go.mod`/`go.sum` congelati: [types.go](../../src/services/pkg/schema/types.go), [go.mod](../../src/services/go.mod)
-- Criteri obbligatori d'esame: [eval_criteria.md](./evaluation/eval_criteria.md)
+- Tipi Go e `go.mod`/`go.sum` congelati: [types.go](../../../src/services/pkg/schema/types.go), [go.mod](../../../src/services/go.mod)
+- Criteri obbligatori d'esame: [eval_criteria.md](../evaluation/eval_criteria.md)
 
 ---
 
@@ -33,16 +33,16 @@ Contratti congelati in Fase 0:
 
 #### Completato e verificato (`feat/track1`)
 - **Rete Besu QBFT a 4 validatori**: la rete continua a funzionare con un nodo spento e il nodo riparte allineato.
-- **[CertificateRegistry.sol](../../src/contracts/src/CertificateRegistry.sol)**: tre controlli in più (verifier senza codice, `commitHash` non canonico, motivo di revoca vuoto) e test a invarianti.
+- **[CertificateRegistry.sol](../../../src/contracts/src/CertificateRegistry.sol)**: tre controlli in più (verifier senza codice, `commitHash` non canonico, motivo di revoca vuoto) e test a invarianti.
 - **Circuito Noir** (`src/services/zk-circuit/`): verifica le 3 firme Ed25519 degli analizzatori, SHA-512 compreso, e le date. La CI lo ricompila e controlla che `HonkVerifier.sol` sia identico a quello nel repository.
-- **[NoirVerifierAdapter.sol](../../src/contracts/src/verifiers/NoirVerifierAdapter.sol)**: verifica la prova on-chain e rifiuta analisi con più di 24 ore. Il deploy avviene in due passi ([Deploy.s.sol](../../src/contracts/script/Deploy.s.sol) e [DeployNoir.s.sol](../../src/contracts/script/DeployNoir.s.sol)), così l'indirizzo del registro non cambia.
+- **[NoirVerifierAdapter.sol](../../../src/contracts/src/verifiers/NoirVerifierAdapter.sol)**: verifica la prova on-chain e rifiuta analisi con più di 24 ore. Il deploy avviene in due passi ([Deploy.s.sol](../../../src/contracts/script/Deploy.s.sol) e [DeployNoir.s.sol](../../../src/contracts/script/DeployNoir.s.sol)), così l'indirizzo del registro non cambia.
 - **`zk-prover` in modalità `noir`**: genera la prova senza accesso a Internet, una alla volta (`503` se occupato). Le modalità `mock` e `tlsnotary` sono invariate.
-- **Qualità**: copertura 100% dei contratti scritti da noi, Solhint senza avvisi, segnalazioni di Remix motivate, autovalutazione EthTrust SL v2 e `cargo audit` in CI. I report sono in [`src/contracts/reports/`](../../src/contracts/reports/).
-- **Dimostrazione end-to-end** (`src/services/test/e2e/run.sh`): 8 scenari su 8 superati, con un finto oracle confinato nei test ([report](../../src/services/test/e2e/reports/e2e-report.md)).
+- **Qualità**: copertura 100% dei contratti scritti da noi, Solhint senza avvisi, segnalazioni di Remix motivate, autovalutazione EthTrust SL v2 e `cargo audit` in CI. I report sono in [`src/contracts/reports/`](../../../src/contracts/reports/).
+- **Dimostrazione end-to-end** (`src/services/test/e2e/run.sh`): 8 scenari su 8 superati, con un finto oracle confinato nei test ([report](../../../src/services/test/e2e/reports/e2e-report.md)).
 - **Da provare**: l'integrazione con l'oracle vero (Track 4), perché `oracle:8444` risponde ancora `501`.
 
 #### Task rimanenti (Track 1)
-1. **Relazione LaTeX**: sezioni Blockchain/ZK in [05_implementazione.tex](../latex/capitoli/05_implementazione.tex) e gas/coverage/tempi proving in [06_valutazione.tex](../latex/capitoli/06_valutazione.tex).
+1. **Relazione LaTeX**: sezioni Blockchain/ZK in [05_implementazione.tex](../../latex/capitoli/05_implementazione.tex) e gas/coverage/tempi proving in [06_valutazione.tex](../../latex/capitoli/06_valutazione.tex).
 2. *(Dopo Track 4)* Rieseguire il flusso E2E `noir` contro l'oracle vero quando `GET /v1/oracle/jobs/{jobId}/verification-bundle` su `:8444` sarà implementata.
 3. *(Opzionale a fine progetto)* Valutare migrazione a **zkVM** (`ZKVMVerifierAdapter.sol` dietro `IZKVerifier.sol`).
 
@@ -55,7 +55,7 @@ Contratti congelati in Fase 0:
 
 #### Completato (`feat/track2`)
 - **`auth`** (`src/services/auth/`): implementati `register`, `login` (Argon2id + HIBP k-anonymity `AAL1`), `logout`, `verify-session` (`aal` e `hasPasskey`), flussi WebAuthn/FIDO2 Passkey (`register/{begin,finish}`, `login/{begin,finish}` per `AAL2`, `userVerification: required`) e audit log append-only.
-- **`gateway`** (`src/services/gateway/`): implementate tutte le 22 rotte di [openapi.yaml](./openapi.yaml), enforcement `AAL2` obbligatorio su `POST /api/v1/certificates/{certHash}/revoke` (`403 STEP_UP_REQUIRED`), lookup ristretto per `REQUESTER` (`GET /api/v1/certificates/lookup?repoUrl=...&commitSha=...`), proxy notifiche `DEVELOPER` (`/api/v1/notifications*`), CSRF Fetch Metadata e rate limiting.
+- **`gateway`** (`src/services/gateway/`): implementate tutte le 22 rotte di [openapi.yaml](../openapi.yaml), enforcement `AAL2` obbligatorio su `POST /api/v1/certificates/{certHash}/revoke` (`403 STEP_UP_REQUIRED`), lookup ristretto per `REQUESTER` (`GET /api/v1/certificates/lookup?repoUrl=...&commitSha=...`), proxy notifiche `DEVELOPER` (`/api/v1/notifications*`), CSRF Fetch Metadata e rate limiting.
 - **`src/web/`**: UI Svelte 5 per login password, registrazione e step-up Passkey, dashboard Developer con badge/banner di ri-verifica e vista Requester di ricerca fuori banda con verifica obbligatoria `viem`.
 - **Test**: unit test Go per `auth`, `gateway` e `rpc-proxy`; test unitari Vitest (12/12 superati) e `svelte-check` (0 errori, 0 warning); test browser Playwright (`developer.spec.ts`, `requester.spec.ts`, `webauthn.spec.ts` con Virtual Authenticator e RPC mockato).
 - **Da provare**: l'integrazione end-to-end reale con `verifier` (Track 3), `oracle` (Track 4) e Hyperledger Besu; in locale non erano inoltre presenti `go`, `golangci-lint`, `govulncheck` e `gitleaks` per rieseguire i controlli Go/sicurezza della DoD.
@@ -63,7 +63,7 @@ Contratti congelati in Fase 0:
 > **Nota:** Track 2 completata sul piano implementativo e di test sul branch `feat/track2`; restano da finalizzare le sezioni LaTeX e la verifica end-to-end con gli altri servizi. — **AleStella01**
 
 #### Task rimanenti (Track 2)
-1. **Relazione LaTeX**: completare e allineare le sezioni auth/RBAC/UI in [05_implementazione.tex](../latex/capitoli/05_implementazione.tex) e [06_valutazione.tex](../latex/capitoli/06_valutazione.tex) (bozze già presenti) con i risultati finali di integrazione.
+1. **Relazione LaTeX**: completare e allineare le sezioni auth/RBAC/UI in [05_implementazione.tex](../../latex/capitoli/05_implementazione.tex) e [06_valutazione.tex](../../latex/capitoli/06_valutazione.tex) (bozze già presenti) con i risultati finali di integrazione.
 2. *(Dopo Track 3/4)* Rieseguire la verifica end-to-end contro `verifier`, `oracle` e Besu reali.
 
 ---
@@ -89,7 +89,7 @@ Contratti congelati in Fase 0:
 ### Track 4 — Off-Chain Oracle, Runtime Monitor, CertDB & PRISM
 
 #### Pronto da Fase 0
-- Logica `EnforceSafety` (inclusi `sbomVerdict == PASS` e durata `<= 90 giorni`) e `EnforceGuarantee` in [enforcer.go](../../src/services/monitor/enforcer.go) + test.
+- Logica `EnforceSafety` (inclusi `sbomVerdict == PASS` e durata `<= 90 giorni`) e `EnforceGuarantee` in [enforcer.go](../../../src/services/monitor/enforcer.go) + test.
 - Schema `certificate-db` (`init-cert.sh`) con `analyzer_versions`, `developer_notifications`, `sboms.sbom_verdict` e `GRANT UPDATE` column-level su `certificates` (incluse `needs_reverification` e `reverification_reason`).
 - **Nota stato `docs/formal/`**: i file PRISM (`eth_adam_monitor.pm`, `properties.pctl`) **non** sono ancora presenti nel repository e vanno realizzati in questa Track.
 
@@ -102,7 +102,7 @@ Contratti congelati in Fase 0:
 
 1. **`monitor`**: caricare le 3 chiavi pubbliche Ed25519 (`keys/pub/`), integrare `go-ethereum` su Besu QBFT per `POST /v1/monitor/enforce` (`ORACLE_ROLE`) e `POST /v1/monitor/revoke` (`REVOKER_ROLE`), **con reinvio della stessa transazione già firmata (stesso nonce) sul nodo `BESU_RPC_FALLBACK_URL` se il nodo primario non risponde** (mai una nuova firma). `monitor` non riceve mai `ADMIN_SIGNER_PRIVATE_KEY`.
 2. **`oracle`**: CRUD `jobs`, `POST /v1/oracle/attest` (ACID + `zk-prover /prove` con `ProofResponse` inclusivo di `proof_hex` già tipizzato in `src/services/pkg/schema/types.go` + `monitor /enforce`), **risposta reale di `GET /v1/oracle/jobs/{jobId}/verification-bundle` sul listener `:8444` (oggi `501`), con `issuedAt` delle attestazioni in UTC (stringa che termina con `Z`, conservata come stringa JSON originale)**, `POST /v1/oracle/analyzers/sync` (rileva nuova `engineVersion`/`rulesetHash`, marca `needs_reverification = TRUE` sui certificati attivi senza toccare `raw_json` né revocare on-chain, e crea righe in `developer_notifications`), endpoint lookup ristretto + notifiche + revoca, e watchdog/reaper (`CONFIRMATION_TTL`, timeout analisi, `CERTIFIED -> EXPIRED` dopo 90 giorni).
-3. **`docs/formal/`**: creare `eth_adam_monitor.pm` (DTMC 11 stati) e `properties.pctl` (Safety + Guarantee/Response), eseguire **PRISM** e archiviare i risultati per [06_valutazione.tex](../latex/capitoli/06_valutazione.tex).
+3. **`docs/formal/`**: creare `eth_adam_monitor.pm` (DTMC 11 stati) e `properties.pctl` (Safety + Guarantee/Response), eseguire **PRISM** e archiviare i risultati per [06_valutazione.tex](../../latex/capitoli/06_valutazione.tex).
 
 ---
 
@@ -112,5 +112,5 @@ Contratti congelati in Fase 0:
 - [ ] Linter di sicurezza e complessità verdi (`golangci-lint`, `cargo clippy -D warnings` + `cargo fmt --check`, `solhint`, `svelte-check`, `hadolint`, `shellcheck`).
 - [ ] Nessuna vulnerabilità nota nelle dipendenze (`govulncheck`, `npm audit`).
 - [ ] Unit test verdi (`go test -race ./...`, `cargo test --release --workspace`, `forge test -vvv`).
-- [ ] Piena conformità a [openapi.yaml](./openapi.yaml) e [openapi-internal.yaml](./openapi-internal.yaml).
+- [ ] Piena conformità a [openapi.yaml](../openapi.yaml) e [openapi-internal.yaml](../openapi-internal.yaml).
 - [ ] Conventional Commits rispettati (`./scripts/check-commit-msg.sh`).

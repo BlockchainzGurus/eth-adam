@@ -29,7 +29,7 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       `--quantization fp8_per_tensor --kv-cache-dtype fp8 --max-num-seqs 1 --max-num-batched-tokens 1024 --enforce-eager
       --limit-mm-per-prompt '{"image":0}' --kv-cache-memory 2147483648 --gpu-memory-utilization 0.83`. **Fatto (29/12):** sono in
       `docker-compose.cuda.yml`; le due opzioni di memoria si cambiano con `GUARDRAIL_GPU_MEMORY_UTILIZATION` e
-      `GUARDRAIL_KV_CACHE_MEMORY_BYTES` (`.env.example`). fp8 richiede una GPU dalla serie RTX 20 in poi. Comandi per riprodurre la misura: `docs/development/shieldstral_test.md`.
+      `GUARDRAIL_KV_CACHE_MEMORY_BYTES` (`.env.example`). fp8 richiede una GPU dalla serie RTX 20 in poi. Comandi per riprodurre la misura: `docs/development/old/shieldstral_test.md` (documento superato).
 - [ ] **Prova ZK: Noir, non zkVM.** Il prof aveva indicato una zkVM; la Track 1 usa un circuito Noir (UltraHonk) per
       requisiti hardware più bassi. Dirlo al prof e scriverlo così nella relazione.
 - [x] **Fatto da Gabriele (29/12): storia di `main` riscritta, trailer tolti; ognuno riallinea il clone con `reset --hard origin/main`.** **Commit con `Co-Authored-By: Claude`.** 5 commit del 20/12 fanno comparire Claude tra i contributor. Per
