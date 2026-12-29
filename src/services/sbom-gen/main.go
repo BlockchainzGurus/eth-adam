@@ -15,13 +15,15 @@ import (
 const serviceName = "sbom-gen"
 
 // routes exposes the generation route, restricted to the verifier. /healthz is added by pkg/mtls.
-func (s *service) routes(useMTLS bool) *http.ServeMux {
+// routes exposes /healthz, read by the version sync of the verifier, and the generation route, restricted to it.
+func (s *service) routes(useMTLS bool) http.Handler {
 	var generate http.Handler = http.HandlerFunc(s.handleGenerate)
 	if useMTLS {
 		generate = mtls.RequireClientCN([]string{"verifier"}, generate)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/sbom/generate", generate)
+	mux.HandleFunc("GET /healthz", healthzHandler(s.engineVersion, s.rulesetHash))
 	return mux
 }
 
@@ -41,7 +43,7 @@ func main() {
 		log.Printf("[%s] WARNING: the Trivy database (%s) is older than %s: every verdict will be ERROR; rebuild the image",
 			serviceName, s.dbUpdatedAt.Format(time.RFC3339), s.dbMaxAge)
 	}
-	if err := mtls.ServeService(serviceName, mtls.EnvOrDefault("SERVICE_ADDR", ":8443"), useMTLS, s.routes(useMTLS)); err != nil {
+	if err := serve(mtls.EnvOrDefault("SERVICE_ADDR", ":8443"), useMTLS, s.routes(useMTLS)); err != nil {
 		log.Fatalf("%s exited: %v", serviceName, err)
 	}
 }

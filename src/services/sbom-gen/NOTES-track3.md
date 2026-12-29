@@ -87,6 +87,7 @@ analizzatore lessicale.
   `--build-arg DB_REFRESH=$(date +%F)` (altrimenti la cache di Docker riusa il DB vecchio). Oltre
   `TRIVY_DB_MAX_AGE` (7 giorni) ogni verdetto è `ERROR` e all'avvio compare un avviso nel log: prima di una
   demo conviene ricostruire.
+- `/healthz` riporta `engineVersion` e `rulesetHash` (`server.go`, come la SAST): li legge il sync del `verifier`.
 - Un DB nuovo cambia `rulesetHash`: `oracle` segnala i certificati da ri-verificare. È voluto, ma con un DB
   aggiornato ogni giorno i certificati si marcano spesso.
 - **Immagini fissate per digest**: Syft `v1.58.0` (`sha256:1be4f32a…`), Trivy `0.77.0` (`sha256:6c905f47…`),
