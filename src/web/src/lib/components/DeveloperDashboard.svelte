@@ -12,7 +12,15 @@
   import { errorText } from '../api/errors';
   import { revokeWithStepUp } from '../certificates/revoke';
 
-  let { user, onUserChange }: { user: UserProfile; onUserChange: (user: UserProfile) => void } = $props();
+  let {
+    user,
+    onUserChange,
+    onRequestError
+  }: {
+    user: UserProfile;
+    onUserChange: (user: UserProfile) => void;
+    onRequestError: (err: unknown) => void;
+  } = $props();
 
   let certificates = $state<CertificateSummary[]>([]);
   let notifications = $state<DeveloperNotification[]>([]);
@@ -65,15 +73,19 @@
       );
       formHash = null;
       notice = 'Revoca completata.';
+      // Scarta un elenco chiesto prima della revoca e non ancora arrivato.
+      void load();
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
+      // Errore del server o rete caduta: la revoca può essere già sulla chain.
+      const unknownOutcome = status >= 500 || err instanceof TypeError;
       revokeError = {
         certHash,
-        text:
-          status === 502
-            ? 'Esito della revoca sconosciuto: potrebbe essere stata eseguita. Puoi ripetere la richiesta.'
-            : errorText(err)
+        text: unknownOutcome
+          ? 'Esito della revoca sconosciuto: potrebbe essere stata eseguita. Puoi ripetere la richiesta.'
+          : errorText(err)
       };
+      onRequestError(err);
       // Conflitto: lo stato sul server è diverso da quello mostrato.
       if (status === 409) await load();
     } finally {
@@ -95,6 +107,7 @@
       notifications = notificationItems;
     } catch (err) {
       if (current === latestLoad) error = errorText(err);
+      onRequestError(err);
     } finally {
       if (current === latestLoad) loading = false;
     }
@@ -110,6 +123,7 @@
       );
     } catch (err) {
       error = errorText(err);
+      onRequestError(err);
     } finally {
       acknowledging = null;
     }
