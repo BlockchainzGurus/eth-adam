@@ -338,7 +338,6 @@ for (const [name, claimed] of [
     await page.goto('/');
 
     await searchByRepo(page, 'https://github.com/owner/asked', fixture.commitSha);
-    // La richiesta confrontata è quella della ricerca, non il contenuto attuale dei campi.
     await verifyButton(page).click();
 
     await expect(page.getByText('CERTIFICATO NON VALIDO', { exact: true })).toBeVisible();

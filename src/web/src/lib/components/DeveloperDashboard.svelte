@@ -65,14 +65,17 @@
       );
       formHash = null;
       notice = 'Revoca completata.';
+      // Scarta un elenco chiesto prima della revoca e non ancora arrivato.
+      void load();
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
+      // Errore del server o rete caduta: la revoca può essere già sulla chain.
+      const unknownOutcome = status >= 500 || err instanceof TypeError;
       revokeError = {
         certHash,
-        text:
-          status === 502
-            ? 'Esito della revoca sconosciuto: potrebbe essere stata eseguita. Puoi ripetere la richiesta.'
-            : errorText(err)
+        text: unknownOutcome
+          ? 'Esito della revoca sconosciuto: potrebbe essere stata eseguita. Puoi ripetere la richiesta.'
+          : errorText(err)
       };
       // Conflitto: lo stato sul server è diverso da quello mostrato.
       if (status === 409) await load();

@@ -48,6 +48,8 @@ interface CertificateMock {
   revocations?: (() => Promise<{ status: number; body: unknown }> | { status: number; body: unknown })[];
   revokeBodies?: unknown[];
   listRequests?: number;
+  // Elenchi trattenuti: ciascuno fotografa i certificati alla richiesta e risponde quando si risolve.
+  listGates?: Promise<void>[];
 }
 
 async function mockDeveloperApi(
@@ -75,13 +77,23 @@ async function mockDeveloperApi(
     }
     if (request.method() === 'GET' && path === '/api/v1/certificates') {
       certificates.listRequests = (certificates.listRequests ?? 0) + 1;
-      return json({ items: certificates.items ?? [] });
+      const items = certificates.items ?? [];
+      await certificates.listGates?.shift();
+      return json({ items });
     }
     if (request.method() === 'POST' && path.endsWith('/revoke')) {
       (certificates.revokeBodies ??= []).push(request.postDataJSON());
       const next = certificates.revocations?.shift();
       if (!next) return json({ error: 'Richiesta inattesa', code: 'UPSTREAM_ERROR' }, 500);
       const { status, body } = await next();
+      // Stato 0: nessuna risposta, come una rete caduta.
+      if (status === 0) return route.abort('failed');
+      // Come sul server, gli elenchi successivi riportano la revoca.
+      if (status === 200) {
+        certificates.items = certificates.items?.map((item) =>
+          path.includes(String(item.certHashSha256)) ? { ...item, ...(body as object) } : item
+        );
+      }
       return json(body, status);
     }
     if (request.method() === 'POST' && path === '/api/v1/auth/webauthn/login/begin') {
@@ -337,6 +349,8 @@ const revoked = () => ({
     revocationTxHash: `0x${'2'.repeat(64)}`
   }
 });
+const unknownOutcome =
+  'Esito della revoca sconosciuto: potrebbe essere stata eseguita. Puoi ripetere la richiesta.';
 const stepUpRequired = () => ({ status: 403, body: { error: 'Serve AAL2.', code: 'STEP_UP_REQUIRED' } });
 
 // Sostituisce solo il prompt del browser: conversione e chiamate restano quelle reali.
@@ -441,12 +455,30 @@ test('su 502 l\'esito è sconosciuto e la richiesta si può ripetere', async ({ 
   await openRevokeForm(page, 'chiave compromessa');
   await confirmRevoke(page).click();
 
-  await expect(certificatesPanel(page).getByRole('alert')).toHaveText(
-    'Esito della revoca sconosciuto: potrebbe essere stata eseguita. Puoi ripetere la richiesta.'
-  );
+  await expect(certificatesPanel(page).getByRole('alert')).toHaveText(unknownOutcome);
   await confirmRevoke(page).click();
   await expect(page.getByText('Revoca completata.', { exact: true })).toBeVisible();
 });
+
+for (const [name, status] of [
+  ['503', 503],
+  ['504', 504],
+  ['rete caduta', 0]
+] as const) {
+  test(`su ${name} l'esito della revoca è sconosciuto`, async ({ page }) => {
+    const certificates: CertificateMock = {
+      items: [certificate()],
+      revocations: [() => ({ status, body: { error: 'Errore.', code: 'SERVICE_UNAVAILABLE' } }), revoked]
+    };
+    await mockDeveloperApi(page, {}, false, {}, {}, certificates);
+    await openRevokeForm(page, 'chiave compromessa');
+    await confirmRevoke(page).click();
+
+    await expect(certificatesPanel(page).getByRole('alert')).toHaveText(unknownOutcome);
+    await confirmRevoke(page).click();
+    await expect(page.getByText('Revoca completata.', { exact: true })).toBeVisible();
+  });
+}
 
 test('su 409 l\'elenco viene ricaricato', async ({ page }) => {
   const certificates: CertificateMock = {
@@ -514,4 +546,28 @@ test('ordine della pagina, pulsanti distinti e ricarica dopo CERTIFIED', async (
 
   await expect(certificatesPanel(page).getByRole('heading', { name: 'owner/valid' })).toBeVisible();
   expect(certificates.listRequests).toBe(2);
+});
+
+test('un elenco chiesto prima della revoca non riporta il certificato', async ({ page }) => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const certificates: CertificateMock = { items: [certificate()], revocations: [revoked] };
+  await mockDeveloperApi(page, {}, false, {}, {}, certificates);
+  await page.goto('/');
+  await expect(revokeButton(page)).toBeVisible();
+
+  certificates.listGates = [gate];
+  await page.getByRole('button', { name: 'Aggiorna i certificati' }).click();
+  await expect.poll(() => certificates.listRequests).toBe(2);
+  await revokeButton(page).click();
+  await reasonField(page).fill('chiave compromessa');
+  await confirmRevoke(page).click();
+  await expect(page.getByText('Revoca completata.', { exact: true })).toBeVisible();
+
+  const stale = page.waitForResponse((response) => response.url().endsWith('/api/v1/certificates'));
+  release();
+  await (await stale).finished();
+  await page.waitForTimeout(500);
+  await expect(page.getByText('Certificato revocato: chiave compromessa.')).toBeVisible();
+  await expect(revokeButton(page)).toHaveCount(0);
 });
