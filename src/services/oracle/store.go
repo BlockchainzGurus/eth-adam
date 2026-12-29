@@ -21,6 +21,8 @@ const (
 	confirmedAtDetailKey = "confirmedAt"
 	maxCursorLen         = 128
 	pgUniqueViolation    = "23505"
+	pgIdleCheckAfter     = 30 * time.Second
+	pgPingTimeout        = 2 * time.Second
 )
 
 var (
@@ -385,9 +387,28 @@ func mergeJobSecurityDetails(d *jobDetail, parsed parsedJobDetails) {
 type pgConnPool struct {
 	cfg    *pgx.ConnConfig
 	sem    chan struct{}
-	idle   chan *pgx.Conn
+	idle   chan pgIdleConn
 	mu     sync.Mutex
 	closed bool
+}
+
+type pgIdleConn struct {
+	conn  *pgx.Conn
+	since time.Time
+}
+
+// usable controlla con un ping le connessioni rimaste inattive: il server o la rete possono averle chiuse
+// senza che il client lo sappia.
+func (c pgIdleConn) usable(ctx context.Context) bool {
+	if c.conn.IsClosed() {
+		return false
+	}
+	if time.Since(c.since) <= pgIdleCheckAfter {
+		return true
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, pgPingTimeout)
+	defer cancel()
+	return c.conn.Ping(pingCtx) == nil
 }
 
 func newPGConnPool(ctx context.Context, databaseURL string, maxConns int) (*pgConnPool, error) {
@@ -401,7 +422,7 @@ func newPGConnPool(ctx context.Context, databaseURL string, maxConns int) (*pgCo
 	pool := &pgConnPool{
 		cfg:  cfg,
 		sem:  make(chan struct{}, maxConns),
-		idle: make(chan *pgx.Conn, maxConns),
+		idle: make(chan pgIdleConn, maxConns),
 	}
 	conn, err := pool.acquire(ctx)
 	if err != nil {
@@ -433,13 +454,11 @@ func (p *pgConnPool) acquire(ctx context.Context) (*pgx.Conn, error) {
 
 	for {
 		select {
-		case conn := <-p.idle:
-			if conn != nil && !conn.IsClosed() {
-				return conn, nil
+		case item := <-p.idle:
+			if item.usable(ctx) {
+				return item.conn, nil
 			}
-			if conn != nil {
-				_ = conn.Close(context.Background())
-			}
+			_ = item.conn.Close(context.Background())
 		default:
 			conn, err := pgx.ConnectConfig(ctx, p.cfg)
 			if err != nil {
@@ -464,7 +483,7 @@ func (p *pgConnPool) release(conn *pgx.Conn, broken bool) {
 	closed := p.closed
 	if !closed {
 		select {
-		case p.idle <- conn:
+		case p.idle <- pgIdleConn{conn: conn, since: time.Now()}:
 			p.mu.Unlock()
 			return
 		default:
@@ -485,10 +504,8 @@ func (p *pgConnPool) Close() {
 
 	for {
 		select {
-		case conn := <-p.idle:
-			if conn != nil {
-				_ = conn.Close(context.Background())
-			}
+		case item := <-p.idle:
+			_ = item.conn.Close(context.Background())
 		default:
 			return
 		}

@@ -460,3 +460,55 @@ func TestPGJobDetailVerdictAfterEarlierError(t *testing.T) {
 		t.Fatalf("sbomVerdict = %s, want PASS", d.SBOMVerdict)
 	}
 }
+
+func TestPGPoolReplacesDeadConnection(t *testing.T) {
+	store := newPGTestStore(t)
+	ctx := t.Context()
+
+	conn, err := store.pool.acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	pid := conn.PgConn().PID()
+	store.pool.release(conn, false)
+
+	killer := pgTestConn(t)
+	if _, err := killer.Exec(ctx, `SELECT pg_terminate_backend($1::int)`, pid); err != nil {
+		t.Fatalf("terminate backend: %v", err)
+	}
+	waitBackendGone(t, killer, pid)
+	agePGIdle(t, store.pool, time.Minute)
+
+	if _, err := store.ListJobs(ctx, jobListFilter{UserID: testUserA, Limit: 1}); err != nil {
+		t.Fatalf("call after the backend died: %v", err)
+	}
+}
+
+func waitBackendGone(t *testing.T, conn *pgx.Conn, pid uint32) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var alive bool
+		if err := conn.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1::int)`, pid).Scan(&alive); err != nil {
+			t.Fatalf("pg_stat_activity: %v", err)
+		}
+		if !alive {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("backend still alive")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// agePGIdle retrodata la connessione inattiva, per non aspettare la soglia del controllo.
+func agePGIdle(t *testing.T, pool *pgConnPool, by time.Duration) {
+	t.Helper()
+	if len(pool.idle) != 1 {
+		t.Fatalf("idle connections = %d, want 1", len(pool.idle))
+	}
+	item := <-pool.idle
+	item.since = item.since.Add(-by)
+	pool.idle <- item
+}
