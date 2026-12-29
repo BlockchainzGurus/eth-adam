@@ -42,7 +42,7 @@ type modelBackend interface {
 
 // Errors of the backends. They carry no part of the request or of the response: they end in the log and in the report.
 var (
-	errBackendBusy    = errors.New("model rate limited")
+	errBackendBusy    = errors.New("model rate limited or overloaded")
 	errBackendFailed  = errors.New("model request failed")
 	errBackendTimeout = errors.New("model timeout")
 	errModelRefused   = errors.New("model refused or blocked the request")
@@ -134,7 +134,9 @@ func send(client *http.Client, req *http.Request) ([]byte, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch {
-	case resp.StatusCode == http.StatusTooManyRequests:
+	// 429 (quota) and 503 (model overloaded, seen with Gemini on 29/12) are temporary: the caller answers 503 without an
+	// attestation and the verifier tries again, instead of a signed ERROR that rejects the job.
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable:
 		return nil, errBackendBusy
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("%w: status %d", errBackendFailed, resp.StatusCode)
