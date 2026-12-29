@@ -2677,7 +2677,7 @@ components:
         sourceDigestSha256:
           $ref: "#/components/schemas/SHA256Hex"
         repoVisibility:
-          description: Campo `private` di GitHub; il codice `private` va solo al modello locale
+          description: Campo `private` di GitHub; il codice `private` va al modello locale se configurato, altrimenti a Gemini solo con ALLOW_GEMINI_PRIVATE_REPOS=true
           type: string
           enum: [public, private]
         vendoredCodeDetected:

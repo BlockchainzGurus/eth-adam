@@ -258,7 +258,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
   - Flusso obbligatorio *fail-closed*:
     1. Verifica di firma, job, commit, `sourceDigest`, età (24 h) e hash del report SAST, poi dello SHA-256 di ogni `codeFile`.
     2. Scelta del modello: `private` solo al modello locale (`LOCAL_LLM_BASE_URL`), a Gemini soltanto se il locale non è configurato e
-       `ALLOW_GEMINI_PRIVATE_REPOS=true`; `public` a Gemini, o al locale se Gemini non è configurato. Mai un ripiego dopo un guasto.
+       `ALLOW_GEMINI_PRIVATE_REPOS=true` (valore predefinito in Compose); `public` a Gemini, o al locale se Gemini non è configurato. Mai un ripiego dopo un guasto.
     3. Commenti e stringhe tolti con Tree-sitter (Python, JavaScript, TypeScript, TSX, Bash), percorsi sostituiti da alias, `message` e
        `snippet` dei finding esclusi.
     4. `BuildGuardedPayload` serializza codice e finding con `json.Marshal` (che escapa `<`, `>` e `&`) dentro

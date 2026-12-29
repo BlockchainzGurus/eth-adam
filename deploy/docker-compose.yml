@@ -368,11 +368,12 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
       # Modello locale compatibile OpenAI (vLLM, Ollama, LM Studio, llama-server), solo su indirizzi privati.
-      # I repository privati vanno solo qui; se manca, l'analisi LLM dà ERROR (AC-INT-CODE-01).
+      # Se configurato, i repository privati vanno solo qui; altrimenti vanno a Gemini, o danno ERROR con
+      # ALLOW_GEMINI_PRIVATE_REPOS=false (AC-INT-CODE-01).
       - LOCAL_LLM_BASE_URL=${LOCAL_LLM_BASE_URL:-}
       - LOCAL_LLM_MODEL=${LOCAL_LLM_MODEL:-}
       - LOCAL_LLM_MAX_PAYLOAD_BYTES=${LOCAL_LLM_MAX_PAYLOAD_BYTES:-}
-      - ALLOW_GEMINI_PRIVATE_REPOS=${ALLOW_GEMINI_PRIVATE_REPOS:-false}
+      - ALLOW_GEMINI_PRIVATE_REPOS=${ALLOW_GEMINI_PRIVATE_REPOS:-true}
       - GUARDRAIL_BASE_URL=${GUARDRAIL_BASE_URL:-http://host.docker.internal:11435/v1}
       - GUARDRAIL_MODEL=${GUARDRAIL_MODEL:-mistralai/Shieldstral-1.0-3B}
       - GUARDRAIL_INJECTION_THRESHOLD=${GUARDRAIL_INJECTION_THRESHOLD:-0.50}

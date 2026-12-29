@@ -10,19 +10,22 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       `03b_misuse_cases.tex`, il testo di `04_progettazione.tex`, `ISTRUZIONI.md` e il modello PRISM in `docs/formal/`.
       Era voluto? I capitoli 03a/03b si rigenerano dalla tabella v3 con
       `docs/threat model/generator/gen_tex.py`; il modello PRISM va recuperato dalla storia di git o rifatto (Track 4).
-- [ ] **Gemini e repo privati.** L'obiettivo di Code (tabella v3) dice che il codice dei repo privati non esce dalla
+- [x] **Deciso (29/12): opzione (b),** Gemini anche per i repo privati, con `ALLOW_GEMINI_PRIVATE_REPOS=true` predefinito in Compose e
+      `.env.example`; un modello locale, se configurato, ha la precedenza. Problema originale: **Gemini e repo privati.** L'obiettivo di Code (tabella v3) dice che il codice dei repo privati non esce dalla
       pipeline, ma `llm-analyzer` lo invierebbe a Gemini. Opzioni: (a) backend LLM configurabile, con un modello locale
       compatibile OpenAI per i repo privati e Gemini solo per i pubblici; (b) Gemini per tutti, dichiarato come
       assunzione di fiducia, con un nuovo caso di fuga del codice in tabella. **Dal 28/12 il codice supporta entrambe** e parte
       da (a): i repo privati vanno solo al modello locale, altrimenti `ERROR`. Per (b): `ALLOW_GEMINI_PRIVATE_REPOS=true`.
+- [ ] **Tabella e relazione dopo la scelta su Gemini:** l'obiettivo di Code va corretto (il codice dei repo privati arriva a Google),
+      con l'assunzione di fiducia dichiarata e il nuovo caso di fuga del codice.
 - [ ] **Quote gratuite di Gemini.** Con le quote gratuite Google può usare i contenuti inviati per migliorare i prodotti, anche con
       revisori umani; per gli utenti di SEE, Svizzera e Regno Unito i termini applicano le regole dei servizi a pagamento. Rileggere
       i termini prima della demo, decidere quale chiave usare e citarlo in relazione.
 - [ ] **La demo richiede una GPU NVIDIA o un Mac con Metal.** Senza Shieldstral `llm-analyzer` firma sempre `ERROR` e nessun certificato
-      può essere emesso. Decidere su quale computer farla e provarla lì; per i repo privati serve anche un modello locale.
+      può essere emesso. Decidere su quale computer farla e provarla lì.
       Misura su CPU (28/12): una finestra di Shieldstral da 28 KiB richiede circa 3 min 45 s, quindi su CPU nel budget passano
       solo circa 12 KiB; sulla GPU servono almeno 3.300 token/s per tenere il limite di 512 KiB. Il modello locale da 3B usato
-      nei test ha segnalato un problema inesistente: per la demo con repo privati serve un modello più capace.
+      nei test ha segnalato un problema inesistente: per la demo il giudizio lo dà Gemini, anche per i repo privati.
       **Misura su GPU (29/12, RTX serie 50 da 8 GB del portatile di Nicola): superata.** In bf16 vLLM non parte (pesi più cache del
       contesto da 32k oltre la VRAM); con pesi e cache in fp8 sì: 500 KiB (20 finestre) in **40,5 s**, sotto il budget di 55 s, quindi il
       limite di 512 KiB resta. I 7 esempi sono classificati bene a soglia 0,50 (innocui ≤ 0,22, ostili ≥ 0,85). Opzioni usate:

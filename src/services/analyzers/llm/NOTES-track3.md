@@ -97,8 +97,8 @@ scoprono un contesto tagliato in silenzio all'inizio o alla fine, non al centro.
   annullare un `FAIL` di SAST, DAST o SBOM.
 - Un modello locale piccolo è poco affidabile: Qwen2.5-Coder-3B, usato nei test, si lascia influenzare dai finding ricevuti. Per la demo
   serve un modello più capace.
-- Il codice dei repo privati va a Gemini solo con `ALLOW_GEMINI_PRIVATE_REPOS=true` e senza modello locale: è una scelta dell'operatore,
-  che contraddice l'obiettivo di Code in tabella e va dichiarata.
+- Il codice dei repo privati va a Gemini con `ALLOW_GEMINI_PRIVATE_REPOS=true` (predefinito in Compose dal 29/12) e senza modello locale:
+  è una scelta che contraddice l'obiettivo di Code in tabella e va dichiarata come assunzione di fiducia verso Google.
 - La chiave Ed25519 sta nello stesso processo che analizza file ostili. Il parser è Go puro (memoria sicura), ma vale il punto aperto sul
   firmatario separato.
 
