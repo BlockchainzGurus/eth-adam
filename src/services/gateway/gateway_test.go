@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -316,5 +318,59 @@ func TestLoginRejectsInvalidUpstreamProfile(t *testing.T) {
 	}
 	if cookies := recorder.Result().Cookies(); len(cookies) != 0 {
 		t.Fatalf("invalid profile must not set a session cookie: %+v", cookies)
+	}
+}
+
+// Anche registrazione e logout portano ad auth l'hash dell'IP, per l'audit log.
+func TestRegisterAndLogoutSendClientIPHash(t *testing.T) {
+	received := map[string]string{}
+	gateway := newGatewayTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/auth/verify-session" {
+			writeTestJSON(w, http.StatusOK, verifySessionResponse{
+				Valid: true,
+				User:  testGatewayUser(schema.RoleDeveloper, schema.AAL1),
+				AAL:   schema.AAL1,
+			})
+			return
+		}
+		var request map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode %s: %v", r.URL.Path, err)
+		}
+		received[r.URL.Path] = request["clientIpHash"]
+		if r.URL.Path == "/v1/auth/logout" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if request["username"] != "alice" || request["role"] != "DEVELOPER" {
+			t.Errorf("register fields lost: %v", request)
+		}
+		writeTestJSON(w, http.StatusCreated, testGatewayUser(schema.RoleDeveloper, schema.AAL1))
+	}))
+	handler := gateway.routes()
+
+	recorder := performGatewayRequest(handler, http.MethodPost, "/api/v1/auth/register",
+		`{"username":"alice","email":"alice@example.org","password":"a-strong-password","role":"DEVELOPER"}`, "")
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("register status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	recorder = performGatewayRequest(handler, http.MethodPost, "/api/v1/auth/logout", "", testSessionToken)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("logout status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	sum := sha256.Sum256([]byte("192.0.2.25"))
+	want := hex.EncodeToString(sum[:])
+	for _, path := range []string{"/v1/auth/register", "/v1/auth/logout"} {
+		if received[path] != want {
+			t.Errorf("%s clientIpHash=%q, want %q", path, received[path], want)
+		}
+	}
+
+	// Il campo è calcolato dal gateway: il client non può fornirlo.
+	recorder = performGatewayRequest(handler, http.MethodPost, "/api/v1/auth/register",
+		`{"username":"alice","email":"alice@example.org","password":"a-strong-password","role":"DEVELOPER","clientIpHash":"x"}`, "")
+	if recorder.Code != http.StatusBadRequest {
+		t.Errorf("client-supplied clientIpHash status=%d", recorder.Code)
 	}
 }

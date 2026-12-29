@@ -115,7 +115,10 @@ func (s *gatewayServer) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequiredGatewayJSON(w, r, &req, true, maxGatewayAuthBodyBytes) {
 		return
 	}
-	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/register", nil, req)
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/register", nil, struct {
+		publicRegisterRequest
+		ClientIPHash string `json:"clientIpHash"`
+	}{req, clientIPHash(r)})
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
@@ -166,7 +169,8 @@ func (s *gatewayServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *gatewayServer) handleLogout(w http.ResponseWriter, r *http.Request, sess verifiedSession) {
-	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/logout", nil, map[string]string{"sessionToken": sess.Token})
+	internalRequest := map[string]string{"sessionToken": sess.Token, "clientIpHash": clientIPHash(r)}
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/logout", nil, internalRequest)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
