@@ -32,17 +32,18 @@ type memoryJobRecord struct {
 
 type memoryCertRecord struct {
 	rowID   string
-	params  finalizeCertParams
+	params  attestArtifactsParams
 	summary schema.CertificateSummary
 }
 
 type memoryStore struct {
-	mu               sync.Mutex
-	seq              int
-	records          map[string]*memoryJobRecord
-	attestations     map[string][]schema.AnalyzerAttestation
-	sboms            map[string]schema.SBOMDocument
-	certs            map[string]finalizeCertParams
+	mu           sync.Mutex
+	seq          int
+	records      map[string]*memoryJobRecord
+	attestations map[string][]schema.AnalyzerAttestation
+	sboms        map[string]schema.SBOMDocument
+	// certs sono le righe di certificates, anche quelle senza tx_hash; certRecords solo quelle leggibili.
+	certs            map[string]attestArtifactsParams
 	certRecords      map[string]*memoryCertRecord
 	analyzerVersions map[schema.AnalyzerKind]schema.AnalyzerVersionInfo
 	notifications    []schema.DeveloperNotification
@@ -53,7 +54,7 @@ func newMemoryStore() *memoryStore {
 		records:          make(map[string]*memoryJobRecord),
 		attestations:     make(map[string][]schema.AnalyzerAttestation),
 		sboms:            make(map[string]schema.SBOMDocument),
-		certs:            make(map[string]finalizeCertParams),
+		certs:            make(map[string]attestArtifactsParams),
 		certRecords:      make(map[string]*memoryCertRecord),
 		analyzerVersions: make(map[schema.AnalyzerKind]schema.AnalyzerVersionInfo),
 	}
@@ -298,7 +299,7 @@ func (m *memoryStore) PersistRejectedAttestation(_ context.Context, params rejec
 		return err
 	}
 	m.attestations[params.JobID] = slices.Clone(params.Attestations)
-	m.sboms[params.SBOM.SBOMHashSHA256] = params.SBOM
+	m.insertSBOM(params.SBOM)
 	rec.job.State = schema.StateRejected
 	rec.job.SourceDigestSHA256 = params.SourceDigest
 	rec.job.RejectionReason = params.RejectionReason
@@ -313,7 +314,7 @@ func (m *memoryStore) SaveAttestationArtifacts(_ context.Context, params attestA
 	if !ok {
 		return errNotFound
 	}
-	if isTerminalJobState(rec.job.State) {
+	if rec.job.State != schema.StateProving {
 		return errStateConflict
 	}
 	rawExisting, err := json.Marshal(rec.details)
@@ -332,13 +333,28 @@ func (m *memoryStore) SaveAttestationArtifacts(_ context.Context, params attestA
 	if err != nil {
 		return err
 	}
+	for _, row := range m.certs {
+		if row.JobID == params.JobID {
+			return errConflict
+		}
+	}
+	m.certs[params.CertHash] = params
 	m.attestations[params.JobID] = slices.Clone(params.Attestations)
-	m.sboms[params.SBOM.SBOMHashSHA256] = params.SBOM
+	m.insertSBOM(params.SBOM)
+	updatedAt := time.Now().UTC()
+	rec.job.UpdatedAt = &updatedAt
 	rec.job.State = schema.StateMonitorCheck
 	rec.job.SourceDigestSHA256 = params.SourceDigest
 	rec.job.ExpiresAt = params.ExpiresAt.UTC()
 	rec.details = nextDetails
 	return nil
+}
+
+// insertSBOM rispecchia ON CONFLICT DO NOTHING: la prima riga per un hash resta.
+func (m *memoryStore) insertSBOM(sbom schema.SBOMDocument) {
+	if _, exists := m.sboms[sbom.SBOMHashSHA256]; !exists {
+		m.sboms[sbom.SBOMHashSHA256] = sbom
+	}
 }
 
 func (m *memoryStore) FinalizeCertification(_ context.Context, params finalizeCertParams) error {
@@ -348,38 +364,61 @@ func (m *memoryStore) FinalizeCertification(_ context.Context, params finalizeCe
 	if !ok {
 		return errNotFound
 	}
-	if _, dup := m.certs[params.CertHash]; dup {
+	if rec.job.State != schema.StateMonitorCheck {
+		return errStateConflict
+	}
+	row, ok := m.certs[params.CertHash]
+	if _, anchored := m.certRecords[params.CertHash]; !ok || anchored || row.JobID != params.JobID {
 		return errConflict
 	}
 	m.seq++
-	m.certs[params.CertHash] = params
 	m.certRecords[params.CertHash] = &memoryCertRecord{
 		rowID:  fmt.Sprintf("00000000-0000-7000-9000-%012d", m.seq),
-		params: params,
+		params: row,
 		summary: schema.CertificateSummary{
 			CertHashSHA256:       params.CertHash,
-			SBOMHashSHA256:       params.Doc.SBOMHashSHA256,
-			CanonicalRepoURL:     params.Doc.CanonicalRepoURL,
-			Owner:                params.Doc.Owner,
-			Repo:                 params.Doc.Repo,
-			CommitSHA:            params.Doc.CommitSHA,
-			SourceDigestSHA256:   params.Doc.SourceDigestSHA256,
-			VendoredCodeDetected: params.Doc.VendoredCodeDetected,
-			OverallVerdict:       params.Doc.OverallVerdict,
-			IssuedAt:             params.Doc.IssuedAt.UTC(),
-			ExpiresAt:            params.Doc.ExpiresAt.UTC(),
+			SBOMHashSHA256:       row.Doc.SBOMHashSHA256,
+			CanonicalRepoURL:     row.Doc.CanonicalRepoURL,
+			Owner:                row.Doc.Owner,
+			Repo:                 row.Doc.Repo,
+			CommitSHA:            row.Doc.CommitSHA,
+			SourceDigestSHA256:   row.Doc.SourceDigestSHA256,
+			VendoredCodeDetected: row.Doc.VendoredCodeDetected,
+			OverallVerdict:       row.Doc.OverallVerdict,
+			IssuedAt:             row.Doc.IssuedAt.UTC(),
+			ExpiresAt:            row.Doc.ExpiresAt.UTC(),
 			TxHash:               params.TxHash,
 		},
 	}
 	rec.job.State = schema.StateCertified
-	rec.job.ExpiresAt = params.Doc.ExpiresAt.UTC()
+	rec.job.RejectionReason = ""
+	rec.job.ExpiresAt = row.Doc.ExpiresAt.UTC()
 	return nil
+}
+
+func (m *memoryStore) ListStaleAnchors(_ context.Context, staleBefore time.Time) ([]pendingAnchor, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []pendingAnchor
+	for jobID, rec := range m.records {
+		if rec.job.State != schema.StateMonitorCheck || (rec.job.UpdatedAt != nil && rec.job.UpdatedAt.After(staleBefore)) {
+			continue
+		}
+		anchor := pendingAnchor{JobID: jobID}
+		for certHash, row := range m.certs {
+			if row.JobID == jobID {
+				anchor.CertHash = certHash
+			}
+		}
+		out = append(out, anchor)
+	}
+	return out, nil
 }
 
 func (m *memoryStore) certMatchesAnalyzerUpdate(cr *memoryCertRecord, v schema.AnalyzerVersionInfo) bool {
 	if v.Kind == schema.AnalyzerSBOM {
-		sbom, ok := m.sboms[cr.summary.SBOMHashSHA256]
-		return !ok || sbom.EngineVersion != v.EngineVersion || sbom.RulesetHash != v.RulesetHash
+		sbom := cr.params.SBOM
+		return sbom.EngineVersion != v.EngineVersion || sbom.RulesetHash != v.RulesetHash
 	}
 	for _, att := range m.attestations[cr.params.JobID] {
 		if att.Kind == v.Kind {
@@ -634,8 +673,7 @@ func isInFlightAnalysisState(state schema.JobState) bool {
 	return state == schema.StateFetching ||
 		state == schema.StateAnalyzing ||
 		state == schema.StateAggregating ||
-		state == schema.StateProving ||
-		state == schema.StateMonitorCheck
+		state == schema.StateProving
 }
 
 func (m *memoryStore) SweepExpiredJobs(_ context.Context, now time.Time, analysisTimeout time.Duration) (watchdogSweepResult, error) {

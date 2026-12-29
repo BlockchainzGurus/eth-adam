@@ -577,7 +577,7 @@ SET revoked = TRUE,
 	revocation_reason = $2,
 	revocation_tx_hash = $3,
 	revoked_by = $4
-WHERE cert_hash_sha256 = $5 AND revoked = FALSE
+WHERE cert_hash_sha256 = $5 AND revoked = FALSE AND tx_hash IS NOT NULL
 RETURNING cert_hash_sha256, revoked, revoked_at, revocation_reason, COALESCE(tx_hash, ''), revocation_tx_hash`
 
 	var resp revokeCertResponse

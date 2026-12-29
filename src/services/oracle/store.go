@@ -109,6 +109,7 @@ type certStore interface {
 	PersistRejectedAttestation(ctx context.Context, params rejectAttestParams) error
 	SaveAttestationArtifacts(ctx context.Context, params attestArtifactsParams) error
 	FinalizeCertification(ctx context.Context, params finalizeCertParams) error
+	ListStaleAnchors(ctx context.Context, staleBefore time.Time) ([]pendingAnchor, error)
 	SyncAnalyzerVersions(ctx context.Context, versions []schema.AnalyzerVersionInfo, now time.Time) (updated int, notificationsCreated int, err error)
 	ListNotifications(ctx context.Context, userID string, onlyUnread bool, limit int) ([]schema.DeveloperNotification, error)
 	MarkNotificationRead(ctx context.Context, notificationID, ownerUserID string, now time.Time) (schema.DeveloperNotification, error)
@@ -184,6 +185,10 @@ type attestArtifactsParams struct {
 	Attestations    []schema.AnalyzerAttestation
 	VendoredMatches []schema.VendoredMatch
 	IssuedAtStrings map[schema.AnalyzerKind]string
+	CertHash        string
+	Doc             schema.CertificateDocument
+	CertRawJSON     []byte
+	ZKProofPayload  []byte
 }
 
 type rejectAttestParams struct {
@@ -195,14 +200,10 @@ type rejectAttestParams struct {
 	VendoredMatches []schema.VendoredMatch
 }
 
-type finalizeCertParams struct {
-	JobID          string
-	CertHash       string
-	Doc            schema.CertificateDocument
-	CertRawJSON    []byte
-	TxHash         string
-	ZKProofPayload []byte
-}
+type finalizeCertParams struct{ JobID, CertHash, TxHash string }
+
+// pendingAnchor è un job il cui esito on-chain va ancora letto. CertHash è vuoto se non c'è la riga del certificato.
+type pendingAnchor struct{ JobID, CertHash string }
 
 func isTerminalJobState(state schema.JobState) bool {
 	return state == schema.StateCertified ||
@@ -1231,6 +1232,45 @@ func (s *pgStore) PersistRejectedAttestation(ctx context.Context, params rejectA
 	return nil
 }
 
+// insertPendingCertificate scrive il certificato senza tx_hash: tutte le letture lo ignorano finché non è ancorato.
+func insertPendingCertificate(ctx context.Context, tx pgx.Tx, params attestArtifactsParams) error {
+	doc := params.Doc
+	certMeta, err := json.Marshal(map[string]any{
+		"schemaVersion":        doc.SchemaVersion,
+		"jobId":                doc.JobID,
+		"sbomVerdict":          doc.SBOMVerdict,
+		"vendoredCodeDetected": doc.VendoredCodeDetected,
+		"analyzers":            doc.Analyzers,
+	})
+	if err != nil {
+		return err
+	}
+
+	const insertCertQ = `
+INSERT INTO certificates (
+	cert_hash_sha256, sbom_hash_sha256, job_id, canonical_repo_url,
+	owner, repo, commit_sha, source_digest_sha256, vendored_code_detected,
+	overall_verdict, issued_at, expires_at, zk_proof_payload,
+	metadata, raw_json
+) VALUES (
+	$1, $2, $3, $4,
+	$5, $6, $7, $8, $9,
+	$10, $11, $12, $13,
+	$14::jsonb, $15
+)`
+	_, err = tx.Exec(
+		ctx, insertCertQ,
+		params.CertHash, doc.SBOMHashSHA256, params.JobID, doc.CanonicalRepoURL,
+		doc.Owner, doc.Repo, doc.CommitSHA, doc.SourceDigestSHA256, doc.VendoredCodeDetected,
+		doc.OverallVerdict, doc.IssuedAt.UTC(), doc.ExpiresAt.UTC(), params.ZKProofPayload,
+		certMeta, params.CertRawJSON,
+	)
+	if isUniqueViolation(err) {
+		return errConflict
+	}
+	return err
+}
+
 func (s *pgStore) SaveAttestationArtifacts(ctx context.Context, params attestArtifactsParams) error {
 	conn, err := s.pool.acquire(ctx)
 	if err != nil {
@@ -1258,7 +1298,7 @@ func (s *pgStore) SaveAttestationArtifacts(ctx context.Context, params attestArt
 		broken = conn.IsClosed()
 		return err
 	}
-	if isTerminalJobState(currentState) {
+	if currentState != schema.StateProving {
 		return errStateConflict
 	}
 	if err := insertAttestationsAndSBOM(ctx, tx, params.JobID, params.SBOM, params.Attestations, params.VendoredMatches); err != nil {
@@ -1278,6 +1318,10 @@ func (s *pgStore) SaveAttestationArtifacts(ctx context.Context, params attestArt
 		`UPDATE jobs SET state = $1, source_digest_sha256 = $2, expires_at = $3, details = $4::jsonb WHERE job_id = $5`,
 		schema.StateMonitorCheck, params.SourceDigest, params.ExpiresAt.UTC(), nextDetails, params.JobID,
 	); err != nil {
+		broken = conn.IsClosed()
+		return err
+	}
+	if err := insertPendingCertificate(ctx, tx, params); err != nil {
 		broken = conn.IsClosed()
 		return err
 	}
@@ -1303,47 +1347,37 @@ func (s *pgStore) FinalizeCertification(ctx context.Context, params finalizeCert
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	certMeta, err := json.Marshal(map[string]any{
-		"schemaVersion":        params.Doc.SchemaVersion,
-		"jobId":                params.Doc.JobID,
-		"sbomVerdict":          params.Doc.SBOMVerdict,
-		"vendoredCodeDetected": params.Doc.VendoredCodeDetected,
-		"analyzers":            params.Doc.Analyzers,
-	})
+	var currentState schema.JobState
+	err = tx.QueryRow(ctx, `SELECT state FROM jobs WHERE job_id = $1 FOR UPDATE`, params.JobID).Scan(&currentState)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNotFound
+	}
 	if err != nil {
+		broken = conn.IsClosed()
 		return err
 	}
-
-	const insertCertQ = `
-INSERT INTO certificates (
-	cert_hash_sha256, sbom_hash_sha256, job_id, canonical_repo_url,
-	owner, repo, commit_sha, source_digest_sha256, vendored_code_detected,
-	overall_verdict, issued_at, expires_at, tx_hash, zk_proof_payload,
-	metadata, raw_json
-) VALUES (
-	$1, $2, $3, $4,
-	$5, $6, $7, $8, $9,
-	$10, $11, $12, $13, $14,
-	$15::jsonb, $16
-)`
-	doc := params.Doc
-	if _, err := tx.Exec(
-		ctx, insertCertQ,
-		params.CertHash, doc.SBOMHashSHA256, params.JobID, doc.CanonicalRepoURL,
-		doc.Owner, doc.Repo, doc.CommitSHA, doc.SourceDigestSHA256, doc.VendoredCodeDetected,
-		doc.OverallVerdict, doc.IssuedAt.UTC(), doc.ExpiresAt.UTC(), params.TxHash, params.ZKProofPayload,
-		certMeta, params.CertRawJSON,
-	); err != nil {
-		if isUniqueViolation(err) {
-			return errConflict
-		}
+	if currentState != schema.StateMonitorCheck {
+		return errStateConflict
+	}
+	var expiresAt time.Time
+	err = tx.QueryRow(
+		ctx,
+		`UPDATE certificates SET tx_hash = $1
+WHERE cert_hash_sha256 = $2 AND job_id = $3 AND tx_hash IS NULL
+RETURNING expires_at`,
+		params.TxHash, params.CertHash, params.JobID,
+	).Scan(&expiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errConflict
+	}
+	if err != nil {
 		broken = conn.IsClosed()
 		return err
 	}
 	if _, err := tx.Exec(
 		ctx,
-		`UPDATE jobs SET state = $1, expires_at = $2 WHERE job_id = $3`,
-		schema.StateCertified, doc.ExpiresAt.UTC(), params.JobID,
+		`UPDATE jobs SET state = $1, expires_at = $2, rejection_reason = NULL WHERE job_id = $3`,
+		schema.StateCertified, expiresAt, params.JobID,
 	); err != nil {
 		broken = conn.IsClosed()
 		return err

@@ -481,8 +481,40 @@ func TestOracleAttestMonitorSafetyViolationLeavesNoOrphanCert(t *testing.T) {
 	}
 	var resp oracleAttestResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
-	if resp.State != "REJECTED" || len(store.certs) != 0 {
-		t.Fatalf("expected REJECTED with 0 orphan certs, got state=%s certs=%d", resp.State, len(store.certs))
+	// La riga scritta prima dell'ancoraggio resta senza tx_hash e nessuna lettura la espone.
+	if resp.State != "REJECTED" || len(store.certRecords) != 0 {
+		t.Fatalf("expected REJECTED with no visible cert, got state=%s certs=%d", resp.State, len(store.certRecords))
+	}
+}
+
+func TestOracleAttestStoresCertificateBeforeAnchoring(t *testing.T) {
+	base := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	now := base
+	ks := newTestKeySet(t)
+	monitor := &fakeMonitor{}
+	_, mux, store := newAttestTestEnv(t, ks, &fakeProver{}, monitor, func() time.Time { return now })
+	calls := 0
+	monitor.fn = func(ctx context.Context, req schema.MonitorEnforceRequest) (string, error) {
+		calls++
+		pending, ok := store.certs[req.CertHashSHA256]
+		if !ok {
+			t.Fatal("certificate not stored before anchoring")
+		}
+		if string(pending.CertRawJSON) != string(req.CertRawJSON) || string(pending.ZKProofPayload) != string(req.Proof.ProofBytes) {
+			t.Fatal("stored certificate differs from the one sent to the monitor")
+		}
+		if pending.Doc.JobID != "job_pending_1" || pending.Doc.SBOMHashSHA256 != req.SBOMHashSHA256 {
+			t.Fatalf("incomplete certificate document: %+v", pending.Doc)
+		}
+		if _, err := store.GetCertificateMetadata(ctx, req.CertHashSHA256); !errors.Is(err, errNotFound) {
+			t.Fatalf("pending certificate must be invisible, got %v", err)
+		}
+		return "0x" + strings.Repeat("ab", 32), nil
+	}
+
+	issueCertifiedJob(t, mux, ks, "job_pending_1", base, &now)
+	if calls != 1 {
+		t.Fatalf("monitor calls = %d", calls)
 	}
 }
 
