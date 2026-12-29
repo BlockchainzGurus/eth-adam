@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -17,31 +18,59 @@ import (
 	"eth-adam/services/pkg/validate"
 )
 
-const zeroEVMAddress = "0x0000000000000000000000000000000000000000"
+const (
+	zeroEVMAddress         = "0x0000000000000000000000000000000000000000"
+	defaultAnalysisTimeout = 5 * time.Minute
+	defaultBesuPrimaryURL  = "http://besu-node-1:8545"
+)
+
+type chainSubmitter interface {
+	RegisterCertificate(
+		ctx context.Context,
+		req schema.MonitorEnforceRequest,
+	) (string, error)
+	RevokeCertificate(
+		ctx context.Context,
+		certHash, reason string,
+	) (string, error)
+}
+
+type monitorServer struct {
+	pubKeys         map[schema.AnalyzerKind]ed25519.PublicKey
+	analysisTimeout time.Duration
+	chain           chainSubmitter
+	nowFn           func() time.Time
+}
 
 func resolveRegistryAddress() string {
-	if addr := strings.TrimSpace(os.Getenv("CERTIFICATE_REGISTRY_ADDRESS")); addr != "" && addr != zeroEVMAddress {
+	addr := strings.TrimSpace(os.Getenv("CERTIFICATE_REGISTRY_ADDRESS"))
+	if addr != "" && addr != zeroEVMAddress {
 		return addr
 	}
 	addrFile := strings.TrimSpace(os.Getenv("CERTIFICATE_REGISTRY_ADDRESS_FILE"))
 	if addrFile == "" {
 		return zeroEVMAddress
 	}
-	//nolint:gosec // G304: path is strictly configured by container operator environment, never user input.
+	//nolint:gosec // G304,G703: operator-configured file path, never user input.
 	raw, err := os.ReadFile(addrFile)
 	if err != nil {
 		return zeroEVMAddress
 	}
-	if addr := strings.TrimSpace(string(raw)); addr != "" {
-		return addr
+	if fileAddr := strings.TrimSpace(string(raw)); fileAddr != "" {
+		return fileAddr
 	}
 	return zeroEVMAddress
 }
 
-// resolveRPCFallbackURL legge e valida BESU_RPC_FALLBACK_URL (opzionale): un valore malformato blocca l'avvio.
-func resolveRPCFallbackURL() (string, error) {
-	raw := strings.TrimSpace(os.Getenv("BESU_RPC_FALLBACK_URL"))
+func resolveRPCURL(envName, fallbackDefault string, required bool) (string, error) {
+	raw := strings.TrimSpace(os.Getenv(envName))
 	if raw == "" {
+		raw = fallbackDefault
+	}
+	if raw == "" {
+		if required {
+			return "", errors.New(envName + " must be set")
+		}
 		return "", nil
 	}
 	u, err := url.Parse(raw)
@@ -49,9 +78,21 @@ func resolveRPCFallbackURL() (string, error) {
 		return "", err
 	}
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", errors.New("BESU_RPC_FALLBACK_URL must be a valid http(s) URL")
+		return "", errors.New(envName + " must be a valid http(s) URL")
 	}
 	return u.String(), nil
+}
+
+func resolveAnalysisTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("MONITOR_ANALYSIS_TIMEOUT"))
+	if raw == "" {
+		return defaultAnalysisTimeout
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return defaultAnalysisTimeout
+	}
+	return d
 }
 
 func guardOracleCaller(useMTLS bool, next http.HandlerFunc) http.Handler {
@@ -61,51 +102,122 @@ func guardOracleCaller(useMTLS bool, next http.HandlerFunc) http.Handler {
 	return next
 }
 
-func handleEnforce(w http.ResponseWriter, r *http.Request) {
+func (s *monitorServer) now() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn()
+	}
+	return time.Now().UTC()
+}
+
+func (s *monitorServer) handleEnforce(w http.ResponseWriter, r *http.Request) {
 	var req schema.MonitorEnforceRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10)).Decode(&req); err != nil {
-		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Payload non valido.", err)
+	limited := http.MaxBytesReader(w, r.Body, 512<<10)
+	if err := json.NewDecoder(limited).Decode(&req); err != nil {
+		apierr.WritePublic(
+			w, http.StatusBadRequest, "BAD_REQUEST",
+			"Payload non valido.", err,
+		)
 		return
 	}
 
-	// TODO: caricare le chiavi pubbliche Ed25519 da KEYS_DIR e inviare la tx registerCertificate
-	// (con req.CertHashSHA256, req.SBOMHashSHA256, commitHash, req.Job.SourceDigestSHA256)
-	// su Besu tramite ORACLE_SIGNER_PRIVATE_KEY se Safety OK.
-	pubKeys := map[schema.AnalyzerKind]ed25519.PublicKey{}
-	if err := EnforceSafety(req, pubKeys, time.Now().UTC()); err != nil {
-		apierr.WritePublic(w, http.StatusPreconditionFailed, "SAFETY_VIOLATION", err.Error(), err)
+	now := s.now()
+	if err := EnforceSafety(req, s.pubKeys, now); err != nil {
+		apierr.WritePublic(
+			w, http.StatusPreconditionFailed, "SAFETY_VIOLATION",
+			err.Error(), err,
+		)
 		return
 	}
+	if EnforceGuarantee(req.Job, now, s.analysisTimeout) == schema.StateRejected {
+		apierr.WritePublic(
+			w, http.StatusPreconditionFailed, "SAFETY_VIOLATION",
+			"Timeout analisi superato: ancoraggio bloccato.", nil,
+		)
+		return
+	}
+
+	txHash, err := s.chain.RegisterCertificate(r.Context(), req)
+	if err != nil {
+		apierr.WritePublic(
+			w, http.StatusBadGateway, "UPSTREAM_ERROR",
+			"Impossibile registrare il certificato su blockchain.", err,
+		)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{
 		"decision":       "ALLOW_ANCHOR",
 		"certHashSha256": req.CertHashSHA256,
 		"sbomHashSha256": req.SBOMHashSHA256,
+		"txHash":         txHash,
 	})
 }
 
-func handleRevoke(w http.ResponseWriter, r *http.Request) {
+func (s *monitorServer) handleRevoke(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		CertHash  string `json:"certHash"`
 		Reason    string `json:"reason"`
 		RevokedBy string `json:"revokedBy"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&req); err != nil {
-		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Payload non valido.", err)
+	limited := http.MaxBytesReader(w, r.Body, 32<<10)
+	if err := json.NewDecoder(limited).Decode(&req); err != nil {
+		apierr.WritePublic(
+			w, http.StatusBadRequest, "BAD_REQUEST",
+			"Payload non valido.", err,
+		)
 		return
 	}
 	if err := validate.SHA256Hex(req.CertHash); err != nil {
-		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "certHash non valido.", err)
+		apierr.WritePublic(
+			w, http.StatusBadRequest, "BAD_REQUEST",
+			"certHash non valido.", err,
+		)
 		return
 	}
-	if err := validate.SafeString(req.Reason); err != nil || len(req.Reason) < 3 || len(req.Reason) > 200 {
-		apierr.WritePublic(w, http.StatusBadRequest, "UNSAFE_INPUT", "Motivo di revoca non valido.", err)
+	reasonLen := len(req.Reason)
+	if err := validate.SafeString(req.Reason); err != nil || reasonLen < 3 || reasonLen > 200 {
+		apierr.WritePublic(
+			w, http.StatusBadRequest, "UNSAFE_INPUT",
+			"Motivo di revoca non valido.", err,
+		)
+		return
+	}
+	if err := validate.SafeString(req.RevokedBy); err != nil {
+		apierr.WritePublic(
+			w, http.StatusBadRequest, "UNSAFE_INPUT",
+			"Identificativo revocatore non valido.", err,
+		)
 		return
 	}
 
-	// TODO: inviare transazione revokeCertificate(certHash, reason) su CertificateRegistry.sol
-	// usando REVOKER_SIGNER_PRIVATE_KEY (REVOKER_ROLE) e restituire { revoked: true, txHash: "0x..." }.
-	apierr.WritePublic(w, http.StatusNotImplemented, "NOT_IMPLEMENTED", "Revoca on-chain nel Monitor in fase di completamento.", nil)
+	txHash, err := s.chain.RevokeCertificate(r.Context(), req.CertHash, req.Reason)
+	if err != nil {
+		apierr.WritePublic(
+			w, http.StatusBadGateway, "UPSTREAM_ERROR",
+			"Impossibile revocare il certificato su blockchain.", err,
+		)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"revoked": true,
+		"txHash":  txHash,
+	})
+}
+
+func newMonitorMux(useMTLS bool, srv *monitorServer) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle(
+		"POST /v1/monitor/enforce",
+		guardOracleCaller(useMTLS, srv.handleEnforce),
+	)
+	mux.Handle(
+		"POST /v1/monitor/revoke",
+		guardOracleCaller(useMTLS, srv.handleRevoke),
+	)
+	return mux
 }
 
 func main() {
@@ -114,13 +226,23 @@ func main() {
 	if err != nil {
 		log.Fatalf("monitor: %v", err)
 	}
+
+	pubKeys, err := loadAnalyzerPublicKeys(os.Getenv("KEYS_DIR"))
+	if err != nil {
+		log.Fatalf("monitor: load analyzer keys: %v", err)
+	}
+
 	registryAddr := resolveRegistryAddress()
+	if registryAddr == zeroEVMAddress {
+		log.Fatal("monitor: CERTIFICATE_REGISTRY_ADDRESS is not configured")
+	}
 	log.Printf("[monitor] CertificateRegistry target address: %s", registryAddr)
 
-	// TODO (Track che invia le tx): il monitor non invia ancora transazioni su main. Chi implementa
-	// registerCertificate/revokeCertificate deve ritentare su questo nodo secondario solo per errori di rete o
-	// timeout del primario, reinviando la STESSA transazione già firmata (stesso nonce): mai ri-firmare.
-	rpcFallbackURL, err := resolveRPCFallbackURL()
+	rpcPrimaryURL, err := resolveRPCURL("BESU_RPC_URL", defaultBesuPrimaryURL, true)
+	if err != nil {
+		log.Fatalf("monitor: invalid BESU_RPC_URL: %v", err)
+	}
+	rpcFallbackURL, err := resolveRPCURL("BESU_RPC_FALLBACK_URL", "", false)
 	if err != nil {
 		log.Fatalf("monitor: invalid BESU_RPC_FALLBACK_URL: %v", err)
 	}
@@ -128,11 +250,27 @@ func main() {
 		log.Print("[monitor] Besu RPC fallback configured")
 	}
 
-	mux := http.NewServeMux()
-	mux.Handle("POST /v1/monitor/enforce", guardOracleCaller(useMTLS, handleEnforce))
-	mux.Handle("POST /v1/monitor/revoke", guardOracleCaller(useMTLS, handleRevoke))
+	chainClient, err := newBesuChainClient(context.Background(), besuConfig{
+		PrimaryURL:    rpcPrimaryURL,
+		FallbackURL:   rpcFallbackURL,
+		RegistryAddr:  registryAddr,
+		OraclePrivKey: os.Getenv("ORACLE_SIGNER_PRIVATE_KEY"),
+		RevokerKey:    os.Getenv("REVOKER_SIGNER_PRIVATE_KEY"),
+	})
+	if err != nil {
+		log.Fatalf("monitor: init Besu client: %v", err)
+	}
 
-	if err := mtls.ServeService("monitor", addr, useMTLS, mux); err != nil {
+	srv := &monitorServer{
+		pubKeys:         pubKeys,
+		analysisTimeout: resolveAnalysisTimeout(),
+		chain:           chainClient,
+	}
+	mux := newMonitorMux(useMTLS, srv)
+
+	err = mtls.ServeService("monitor", addr, useMTLS, mux)
+	chainClient.Close()
+	if err != nil {
 		log.Fatalf("monitor exited: %v", err)
 	}
 }

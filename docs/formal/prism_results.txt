@@ -1,0 +1,798 @@
+=== RUN 1: Verifica completa properties.pctl (parametri default) ===
+PRISM
+=====
+
+Version: 4.12
+Date: Sat Dec 26 11:35:21 CET 2026
+Hostname: <redacted>
+Memory limits: cudd=1g, java(heap)=4g
+Command line: prism docs/formal/eth_adam_monitor.pm docs/formal/properties.pctl
+
+Parsing PRISM model file "docs/formal/eth_adam_monitor.pm"...
+
+Type:        DTMC
+Modules:     eth_adam_monitor
+Actions:     []
+Variables:   state stage agg_step sbom_pass sast_pass dast_pass llm_pass injection_detected sigs_valid digest_match zk_valid within_timeout
+Labels:      "fetching" "certified" "rejected" "expired" "revoked" "absorbing" "all_pass" "safety_ok"
+
+Parsing properties file "docs/formal/properties.pctl"...
+
+13 properties:
+(1) P<=0 [ F ("certified"&!("safety_ok"&within_timeout)) ]
+(2) P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+(3) P<=0 [ F ("certified"&!sbom_pass) ]
+(4) P<=0 [ F ("certified"&injection_detected) ]
+(5) P<=0 [ F ("certified"&(!sigs_valid|!digest_match|!zk_valid)) ]
+(6) filter(forall, P>=1 [ F<=11 ("certified"|"rejected") ], "fetching")
+(7) P>=1 [ F<=13 ("certified"|"rejected") ]
+(8) P>=1 [ F "absorbing" ]
+(9) filter(forall, P>=1 [ G "absorbing" ], "absorbing")
+(10) P=? [ F "certified" ]
+(11) P=? [ F "rejected" ]
+(12) P=? [ F "expired" ]
+(13) P=? [ F "revoked" ]
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&!("safety_ok"&within_timeout)) ]
+
+Building model (engine:symbolic)...
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.018 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 820 nodes (19 terminal), 653 minterms, vars: 18r/18c
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.001 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&!sbom_pass) ]
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&injection_detected) ]
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&(!sigs_valid|!digest_match|!zk_valid)) ]
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: filter(forall, P>=1 [ F<=11 ("certified"|"rejected") ], "fetching")
+
+Prob0: 6 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 123, no = 2, maybe = 308
+
+Computing probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=718] [33.7 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [2.6 KB]
+Creating vector for yes... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [43.9 KB]
+
+Starting iterations...
+
+Iterative method: 11 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+States satisfying filter "fetching": 1
+
+Property satisfied in 1 of 1 filter states.
+
+Time for model checking: 0.004 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P>=1 [ F<=13 ("certified"|"rejected") ]
+
+Prob0: 6 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 123, no = 2, maybe = 308
+
+Computing probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=718] [33.7 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [2.6 KB]
+Creating vector for yes... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [43.9 KB]
+
+Starting iterations...
+
+Iterative method: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P>=1 [ F "absorbing" ]
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+Prob0: 6 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 1 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 433, no = 0, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: filter(forall, P>=1 [ G "absorbing" ], "absorbing")
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+Prob0: 1 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 1 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 309, no = 124, maybe = 0
+
+States satisfying filter "absorbing": 124
+
+Property satisfied in 124 of 124 filter states.
+
+Time for model checking: 0.001 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "certified" ]
+
+Prob0: 14 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 3 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 2, no = 419, maybe = 12
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=496] [23.2 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.7 KB]
+Creating vector for diagonals... [dist=1, compact] [0.9 KB]
+Creating vector for RHS... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [32.4 KB]
+
+Starting iterations...
+
+Jacobi: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.4311989366196825
+
+Time for model checking: 0.001 seconds.
+
+Result: 0.4311989366196825 (exact floating point)
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "rejected" ]
+
+Prob0: 6 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 417, no = 4, maybe = 12
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=496] [23.2 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.7 KB]
+Creating vector for diagonals... [dist=1, compact] [0.9 KB]
+Creating vector for RHS... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [32.4 KB]
+
+Starting iterations...
+
+Jacobi: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.5688010633803176
+
+Time for model checking: 0.001 seconds.
+
+Result: 0.5688010633803176 (exact floating point)
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "expired" ]
+
+Prob0: 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 3 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 1, no = 418, maybe = 14
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=583] [27.3 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.7 KB]
+Creating vector for diagonals... [dist=1, compact] [0.9 KB]
+Creating vector for RHS... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [36.5 KB]
+
+Starting iterations...
+
+Jacobi: 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.3665190961267301
+
+Time for model checking: 0.001 seconds.
+
+Result: 0.3665190961267301 (exact floating point)
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "revoked" ]
+
+Prob0: 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 3 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 1, no = 418, maybe = 14
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=583] [27.3 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.7 KB]
+Creating vector for diagonals... [dist=1, compact] [0.9 KB]
+Creating vector for RHS... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [36.5 KB]
+
+Starting iterations...
+
+Jacobi: 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.06467984049295236
+
+Time for model checking: 0.001 seconds.
+
+Result: 0.06467984049295236 (exact floating point)
+
+
+=== RUN 2: Esperimento di sensibilita' p_sast_pass = 0.2 : 0.2 : 1.0 ===
+-- Proprieta' P10: P=? [ F "certified" ] --
+PRISM
+=====
+
+Version: 4.12
+Date: Sat Dec 26 11:35:21 CET 2026
+Hostname: <redacted>
+Memory limits: cudd=1g, java(heap)=4g
+Command line: prism docs/formal/eth_adam_monitor.pm docs/formal/properties.pctl -prop 10 -const 'p_sast_pass=0.2:0.2:1.0'
+
+Parsing PRISM model file "docs/formal/eth_adam_monitor.pm"...
+
+Type:        DTMC
+Modules:     eth_adam_monitor
+Actions:     []
+Variables:   state stage agg_step sbom_pass sast_pass dast_pass llm_pass injection_detected sigs_valid digest_match zk_valid within_timeout
+Labels:      "fetching" "certified" "rejected" "expired" "revoked" "absorbing" "all_pass" "safety_ok"
+
+Parsing properties file "docs/formal/properties.pctl"...
+
+13 properties:
+(1) P<=0 [ F ("certified"&!("safety_ok"&within_timeout)) ]
+(2) P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+(3) P<=0 [ F ("certified"&!sbom_pass) ]
+(4) P<=0 [ F ("certified"&injection_detected) ]
+(5) P<=0 [ F ("certified"&(!sigs_valid|!digest_match|!zk_valid)) ]
+(6) filter(forall, P>=1 [ F<=11 ("certified"|"rejected") ], "fetching")
+(7) P>=1 [ F<=13 ("certified"|"rejected") ]
+(8) P>=1 [ F "absorbing" ]
+(9) filter(forall, P>=1 [ G "absorbing" ], "absorbing")
+(10) P=? [ F "certified" ]
+(11) P=? [ F "rejected" ]
+(12) P=? [ F "expired" ]
+(13) P=? [ F "revoked" ]
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "certified" ]
+Model constants: p_sast_pass=0.2
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=0.2
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.01 seconds (average 0.000667, setup 0.00)
+
+Time for model construction: 0.019 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 826 nodes (21 terminal), 653 minterms, vars: 18r/18c
+
+Prob0: 14 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 3 iterations in 0.01 seconds (average 0.003333, setup 0.00)
+
+yes = 2, no = 419, maybe = 12
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=496] [23.2 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.7 KB]
+Creating vector for diagonals... [dist=1, compact] [0.9 KB]
+Creating vector for RHS... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [32.4 KB]
+
+Starting iterations...
+
+Jacobi: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.10145857332227826
+
+Time for model checking: 0.004 seconds.
+
+Result: 0.10145857332227826 (exact floating point)
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "certified" ]
+Model constants: p_sast_pass=0.4
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=0.4
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.002 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 826 nodes (21 terminal), 653 minterms, vars: 18r/18c
+
+Prob0: 14 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 3 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 2, no = 419, maybe = 12
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=496] [23.2 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.7 KB]
+Creating vector for diagonals... [dist=1, compact] [0.9 KB]
+Creating vector for RHS... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [32.4 KB]
+
+Starting iterations...
+
+Jacobi: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.2029171466445565
+
+Time for model checking: 0.001 seconds.
+
+Result: 0.2029171466445565 (exact floating point)
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "certified" ]
+Model constants: p_sast_pass=0.6
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=0.6
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.002 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 826 nodes (21 terminal), 653 minterms, vars: 18r/18c
+
+Prob0: 14 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 3 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 2, no = 419, maybe = 12
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=496] [23.2 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.7 KB]
+Creating vector for diagonals... [dist=1, compact] [0.9 KB]
+Creating vector for RHS... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [32.4 KB]
+
+Starting iterations...
+
+Jacobi: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.3043757199668347
+
+Time for model checking: 0.001 seconds.
+
+Result: 0.3043757199668347 (exact floating point)
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "certified" ]
+Model constants: p_sast_pass=0.8
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=0.8
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.001 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 826 nodes (21 terminal), 653 minterms, vars: 18r/18c
+
+Prob0: 14 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 3 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+yes = 2, no = 419, maybe = 12
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=496] [23.2 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.7 KB]
+Creating vector for diagonals... [dist=1, compact] [0.9 KB]
+Creating vector for RHS... [dist=2, compact] [0.9 KB]
+Allocating iteration vectors... [2 x 3.4 KB]
+TOTAL: [32.4 KB]
+
+Starting iterations...
+
+Jacobi: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.405834293289113
+
+Time for model checking: 0.0 seconds.
+
+Result: 0.405834293289113 (exact floating point)
+
+---------------------------------------------------------------------
+
+Model checking: P=? [ F "certified" ]
+Model constants: p_sast_pass=1
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=1
+
+Warning: Update 2 of command 5 of module "eth_adam_monitor" doesn't do anything (line 92, column 35)
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.003 seconds.
+
+Type:        DTMC
+States:      223 (1 initial)
+Transitions: 335
+
+Transition matrix: 786 nodes (19 terminal), 335 minterms, vars: 18r/18c
+
+Prob0: 14 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Prob1: 3 iterations in 0.01 seconds (average 0.003333, setup 0.00)
+
+yes = 2, no = 209, maybe = 12
+
+Computing remaining probabilities...
+Engine: Hybrid
+
+Building hybrid MTBDD matrix... [levels=18, nodes=476] [22.3 KB]
+Adding explicit sparse matrices... [levels=18, num=1, compact] [0.4 KB]
+Creating vector for diagonals... [dist=1, compact] [0.4 KB]
+Creating vector for RHS... [dist=2, compact] [0.5 KB]
+Allocating iteration vectors... [2 x 1.7 KB]
+TOTAL: [27.1 KB]
+
+Starting iterations...
+
+Jacobi: 13 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Value in the initial state: 0.5072928666113912
+
+Time for model checking: 0.001 seconds.
+
+Result: 0.5072928666113912 (exact floating point)
+
+---------------------------------------------------------------------
+
+Note: There was 1 warning during computation.
+
+
+-- Proprieta' P2 (AC-INT-CERT-01): P<=0 [ F ("certified" & !sast_pass & llm_pass) ] --
+PRISM
+=====
+
+Version: 4.12
+Date: Sat Dec 26 11:35:21 CET 2026
+Hostname: <redacted>
+Memory limits: cudd=1g, java(heap)=4g
+Command line: prism docs/formal/eth_adam_monitor.pm docs/formal/properties.pctl -prop 2 -const 'p_sast_pass=0.2:0.2:1.0'
+
+Parsing PRISM model file "docs/formal/eth_adam_monitor.pm"...
+
+Type:        DTMC
+Modules:     eth_adam_monitor
+Actions:     []
+Variables:   state stage agg_step sbom_pass sast_pass dast_pass llm_pass injection_detected sigs_valid digest_match zk_valid within_timeout
+Labels:      "fetching" "certified" "rejected" "expired" "revoked" "absorbing" "all_pass" "safety_ok"
+
+Parsing properties file "docs/formal/properties.pctl"...
+
+13 properties:
+(1) P<=0 [ F ("certified"&!("safety_ok"&within_timeout)) ]
+(2) P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+(3) P<=0 [ F ("certified"&!sbom_pass) ]
+(4) P<=0 [ F ("certified"&injection_detected) ]
+(5) P<=0 [ F ("certified"&(!sigs_valid|!digest_match|!zk_valid)) ]
+(6) filter(forall, P>=1 [ F<=11 ("certified"|"rejected") ], "fetching")
+(7) P>=1 [ F<=13 ("certified"|"rejected") ]
+(8) P>=1 [ F "absorbing" ]
+(9) filter(forall, P>=1 [ G "absorbing" ], "absorbing")
+(10) P=? [ F "certified" ]
+(11) P=? [ F "rejected" ]
+(12) P=? [ F "expired" ]
+(13) P=? [ F "revoked" ]
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+Model constants: p_sast_pass=0.2
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=0.2
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.019 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 826 nodes (21 terminal), 653 minterms, vars: 18r/18c
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.001 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+Model constants: p_sast_pass=0.4
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=0.4
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.002 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 826 nodes (21 terminal), 653 minterms, vars: 18r/18c
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+Model constants: p_sast_pass=0.6
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=0.6
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.001 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 826 nodes (21 terminal), 653 minterms, vars: 18r/18c
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.001 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+Model constants: p_sast_pass=0.8
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=0.8
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.002 seconds.
+
+Type:        DTMC
+States:      433 (1 initial)
+Transitions: 653
+
+Transition matrix: 826 nodes (21 terminal), 653 minterms, vars: 18r/18c
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 433, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Model checking: P<=0 [ F ("certified"&!sast_pass&llm_pass) ]
+Model constants: p_sast_pass=1
+
+Building model (engine:symbolic)...
+Model constants: p_sast_pass=1
+
+Warning: Update 2 of command 5 of module "eth_adam_monitor" doesn't do anything (line 92, column 35)
+
+Computing reachable states...
+
+Reachability (BFS): 15 iterations in 0.00 seconds (average 0.000000, setup 0.00)
+
+Time for model construction: 0.003 seconds.
+
+Type:        DTMC
+States:      223 (1 initial)
+Transitions: 335
+
+Transition matrix: 786 nodes (19 terminal), 335 minterms, vars: 18r/18c
+
+Probability bound in formula is 0/1 so not computing exact probabilities...
+
+yes = 0, no = 223, maybe = 0
+
+Property satisfied in 1 of 1 initial states.
+
+Time for model checking: 0.0 seconds.
+
+Result: true
+
+---------------------------------------------------------------------
+
+Note: There was 1 warning during computation.
+
