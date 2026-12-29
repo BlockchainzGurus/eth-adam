@@ -43,7 +43,8 @@ JOIN sboms s ON s.sbom_hash_sha256 = c.sbom_hash_sha256
 WHERE c.revoked = FALSE
 	AND c.expires_at > $1
 	AND c.tx_hash IS NOT NULL
-	AND (COALESCE(s.metadata->>'engineVersion', '') <> $2 OR COALESCE(s.metadata->>'rulesetHash', '') <> $3)`
+	AND (COALESCE(c.metadata->>'sbomEngineVersion', s.metadata->>'engineVersion', '') <> $2
+		OR COALESCE(c.metadata->>'sbomRulesetHash', s.metadata->>'rulesetHash', '') <> $3)`
 		rows, err = tx.Query(ctx, sbomQuery, now.UTC(), v.EngineVersion, v.RulesetHash)
 	} else {
 		const attQuery = `
@@ -577,7 +578,7 @@ SET revoked = TRUE,
 	revocation_reason = $2,
 	revocation_tx_hash = $3,
 	revoked_by = $4
-WHERE cert_hash_sha256 = $5 AND revoked = FALSE
+WHERE cert_hash_sha256 = $5 AND revoked = FALSE AND tx_hash IS NOT NULL
 RETURNING cert_hash_sha256, revoked, revoked_at, revocation_reason, COALESCE(tx_hash, ''), revocation_tx_hash`
 
 	var resp revokeCertResponse

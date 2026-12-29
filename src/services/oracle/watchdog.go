@@ -49,11 +49,12 @@ WHERE state = 'AWAITING_CONFIRMATION'
 
 	// 2) Enforcement Guarantee (MONITOR_ANALYSIS_TIMEOUT): usa confirmedAt (o created_at come fallback),
 	// mai updated_at così nessun PATCH parziale può resettare il bound temporale.
+	// MONITOR_CHECK resta fuori: il certificato può già essere on-chain, lo decide solo la blockchain.
 	const timeoutAnalysisQ = `
 UPDATE jobs
 SET state = 'REJECTED',
 	rejection_reason = $1
-WHERE state IN ('FETCHING', 'ANALYZING', 'AGGREGATING', 'PROVING', 'MONITOR_CHECK')
+WHERE state IN ('FETCHING', 'ANALYZING', 'AGGREGATING', 'PROVING')
 	AND COALESCE(NULLIF(details->>'confirmedAt', '')::timestamptz, created_at) <= $2`
 	deadline := nowUTC.Add(-analysisTimeout)
 	tag2, err := tx.Exec(ctx, timeoutAnalysisQ, reasonAnalysisTimeoutExceeded, deadline)
@@ -82,6 +83,43 @@ WHERE state = 'CERTIFIED'
 		return watchdogSweepResult{}, err
 	}
 	return res, nil
+}
+
+// ListStaleAnchors elenca i job rimasti in MONITOR_CHECK senza aggiornamenti da staleBefore.
+func (s *pgStore) ListStaleAnchors(ctx context.Context, staleBefore time.Time) ([]pendingAnchor, error) {
+	conn, err := s.pool.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	broken := false
+	defer func() { s.pool.release(conn, broken) }()
+
+	const q = `
+SELECT j.job_id, COALESCE(c.cert_hash_sha256, '')
+FROM jobs j
+LEFT JOIN certificates c ON c.job_id = j.job_id
+WHERE j.state = 'MONITOR_CHECK' AND j.updated_at <= $1
+ORDER BY j.updated_at`
+	rows, err := conn.Query(ctx, q, staleBefore.UTC())
+	if err != nil {
+		broken = conn.IsClosed()
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []pendingAnchor
+	for rows.Next() {
+		var item pendingAnchor
+		if err := rows.Scan(&item.JobID, &item.CertHash); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		broken = conn.IsClosed()
+		return nil, err
+	}
+	return out, nil
 }
 
 func runWatchdogSweep(ctx context.Context, store certStore, now time.Time, analysisTimeout time.Duration) (watchdogSweepResult, error) {

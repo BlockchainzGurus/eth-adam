@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
@@ -57,6 +58,52 @@ const certificateRegistryABIJSON = `[
 		],
 		"outputs": [],
 		"stateMutability": "nonpayable"
+	},
+	{
+		"type": "function",
+		"name": "getCertificate",
+		"inputs": [{"name": "certHash", "type": "bytes32"}],
+		"outputs": [{"name": "", "type": "tuple", "components": [
+			{"name": "certHash", "type": "bytes32"},
+			{"name": "sbomHash", "type": "bytes32"},
+			{"name": "commitHash", "type": "bytes32"},
+			{"name": "sourceDigest", "type": "bytes32"},
+			{"name": "issuer", "type": "address"},
+			{"name": "issuedAt", "type": "uint64"},
+			{"name": "expiresAt", "type": "uint64"},
+			{"name": "revoked", "type": "bool"},
+			{"name": "exists", "type": "bool"}
+		]}],
+		"stateMutability": "view"
+	},
+	{
+		"type": "event",
+		"name": "CertificateRegistered",
+		"anonymous": false,
+		"inputs": [
+			{"name": "certHash", "type": "bytes32", "indexed": true},
+			{"name": "sbomHash", "type": "bytes32", "indexed": true},
+			{"name": "commitHash", "type": "bytes32", "indexed": true},
+			{"name": "sourceDigest", "type": "bytes32", "indexed": false},
+			{"name": "issuer", "type": "address", "indexed": false},
+			{"name": "issuedAt", "type": "uint64", "indexed": false},
+			{"name": "expiresAt", "type": "uint64", "indexed": false}
+		]
+	},
+	{
+		"type": "event",
+		"name": "CertificateRevoked",
+		"anonymous": false,
+		"inputs": [
+			{"name": "certHash", "type": "bytes32", "indexed": true},
+			{"name": "revoker", "type": "address", "indexed": true},
+			{"name": "reason", "type": "string", "indexed": false}
+		]
+	},
+	{
+		"type": "error",
+		"name": "CertificateNotFound",
+		"inputs": [{"name": "certHash", "type": "bytes32"}]
 	}
 ]`
 
@@ -75,6 +122,8 @@ type signerAccount struct {
 	mu   sync.Mutex
 	key  *ecdsa.PrivateKey
 	addr common.Address
+	// submissions counts the queued and running ones.
+	submissions atomic.Int32
 }
 
 type besuChainClient struct {
@@ -87,6 +136,7 @@ type besuChainClient struct {
 	rpcTimeout      time.Duration
 	pollInterval    time.Duration
 	txSubmitTimeout time.Duration
+	statusTimeout   time.Duration
 }
 
 func parseHexPrivateKey(name, raw string) (*ecdsa.PrivateKey, common.Address, error) {
@@ -179,6 +229,7 @@ func newBesuChainClient(ctx context.Context, cfg besuConfig) (*besuChainClient, 
 		rpcTimeout:      rpcTimeout,
 		pollInterval:    pollInterval,
 		txSubmitTimeout: txSubmitTimeout,
+		statusTimeout:   statusTimeout,
 	}, nil
 }
 
@@ -365,13 +416,17 @@ func (c *besuChainClient) waitReceiptWithFailover(
 }
 
 func (c *besuChainClient) submitTx(ctx context.Context, signer *signerAccount, calldata []byte) (string, error) {
+	// Counted before the lock, so that CertificateStatus also sees the queued ones.
+	signer.submissions.Add(1)
+	defer signer.submissions.Add(-1)
 	signer.mu.Lock()
 	defer signer.mu.Unlock()
 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	submitCtx, cancel := context.WithTimeout(ctx, c.txSubmitTimeout)
+	// A transaction may be out as soon as the broadcast starts: see it through even if the caller leaves.
+	submitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.txSubmitTimeout)
 	defer cancel()
 
 	chainID, nonce, gasLimit, usedFallback, err := c.prepareWithFailover(submitCtx, signer.addr, calldata)

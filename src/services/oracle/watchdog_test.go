@@ -46,6 +46,16 @@ func TestWatchdogSweepTransitions(t *testing.T) {
 		t.Fatalf("revoke job: %d", rec.Code)
 	}
 
+	// 5) Job in MONITOR_CHECK: l'esito sta sulla blockchain, il watchdog non lo tocca mai.
+	now = base
+	if rec := doJSON(t, mux, http.MethodPost, "/v1/jobs", makeCreatePayload("job_wd_anchor", testUserA, base.Add(15*time.Minute))); rec.Code != http.StatusCreated {
+		t.Fatalf("create anchoring job: %d", rec.Code)
+	}
+	if err := store.TransitionJobInternal(context.Background(), "job_wd_anchor",
+		[]schema.JobState{schema.StateAwaitingConfirmation}, schema.StateMonitorCheck, ""); err != nil {
+		t.Fatalf("move to MONITOR_CHECK: %v", err)
+	}
+
 	// Sweep at base+10m: confirm job not yet expired (15m), analyze job only 4m past confirmedAt (<= 5m).
 	res1, err := runWatchdogSweep(context.Background(), store, base.Add(10*time.Minute), 5*time.Minute)
 	if err != nil {
@@ -99,6 +109,11 @@ func TestWatchdogSweepTransitions(t *testing.T) {
 	dRev, _ := store.GetJobDetail(context.Background(), "job_wd_rev001", testUserA)
 	if dRev.State != schema.StateRevoked {
 		t.Fatalf("REVOKED job must remain absorbing (BSCC), got %s", dRev.State)
+	}
+
+	dAnchor, _ := store.GetJobDetail(context.Background(), "job_wd_anchor", testUserA)
+	if dAnchor.State != schema.StateMonitorCheck {
+		t.Fatalf("MONITOR_CHECK job must be left to reconciliation, got %s", dAnchor.State)
 	}
 
 	// Idempotent re-sweep at same time -> 0, 0, 0.

@@ -347,6 +347,10 @@ func (s *oracleServer) anchorAndFinalize(
 		Attestations:    verified.attestations,
 		VendoredMatches: req.VendoredMatches,
 		IssuedAtStrings: verified.issuedAtStrs,
+		CertHash:        certHash,
+		Doc:             certDoc,
+		CertRawJSON:     certRawBytes,
+		ZKProofPayload:  proofArtifact.ProofBytes,
 	}); err != nil {
 		writeStoreError(w, err, "Impossibile salvare gli artefatti di attestazione.")
 		return
@@ -383,12 +387,9 @@ func (s *oracleServer) anchorAndFinalize(
 	}
 
 	if err := s.store.FinalizeCertification(r.Context(), finalizeCertParams{
-		JobID:          req.Job.JobID,
-		CertHash:       certHash,
-		Doc:            certDoc,
-		CertRawJSON:    certRawBytes,
-		TxHash:         txHash,
-		ZKProofPayload: proofArtifact.ProofBytes,
+		JobID:    req.Job.JobID,
+		CertHash: certHash,
+		TxHash:   txHash,
 	}); err != nil {
 		writeStoreError(w, err, "Impossibile finalizzare il certificato su Certificate DB.")
 		return

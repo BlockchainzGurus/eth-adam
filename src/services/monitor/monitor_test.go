@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
 
@@ -32,6 +32,19 @@ type mockBesuNode struct {
 	calls             int
 	rawTxs            []string
 	mined             map[string]bool
+
+	down         bool
+	hang         chan struct{}
+	pendingAhead uint64
+	records      map[common.Hash]mockRecord
+	logs         []mockLog
+	head         uint64
+	maxLogSpan   uint64
+	callRevert   string
+	callResult   string
+	afterRPC     func(method string)
+	// gate runs before the node state is locked, so it may block one request only.
+	gate func(method string)
 }
 
 func newMockBesuNode() (*mockBesuNode, *httptest.Server) {
@@ -51,15 +64,37 @@ func (n *mockBesuNode) serveRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if n.hang != nil {
+		<-n.hang
+		return
+	}
+
+	if n.gate != nil {
+		n.gate(req.Method)
+	}
+
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.calls++
+	if n.down {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if n.afterRPC != nil {
+		defer n.afterRPC(req.Method)
+	}
 
 	switch req.Method {
 	case "eth_chainId":
 		writeRPCResult(w, req.ID, "0x343a")
 	case "eth_getTransactionCount":
-		writeRPCResult(w, req.ID, fmt.Sprintf("0x%x", n.nonce))
+		n.handleGetNonce(w, req.ID, req.Params)
+	case "eth_call":
+		n.handleCall(w, req.ID, req.Params)
+	case "eth_getLogs":
+		n.handleGetLogs(w, req.ID, req.Params)
+	case "eth_blockNumber":
+		writeRPCResult(w, req.ID, hexutil.EncodeUint64(n.head))
 	case "eth_estimateGas":
 		if n.revertOnEstimate {
 			writeRPCError(w, req.ID, -32000, "execution reverted: InvalidZKProof")
@@ -393,6 +428,9 @@ func TestBesuChainClientSubmitTimeoutReleasesMutex(t *testing.T) {
 }
 
 type fakeChainSubmitter struct {
+	status       schema.MonitorCertificateStatus
+	statusErr    error
+	statusCall   int
 	registerHash string
 	registerErr  error
 	revokeHash   string
@@ -415,6 +453,14 @@ func (f *fakeChainSubmitter) RevokeCertificate(
 ) (string, error) {
 	f.revokeCall++
 	return f.revokeHash, f.revokeErr
+}
+
+func (f *fakeChainSubmitter) CertificateStatus(
+	_ context.Context,
+	_ string,
+) (schema.MonitorCertificateStatus, error) {
+	f.statusCall++
+	return f.status, f.statusErr
 }
 
 func TestMonitorHandlersEnforceAndRevoke(t *testing.T) {
@@ -531,4 +577,49 @@ func TestMonitorHandlersEnforceAndRevoke(t *testing.T) {
 			t.Fatalf("got status=%d calls=%d, want 400 and 0 calls", w.Code, fake.revokeCall)
 		}
 	})
+}
+
+func TestMonitorDecoderIsStrict(t *testing.T) {
+	reqObj, pubKeys, now := setupMonitorFixture(t)
+	enforce, err := json.Marshal(reqObj)
+	if err != nil {
+		t.Fatalf("encode enforce request: %v", err)
+	}
+	revoke, err := json.Marshal(map[string]string{
+		"certHash":  reqObj.CertHashSHA256,
+		"reason":    "Vulnerabilita critica",
+		"revokedBy": "00000000-0000-0000-0000-000000000001",
+	})
+	if err != nil {
+		t.Fatalf("encode revoke request: %v", err)
+	}
+
+	for path, valid := range map[string]string{
+		"/v1/monitor/enforce": string(enforce),
+		"/v1/monitor/revoke":  string(revoke),
+	} {
+		for name, body := range map[string]string{
+			"unknown field":   `{"extra":1,` + valid[1:],
+			"trailing value":  valid + `{}`,
+			"trailing symbol": valid + `}`,
+		} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				fake := &fakeChainSubmitter{}
+				srv := &monitorServer{
+					pubKeys:         pubKeys,
+					analysisTimeout: 5 * time.Minute,
+					chain:           fake,
+					nowFn:           func() time.Time { return now },
+				}
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+				newMonitorMux(false, srv).ServeHTTP(w, r)
+
+				if w.Code != http.StatusBadRequest || fake.registerCall+fake.revokeCall != 0 {
+					t.Fatalf("got status=%d calls=%d, want 400 and 0",
+						w.Code, fake.registerCall+fake.revokeCall)
+				}
+			})
+		}
+	}
 }
