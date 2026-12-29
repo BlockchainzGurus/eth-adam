@@ -6,19 +6,19 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 
 ## 1. Decisioni di tutto il gruppo
 
-- [ ] **Relazione svuotata.** Il commit `fd90bc1` (19/12, "fix: refactoring") ha tolto `03a_abuse_cases.tex`,
+- [x] **Deciso nella chiamata del 29/12.** **Relazione svuotata.** Il commit `fd90bc1` (19/12, "fix: refactoring") ha tolto `03a_abuse_cases.tex`,
       `03b_misuse_cases.tex`, il testo di `04_progettazione.tex`, `ISTRUZIONI.md` e il modello PRISM in `docs/formal/`.
       Era voluto? I capitoli 03a/03b si rigenerano dalla tabella v3 con
       `docs/threat model/generator/gen_tex.py`; il modello PRISM va recuperato dalla storia di git o rifatto (Track 4).
-- [ ] **Gemini e repo privati.** L'obiettivo di Code (tabella v3) dice che il codice dei repo privati non esce dalla
+- [x] **Deciso nella chiamata del 29/12.** **Gemini e repo privati.** L'obiettivo di Code (tabella v3) dice che il codice dei repo privati non esce dalla
       pipeline, ma `llm-analyzer` lo invierebbe a Gemini. Opzioni: (a) backend LLM configurabile, con un modello locale
       compatibile OpenAI per i repo privati e Gemini solo per i pubblici; (b) Gemini per tutti, dichiarato come
       assunzione di fiducia, con un nuovo caso di fuga del codice in tabella. **Dal 28/12 il codice supporta entrambe** e parte
       da (a): i repo privati vanno solo al modello locale, altrimenti `ERROR`. Per (b): `ALLOW_GEMINI_PRIVATE_REPOS=true`.
-- [ ] **Quote gratuite di Gemini.** Con le quote gratuite Google può usare i contenuti inviati per migliorare i prodotti, anche con
+- [x] **Deciso nella chiamata del 29/12.** **Quote gratuite di Gemini.** Con le quote gratuite Google può usare i contenuti inviati per migliorare i prodotti, anche con
       revisori umani; per gli utenti di SEE, Svizzera e Regno Unito i termini applicano le regole dei servizi a pagamento. Rileggere
       i termini prima della demo, decidere quale chiave usare e citarlo in relazione.
-- [ ] **La demo richiede una GPU NVIDIA o un Mac con Metal.** Senza Shieldstral `llm-analyzer` firma sempre `ERROR` e nessun certificato
+- [x] **Deciso nella chiamata del 29/12.** **La demo richiede una GPU NVIDIA o un Mac con Metal.** Senza Shieldstral `llm-analyzer` firma sempre `ERROR` e nessun certificato
       può essere emesso. Decidere su quale computer farla e provarla lì; per i repo privati serve anche un modello locale.
       Misura su CPU (28/12): una finestra di Shieldstral da 28 KiB richiede circa 3 min 45 s, quindi su CPU nel budget passano
       solo circa 12 KiB; sulla GPU servono almeno 3.300 token/s per tenere il limite di 512 KiB. Il modello locale da 3B usato
@@ -30,13 +30,13 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       --limit-mm-per-prompt '{"image":0}' --kv-cache-memory 2147483648 --gpu-memory-utilization 0.83`. **Fatto (29/12):** sono in
       `docker-compose.cuda.yml`; le due opzioni di memoria si cambiano con `GUARDRAIL_GPU_MEMORY_UTILIZATION` e
       `GUARDRAIL_KV_CACHE_MEMORY_BYTES` (`.env.example`). fp8 richiede una GPU dalla serie RTX 20 in poi. Comandi per riprodurre la misura: `docs/development/shieldstral_test.md`.
-- [ ] **Prova ZK: Noir, non zkVM.** Il prof aveva indicato una zkVM; la Track 1 usa un circuito Noir (UltraHonk) per
+- [x] **Deciso nella chiamata del 29/12.** **Prova ZK: Noir, non zkVM.** Il prof aveva indicato una zkVM; la Track 1 usa un circuito Noir (UltraHonk) per
       requisiti hardware più bassi. Dirlo al prof e scriverlo così nella relazione.
 - [x] **Fatto da Gabriele (29/12): storia di `main` riscritta, trailer tolti; ognuno riallinea il clone con `reset --hard origin/main`.** **Commit con `Co-Authored-By: Claude`.** 5 commit del 20/12 fanno comparire Claude tra i contributor. Per
       toglierlo serve riscrivere la storia di `main` (`git filter-repo`) e un force push concordato: tutti fanno push
       prima, poi ognuno riallinea il proprio clone. Per il futuro: `.claude/settings.json` con
       `"attribution": {"commit": "", "pr": ""}`. Se il corso lo chiede, dichiarare l'uso di strumenti di AI in relazione.
-- [ ] **Regole di git.** Niente PR: merge su `main` un branch alla volta. La CI non gira sui branch: lanciarla a mano
+- [x] **Deciso nella chiamata del 29/12.** **Regole di git.** Niente PR: merge su `main` un branch alla volta. La CI non gira sui branch: lanciarla a mano
       (Actions → CI → Run workflow) prima del merge. Commit in formato Conventional Commits, mai `git add .`.
 
 ## 2. Serena (Track 4: oracle, monitor, PRISM)
@@ -46,6 +46,10 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       mentre `attest` è fermo su prova o ancoraggio, la finalizzazione lo riporta a `CERTIFIED`: la garanzia del monitor
       (`EnforceGuarantee`) si aggira. Serve `AND state = 'MONITOR_CHECK'` (o lo stato atteso) con controllo delle righe aggiornate, e una
       decisione su cosa fare del certificato già ancorato on-chain. Trovato leggendo il codice, non riprodotto.
+- [ ] **Ancoraggio del primo job dopo l'avvio (29/12, Serena e Gabriele):** in un giro di `verifier/integration/run.sh` il primo job
+      con tutte le analisi `PASS` è finito con `502` del monitor, `wait transaction receipt: context deadline exceeded`; i due job
+      successivi sono stati certificati. Probabile prima transazione lenta su una catena appena avviata (o nonce): da verificare con i log di
+      monitor e Besu (`IT_KEEP=1` lascia lo stack acceso). Il job è rimasto aperto: è il caso del punto seguente.
 - [ ] **Job fermo dopo un `502` di `attest`.** Da `PROVING` in poi la `PATCH` a `REJECTED` del verifier riceve `409`: se prova o
       ancoraggio falliscono, il job resta aperto fino al watchdog, che scrive "timeout" invece del motivo vero. Dovrebbe chiuderlo l'oracle.
 - [ ] **`HTTP_WRITE_TIMEOUT` dell'oracle (120 s) è minore di prover (75 s) + monitor (65 s):** la risposta di `attest` può perdersi anche
@@ -170,10 +174,10 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       `dast-analyzer`, `/tmp` più grandi.
 - [x] **LLM (28/12):** `llm-analyzer` completo e provato con modelli locali su CPU. Supporta Python, JavaScript, TypeScript e Bash; ogni
       altro sorgente dà `ERROR`.
-- [ ] **LLM, da provare:** una chiamata vera a Gemini (i tempi di Shieldstral su GPU sono misurati, §1).
+- [x] **LLM con Gemini vero (29/12):** funziona dopo due correzioni (schema accettato da Gemini, `503` del modello come errore temporaneo).
 - [x] **Verifier parte 2 (29/12):** pipeline completa fino a `POST /v1/oracle/attest`, sync delle versioni, visibilità del repo letta da
       GitHub. Provata in Compose con i servizi veri (`src/services/verifier/integration/run.sh`): senza GPU il job finisce in
       `REJECTED` perché l'LLM dà `ERROR`, come previsto.
-- [ ] **Giro `CERTIFIED`, da provare con la GPU accesa:** è l'unico che esercita prova Noir, ancoraggio e `FinalizeCertification`.
-      Comandi in `src/services/verifier/NOTES-track3.md`.
+- [x] **Giro `CERTIFIED` provato (29/12):** con Gemini e Shieldstral sulla RTX, `verifier/integration/run.sh` con `IT_GPU=1` ha emesso
+      i primi certificati (prova Noir e ancoraggio su Besu, circa 55 s per job). Comandi in `src/services/verifier/NOTES-track3.md`.
 - [ ] **Relazione:** aggiornare la parte sul verifier in `05_implementazione.tex`. **Repository demo** su GitHub ancora da creare.
