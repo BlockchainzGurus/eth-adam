@@ -1,9 +1,10 @@
 <script lang="ts">
   import { PUBLIC_BESU_RPC_URL, PUBLIC_REGISTRY_ADDRESS } from '$app/env/public';
-  import { isAddress, type Address } from 'viem';
+  import { isAddress, zeroAddress, type Address } from 'viem';
   import {
     downloadCertificate,
     downloadCertificateSBOM,
+    getCertificateMetadata,
     lookupCertificate,
     type CertificateSummary
   } from '../api/client';
@@ -13,48 +14,83 @@
 
   let repoUrl = $state('');
   let commitSha = $state('');
+  let certHash = $state('');
   let summary = $state<CertificateSummary | null>(null);
   let assessment = $state<VerificationAssessment | null>(null);
+  // I byte che hanno superato la verifica: i download salvano questi, senza riscaricarli.
+  let verified = $state.raw<{ certificate: Uint8Array; sbom: Uint8Array } | null>(null);
   let busy = $state(false);
   let error = $state('');
   let message = $state('');
 
-  async function search(event: SubmitEvent): Promise<void> {
-    event.preventDefault();
-    busy = true;
+  // Le risposte di una ricerca ormai abbandonata vengono scartate.
+  let generation = 0;
+
+  function reset(): void {
+    generation += 1;
+    summary = null;
+    assessment = null;
+    verified = null;
+    busy = false;
     error = '';
     message = '';
-    assessment = null;
+  }
+
+  async function search(event: SubmitEvent, find: () => Promise<CertificateSummary>): Promise<void> {
+    event.preventDefault();
+    reset();
+    const current = generation;
+    busy = true;
     try {
-      const normalizedSha = commitSha.trim().toLowerCase();
-      if (!/^[0-9a-f]{40}$/.test(normalizedSha)) {
-        throw new Error('Inserisci un commit SHA di 40 caratteri esadecimali');
-      }
-      summary = await lookupCertificate(repoUrl.trim(), normalizedSha);
+      const found = await find();
+      if (current !== generation) return;
+      summary = found;
       message = 'Metadati trovati. Esegui la verifica on-chain obbligatoria prima di fidarti del certificato.';
     } catch (err) {
-      summary = null;
-      error = errorText(err);
+      if (current === generation) error = errorText(err);
     } finally {
-      busy = false;
+      if (current === generation) busy = false;
     }
   }
 
+  async function findByCommit(): Promise<CertificateSummary> {
+    const normalizedSha = commitSha.trim().toLowerCase();
+    if (!/^[0-9a-f]{40}$/.test(normalizedSha)) {
+      throw new Error('Inserisci un commit SHA di 40 caratteri esadecimali');
+    }
+    return lookupCertificate(repoUrl.trim(), normalizedSha);
+  }
+
+  async function findByHash(): Promise<CertificateSummary> {
+    const requested = certHash.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(requested)) {
+      throw new Error('Inserisci un certHash di 64 caratteri esadecimali');
+    }
+    const found = await getCertificateMetadata(requested);
+    if (found.certHashSha256 !== requested) {
+      throw new Error('I metadati ricevuti non corrispondono al certHash richiesto.');
+    }
+    return found;
+  }
+
   async function verify(): Promise<void> {
-    if (!summary) return;
+    const target = summary;
+    if (!target) return;
+    const current = generation;
     busy = true;
     error = '';
     message = '';
     assessment = null;
+    verified = null;
     try {
       const registry = PUBLIC_REGISTRY_ADDRESS;
-      if (!registry || !isAddress(registry)) {
-        throw new Error('PUBLIC_REGISTRY_ADDRESS non configurato o non valido');
+      if (!registry || !isAddress(registry) || registry === zeroAddress) {
+        throw new Error('Registro dei certificati non configurato.');
       }
       const rpcUrl = PUBLIC_BESU_RPC_URL || '/rpc';
       const [certificate, sbom] = await Promise.all([
-        downloadCertificate(summary.certHashSha256),
-        downloadCertificateSBOM(summary.certHashSha256)
+        downloadCertificate(target.certHashSha256),
+        downloadCertificateSBOM(target.certHashSha256)
       ]);
       const result = await verifyArtifactsOnChain({
         rpcUrl,
@@ -62,26 +98,39 @@
         certificateBytes: certificate.bytes,
         sbomBytes: sbom.bytes
       });
-      assessment = assessCertificate(summary, result, certificate.contentSha256, sbom.contentSha256);
+      if (current !== generation) return;
+      assessment = assessCertificate(target, result, certificate.contentSha256, sbom.contentSha256);
+      if (assessment.valid) verified = { certificate: certificate.bytes, sbom: sbom.bytes };
       message = assessment.valid
         ? 'Verifica on-chain completata: certificato valido, non revocato e non scaduto.'
         : 'Verifica on-chain fallita: consulta i motivi riportati sotto.';
     } catch (err) {
-      error = errorText(err);
+      if (current === generation) error = errorText(err);
     } finally {
-      busy = false;
+      if (current === generation) busy = false;
     }
+  }
+
+  // `hash` è calcolato qui sui byte verificati, quindi è un nome di file sicuro.
+  function save(bytes: Uint8Array, prefix: 'certificate' | 'sbom', hash: string): void {
+    const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${prefix}-${hash.slice(2)}.json`;
+    link.click();
+    // Il rilascio immediato può precedere l'avvio del download.
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 </script>
 
 <section aria-labelledby="requester-heading">
   <h2 id="requester-heading">Ricerca Requester</h2>
-  <p>Inserisci il repository e il commit ricevuti fuori banda. Il lookup restituisce metadati, non una validità automatica.</p>
+  <p>Inserisci il repository e il commit, oppure il certHash, ricevuti fuori banda. Il lookup restituisce metadati, non una validità automatica.</p>
 
-  <form onsubmit={search}>
+  <form onsubmit={(event) => search(event, findByCommit)}>
     <div class="field">
       <label for="requester-repo">URL repository GitHub</label>
-      <input id="requester-repo" type="url" bind:value={repoUrl} required />
+      <input id="requester-repo" type="url" bind:value={repoUrl} oninput={reset} required />
     </div>
     <div class="field">
       <label for="requester-commit">Commit SHA</label>
@@ -89,6 +138,7 @@
       <input
         id="requester-commit"
         bind:value={commitSha}
+        oninput={reset}
         pattern={'[0-9a-fA-F]{40}'}
         minlength="40"
         maxlength="40"
@@ -96,6 +146,14 @@
       />
     </div>
     <button type="submit" disabled={busy}>Cerca certificato</button>
+  </form>
+
+  <form onsubmit={(event) => search(event, findByHash)}>
+    <div class="field">
+      <label for="requester-hash">certHash del certificato</label>
+      <input id="requester-hash" bind:value={certHash} oninput={reset} required />
+    </div>
+    <button type="submit" disabled={busy}>Cerca per certHash</button>
   </form>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -135,6 +193,18 @@
       </dl>
       <p><code>certHash locale: {assessment.result.localCertHash}</code></p>
       <p><code>SBOM hash locale: {assessment.result.localSbomHash}</code></p>
+      {#if verified}
+        {const files = $derived(verified)}
+        {const result = $derived(assessment.result)}
+        <div class="downloads">
+          <button type="button" onclick={() => save(files.certificate, 'certificate', result.localCertHash)}>
+            Scarica certificato
+          </button>
+          <button type="button" onclick={() => save(files.sbom, 'sbom', result.localSbomHash)}>
+            Scarica SBOM
+          </button>
+        </div>
+      {/if}
     </article>
   {/if}
 </section>
@@ -172,6 +242,16 @@
   button:disabled {
     cursor: wait;
     opacity: 0.65;
+  }
+
+  form + form {
+    margin-top: 1.25rem;
+  }
+
+  .downloads {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
   }
 
   .metadata,
