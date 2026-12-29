@@ -34,10 +34,18 @@ const jobSummary = {
   createdAt: prepared.committedAt
 };
 
+interface JobMock {
+  // Dettagli restituiti in ordine dalle GET del job; l'ultimo si ripete.
+  details?: Record<string, unknown>[];
+  detailRequests?: number;
+  pages?: Record<string, unknown>;
+}
+
 async function mockDeveloperApi(
   page: Page,
   requests: { prepare?: unknown; confirm?: unknown; cancel?: unknown },
-  requireLogin = false
+  requireLogin = false,
+  jobs: JobMock = {}
 ): Promise<void> {
   let authenticated = !requireLogin;
   await page.route('**/api/v1/**', async (route) => {
@@ -58,6 +66,26 @@ async function mockDeveloperApi(
     }
     if (request.method() === 'GET' && path === '/api/v1/notifications') {
       return json({ items: [] });
+    }
+    if (request.method() === 'GET' && path === '/api/v1/jobs') {
+      const cursor = new URL(request.url()).searchParams.get('cursor') ?? '';
+      return json(jobs.pages?.[cursor] ?? { items: [] });
+    }
+    if (request.method() === 'GET' && path === `/api/v1/jobs/${prepared.jobId}`) {
+      const details = jobs.details ?? [jobSummary];
+      const index = jobs.detailRequests ?? 0;
+      jobs.detailRequests = index + 1;
+      const detail = details[Math.min(index, details.length - 1)];
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Retry-After': '1' },
+        body: JSON.stringify(detail)
+      });
+    }
+    if (request.method() === 'POST' && path === '/api/v1/auth/logout') {
+      authenticated = false;
+      return route.fulfill({ status: 204 });
     }
     if (request.method() === 'POST' && path === '/api/v1/jobs/prepare') {
       requests.prepare = request.postDataJSON();
@@ -116,4 +144,88 @@ test('login password non impone la lunghezza di registrazione', async ({ page })
   await page.getByRole('button', { name: 'Accedi con password' }).click();
   await expect(page.getByText('Sessione attiva')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Dashboard Developer' })).toBeVisible();
+});
+
+async function prepareAndConfirm(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('URL Repository GitHub').fill(prepared.canonicalRepoUrl);
+  await page.getByRole('button', { name: 'Verifica Metadati Pre-Analisi' }).click();
+  await page.getByRole('button', { name: 'Conferma e avvia analisi' }).click();
+}
+
+const jobsPanel = (page: Page) => page.getByRole('region', { name: 'I tuoi job' });
+
+test('il job confermato avanza fino a CERTIFIED', async ({ page }) => {
+  const analyzing = { ...jobSummary, state: 'ANALYZING' };
+  const certified = {
+    ...jobSummary,
+    state: 'CERTIFIED',
+    certHashSha256: 'a'.repeat(64),
+    analyzers: [{ kind: 'SAST', verdict: 'PASS', engineVersion: '1.0' }],
+    cveFindings: [{ vulnerabilityId: 'CVE-2026-0001', packageName: 'flask', installedVersion: '1.0', fixedVersion: '2.0', severity: 'LOW' }],
+    unpinnedDependencies: [{ manifestPath: 'requirements.txt', package: 'requests', specifier: '>=2' }]
+  };
+  const jobs: JobMock = { details: [analyzing, analyzing, certified] };
+  await mockDeveloperApi(page, {}, false, jobs);
+  await prepareAndConfirm(page);
+
+  const panel = jobsPanel(page);
+  await expect(panel.getByText('ANALYZING', { exact: true })).toBeVisible();
+  await expect(panel.getByText('in corso…')).toBeVisible();
+  await expect(panel.getByText('CERTIFIED', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('status')).toHaveText('Job owner/repo: CERTIFIED.');
+
+  await panel.getByRole('button', { name: 'Dettagli' }).press('Enter');
+  await expect(panel.getByText('SAST: PASS')).toBeVisible();
+  await expect(panel.getByText('CVE-2026-0001')).toBeVisible();
+  await expect(panel.getByText('requests>=2')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Nascondi dettagli' })).toHaveAttribute('aria-expanded', 'true');
+
+  // Stato finale: nessun'altra richiesta.
+  const requests = jobs.detailRequests;
+  await page.waitForTimeout(1500);
+  expect(jobs.detailRequests).toBe(requests);
+});
+
+test('un job rifiutato mostra il motivo come testo semplice', async ({ page }) => {
+  const reason = 'Analyzer SAST verdict is FAIL <img src=x onerror=alert(1)>';
+  const jobs: JobMock = { details: [{ ...jobSummary, state: 'REJECTED', rejectionReason: reason }] };
+  await mockDeveloperApi(page, {}, false, jobs);
+  await prepareAndConfirm(page);
+
+  const panel = jobsPanel(page);
+  await expect(panel.getByText('REJECTED', { exact: true })).toBeVisible();
+  await expect(panel.getByText(reason)).toBeVisible();
+  await expect(panel.locator('img')).toHaveCount(0);
+});
+
+test('l\'elenco carica le pagine successive e i dettagli di un job passato', async ({ page }) => {
+  const rejected = { ...jobSummary, state: 'REJECTED' };
+  const older = { ...jobSummary, jobId: 'job-older', repo: 'older', state: 'EXPIRED' };
+  const jobs: JobMock = {
+    pages: { '': { items: [rejected], nextCursor: 'page-2' }, 'page-2': { items: [older] } },
+    details: [{ ...rejected, rejectionReason: 'Motivo storico' }]
+  };
+  await mockDeveloperApi(page, {}, false, jobs);
+  await page.goto('/');
+
+  const panel = jobsPanel(page);
+  await panel.getByRole('button', { name: 'Carica altri' }).click();
+  await expect(panel.getByRole('heading', { name: 'owner/older' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Carica altri' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Dettagli' }).first().click();
+  await expect(panel.getByText('Motivo storico')).toBeVisible();
+});
+
+test('il logout ferma il polling', async ({ page }) => {
+  const jobs: JobMock = { details: [{ ...jobSummary, state: 'ANALYZING' }] };
+  await mockDeveloperApi(page, {}, false, jobs);
+  await prepareAndConfirm(page);
+  await expect.poll(() => jobs.detailRequests ?? 0).toBeGreaterThan(1);
+
+  await page.getByRole('button', { name: 'Esci' }).click();
+  await expect(page.getByRole('heading', { name: 'Accesso' })).toBeVisible();
+  const requests = jobs.detailRequests;
+  await page.waitForTimeout(2500);
+  expect(jobs.detailRequests).toBe(requests);
 });

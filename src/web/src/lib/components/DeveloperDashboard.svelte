@@ -7,6 +7,7 @@
     type CertificateSummary,
     type DeveloperNotification
   } from '../api/client';
+  import { errorText } from '../api/errors';
 
   let certificates = $state<CertificateSummary[]>([]);
   let notifications = $state<DeveloperNotification[]>([]);
@@ -14,10 +15,6 @@
   let error = $state('');
   let acknowledging = $state<string | null>(null);
   let unread = $derived(notifications.filter((notification) => !notification.read));
-
-  function errorText(err: unknown): string {
-    return err instanceof Error ? err.message : 'Errore durante il caricamento della dashboard';
-  }
 
   async function load(): Promise<void> {
     loading = true;

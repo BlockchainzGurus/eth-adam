@@ -15,7 +15,9 @@
     type PrepareJobResult,
     type UserProfile
   } from '../lib/api/client';
+  import { errorText } from '../lib/api/errors';
   import DeveloperDashboard from '../lib/components/DeveloperDashboard.svelte';
+  import JobsPanel from '../lib/components/JobsPanel.svelte';
   import RequesterView from '../lib/components/RequesterView.svelte';
 
   let user = $state<UserProfile | null>(null);
@@ -37,10 +39,7 @@
   let githubToken = $state('');
   let dastEntrypoint = $state('');
   let prepared = $state<PrepareJobResult | null>(null);
-
-  function errorText(err: unknown): string {
-    return err instanceof Error ? err.message : 'Errore imprevisto';
-  }
+  let jobsPanel = $state<ReturnType<typeof JobsPanel>>();
 
   async function perform(action: () => Promise<void>): Promise<void> {
     busy = true;
@@ -137,6 +136,7 @@
         dastEntrypoint
       );
       message = `Analisi avviata per il job ${result.jobId} (${result.state}).`;
+      jobsPanel?.track(result);
       prepared = null;
       // Il PAT non viene mantenuto dopo il dispatch: per un nuovo job va
       // reinserito deliberatamente dall'utente.
@@ -150,6 +150,7 @@
       if (!prepared) return;
       const result = await cancelJob(prepared.jobId);
       message = `Job ${result.jobId} annullato (${result.state}).`;
+      jobsPanel?.track(result);
       prepared = null;
       githubToken = '';
       dastEntrypoint = '';
@@ -310,6 +311,7 @@
         </div>
       {/if}
     </section>
+    <JobsPanel bind:this={jobsPanel} />
   {:else}
     <RequesterView />
   {/if}

@@ -7,6 +7,7 @@
     lookupCertificate,
     type CertificateSummary
   } from '../api/client';
+  import { errorText } from '../api/errors';
   import { verifyArtifactsOnChain } from '../blockchain/verify';
   import { assessCertificate, type VerificationAssessment } from '../blockchain/assessment';
 
@@ -17,10 +18,6 @@
   let busy = $state(false);
   let error = $state('');
   let message = $state('');
-
-  function errorText(err: unknown): string {
-    return err instanceof Error ? err.message : 'Errore imprevisto';
-  }
 
   async function search(event: SubmitEvent): Promise<void> {
     event.preventDefault();
