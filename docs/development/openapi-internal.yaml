@@ -517,6 +517,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "502":
           $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   # ============================================================================
   # 3.4 - 3.6 Analyzers: SAST, DAST, dast-target, LLM
@@ -552,6 +554,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "502":
           $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/analyze/dast:
     post:
@@ -1759,7 +1763,7 @@ components:
           type: string
         engineVersion:
           type: string
-          description: Presente sui 4 motori di analisi
+          description: Presente sui 4 motori di analisi; `llm-analyzer` lo omette finché il modello non ha risposto una volta
         rulesetHash:
           $ref: "#/components/schemas/SHA256Hex"
           description: Presente sui 4 motori di analisi
@@ -2117,6 +2121,7 @@ components:
           type: string
         details:
           type: object
+          description: "`confirmedAt` è scritto da `oracle` alla transizione verso `FETCHING`; un valore mandato dal client è ignorato"
           additionalProperties: true
 
     AnalysisJob:

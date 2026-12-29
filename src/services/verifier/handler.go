@@ -283,6 +283,7 @@ func (v *verifier) confirm(w http.ResponseWriter, r *http.Request) (int, any, er
 	if err := v.reserve(jobID); err != nil {
 		return 0, nil, err
 	}
+	confirmedAt := v.now() // just before the time that oracle records for its watchdog
 	if err := v.update(r.Context(), jobID, updateJobRequest{State: schema.StateFetching}); err != nil {
 		v.release(jobID)
 		return 0, nil, err
@@ -290,7 +291,7 @@ func (v *verifier) confirm(w http.ResponseWriter, r *http.Request) (int, any, er
 	job.State = schema.StateFetching
 	requestID, _ := r.Context().Value(requestIDKey{}).(string)
 	started = true
-	v.start(job, req.GitHubToken, req.DASTEntrypoint, requestID)
+	v.start(job, req.GitHubToken, req.DASTEntrypoint, requestID, confirmedAt)
 	return http.StatusAccepted, summarise(job, schema.StateFetching), nil
 }
 

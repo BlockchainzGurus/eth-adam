@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,11 +203,15 @@ type fakeOracle struct {
 	fail     map[string]int // status forced for "METHOD" or "PATCH <state>"
 	failures int            // how many times fail applies; 0 means always
 	states   []schema.JobState
+	attests  []int             // status of the next calls to attest; when empty, the verdicts decide
+	attested []json.RawMessage // bodies received by attest
+	details  map[string]any
+	synced   []map[string]string
 }
 
 func newFakeOracle(t *testing.T) *fakeOracle {
 	expires := time.Now().Add(10 * time.Minute)
-	o := &fakeOracle{fail: map[string]int{}, job: schema.AnalysisJob{
+	o := &fakeOracle{fail: map[string]int{}, details: map[string]any{}, job: schema.AnalysisJob{
 		JobID: testJob, UserID: testUser, CanonicalRepoURL: "https://github.com/Owner/Repo", Owner: "Owner", Repo: "Repo",
 		CommitSHA: testSHA, State: schema.StateAwaitingConfirmation, ConfirmationExpiresAt: &expires, CreatedAt: time.Now().UTC(),
 	}}
@@ -231,6 +236,13 @@ func (o *fakeOracle) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch {
+	case r.URL.Path == "/v1/oracle/attest":
+		o.attest(w, body)
+	case r.URL.Path == "/v1/oracle/analyzers/sync":
+		var req struct{ Analyzers []map[string]string }
+		_ = json.Unmarshal([]byte(body), &req)
+		o.synced = req.Analyzers
+		writeJSON(w, 200, map[string]int{"updated": len(req.Analyzers), "notificationsCreated": 0})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/jobs":
 		patch.State = schema.StateAwaitingConfirmation
 		writeJSON(w, 201, patch)
@@ -242,7 +254,13 @@ func (o *fakeOracle) serve(w http.ResponseWriter, r *http.Request) {
 		detail := o.job
 		detail.UserID = "" // JobDetail does not carry it
 		writeJSON(w, 200, detail)
+	case r.Method == http.MethodPatch && slices.Contains([]schema.JobState{schema.StateRejected, schema.StateCertified,
+		schema.StateProving, schema.StateMonitorCheck}, o.job.State):
+		w.WriteHeader(409) // as canTransitionJobState of oracle
 	case r.Method == http.MethodPatch:
+		var detail struct{ Details map[string]any }
+		_ = json.Unmarshal([]byte(body), &detail)
+		maps.Copy(o.details, detail.Details)
 		o.job.State = patch.State
 		o.states = append(o.states, patch.State)
 		if patch.SourceDigestSHA256 != "" {
@@ -251,6 +269,35 @@ func (o *fakeOracle) serve(w http.ResponseWriter, r *http.Request) {
 		o.job.RejectionReason = patch.RejectionReason
 		writeJSON(w, 200, o.job)
 	}
+}
+
+// attest answers like oracle: REJECTED unless every verdict is PASS.
+func (o *fakeOracle) attest(w http.ResponseWriter, body string) {
+	o.attested = append(o.attested, json.RawMessage(body))
+	if len(o.attests) > 0 {
+		code := o.attests[0]
+		o.attests = o.attests[1:]
+		if code == http.StatusBadGateway {
+			o.job.State = schema.StateProving
+		}
+		w.WriteHeader(code)
+		return
+	}
+	var req struct {
+		SBOM         schema.SBOMDocument
+		Attestations []schema.AnalyzerAttestation
+	}
+	_ = json.Unmarshal([]byte(body), &req)
+	o.job.State = schema.StateCertified
+	if req.SBOM.SBOMVerdict != schema.VerdictPass {
+		o.job.State, o.job.RejectionReason = schema.StateRejected, "SBOM"
+	}
+	for _, a := range req.Attestations {
+		if a.Verdict != schema.VerdictPass && o.job.State == schema.StateCertified {
+			o.job.State, o.job.RejectionReason = schema.StateRejected, string(a.Kind)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"jobId": o.job.JobID, "state": o.job.State, "rejectionReason": o.job.RejectionReason})
 }
 
 func (o *fakeOracle) snapshot() (schema.AnalysisJob, []schema.JobState) {
@@ -263,6 +310,7 @@ type env struct {
 	v      *verifier
 	gh     *fakeGitHub
 	oracle *fakeOracle
+	an     *fakeAnalyzers
 	h      http.Handler
 	logs   *syncBuffer
 }
@@ -298,10 +346,13 @@ func newEnv(t *testing.T, files map[string]string) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := newVerifier(client, &oracleClient{base: or.srv.URL, http: httpClient}, t.TempDir(), 2, 15*time.Minute)
+	an := newFakeAnalyzers(t)
+	analyzers := newAnalyzerClient(httpClient, func(string, string) string { return an.srv.URL })
+	analyzers.pause = time.Millisecond
+	v := newVerifier(client, &oracleClient{base: or.srv.URL, http: httpClient}, analyzers, t.TempDir(), 2, 15*time.Minute, 5*time.Minute)
 	v.retryDelay = time.Millisecond
 	t.Cleanup(func() { v.shutdown(5 * time.Second) })
-	return &env{v: v, gh: gh, oracle: or, h: v.routes(false), logs: logs}
+	return &env{v: v, gh: gh, oracle: or, an: an, h: v.routes(false), logs: logs}
 }
 
 func (e *env) post(path, body string) *httptest.ResponseRecorder {

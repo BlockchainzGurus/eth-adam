@@ -55,10 +55,10 @@ func TestConfirmBuildsVerifiedSnapshot(t *testing.T) {
 	}
 }
 
-func TestDefaultPipelineRejects(t *testing.T) {
+func TestDefaultPipelineCertifies(t *testing.T) {
 	e := newEnv(t, sampleFiles)
 	job := e.confirmAndWait(t)
-	if job.State != schema.StateRejected || job.RejectionReason != reasonNoPipeline || job.SourceDigestSHA256 == "" {
+	if job.State != schema.StateCertified || job.SourceDigestSHA256 == "" {
 		t.Errorf("job %+v", job)
 	}
 	e.assertClean(t)
@@ -179,15 +179,18 @@ func TestFetchTimeoutAndShutdown(t *testing.T) {
 }
 
 func TestRejectionIsRetried(t *testing.T) {
+	refuse := func(context.Context, snapshotJob) error { return errBadAttestation }
 	e := newEnv(t, sampleFiles)
+	e.v.pipeline = refuse
 	e.oracle.fail["PATCH REJECTED"], e.oracle.failures = 503, 2
 	if job := e.confirmAndWait(t); job.State != schema.StateRejected {
 		t.Errorf("state %s", job.State)
 	}
 	e = newEnv(t, sampleFiles)
+	e.v.pipeline = refuse
 	e.oracle.fail["PATCH REJECTED"] = 500
 	e.confirmAndWait(t)
-	if n := strings.Count(e.logs.String(), "record rejection"); n != 3 {
+	if n := strings.Count(e.logs.String(), "record REJECTED"); n != 3 {
 		t.Errorf("%d attempts", n)
 	}
 	e.assertClean(t)

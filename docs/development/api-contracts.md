@@ -120,8 +120,9 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 - **`POST /v1/jobs/{jobId}/confirm`**
   - Request: `{ "userId": "...", "confirmedCommitSha": "<40-hex>", "githubToken": "<opzionale, solo RAM>", "dastEntrypoint": "<opzionale>" }`
   - Legge il job da `oracle GET /v1/jobs/{jobId}`, verifica `state == AWAITING_CONFIRMATION`, `commitSha == confirmedCommitSha`, `now < confirmationExpiresAt` e ownership `userId`.
-  - Aggiorna stato via `oracle PATCH /v1/jobs/{jobId}` (`FETCHING` -> `ANALYZING` -> `AGGREGATING` -> ...).
-  - Avvia in background: download dello snapshot (vedi *Snapshot e `sourceDigest`* sotto), token azzerato dalla RAM, calcolo `sourceDigestSHA256`, esecuzione parallela `sbom-gen` + `sast-analyzer` + `dast-analyzer`, quindi esecuzione sequenziale `llm-analyzer` con `SASTFindings` + `CodeFiles`, inoltro a `oracle POST /v1/oracle/attest`, e rimozione finale garantita di `/work/shared-snapshots/<jobId>` (oltre a cleanup allo startup dei residui orfani).
+  - Aggiorna stato via `oracle PATCH /v1/jobs/{jobId}` (`FETCHING` -> `ANALYZING` -> `AGGREGATING`, oppure `REJECTED`; da `PROVING` in poi lo stato lo cambia solo `oracle`). Con `AGGREGATING` manda `details.injectionDetected`. L'istante della conferma (`details.confirmedAt`) lo scrive `oracle`, non il `verifier`.
+  - Avvia in background: lettura della visibilità del repository (`GET /repos/{owner}/{repo}`; campo assente o errore -> `private`), download dello snapshot (vedi *Snapshot e `sourceDigest`* sotto), token azzerato dalla RAM, calcolo `sourceDigestSHA256`, esecuzione parallela `sbom-gen` + `sast-analyzer` + `dast-analyzer`; `llm-analyzer` parte appena finiscono SBOM e SAST, senza attendere la DAST, con `sastAttestation`, `sastRawReportJson` e tutti i file `source: true` del report SAST. Un `FAIL` o un `ERROR` non ferma le altre analisi. Se tutte le attestazioni arrivano, il `verifier` ne controlla `jobId`, `commitSha`, `sourceDigest`, `kind` e hash del report e le inoltra senza modifiche a `oracle POST /v1/oracle/attest` (anche con `FAIL`/`ERROR`: il rifiuto lo registra `oracle`); se ne manca una, il job va in `REJECTED`. Segue la rimozione finale garantita di `/work/shared-snapshots/<jobId>` (oltre a cleanup allo startup dei residui orfani).
+  - Tutto si chiude 15 s prima di `MONITOR_ANALYSIS_TIMEOUT` (stesso valore di `oracle` e `monitor`), contato dalla conferma. Gli analizzatori si ritentano su `502`/`503` (al massimo 4 tentativi, rispettando `Retry-After`); `attest` solo su `503`, mai su `502`, che può arrivare dopo una prova o un ancoraggio già tentati.
   - Response `202`: `JobSummary` con `state: "FETCHING"`.
   - **Snapshot e `sourceDigest` (`AC-INT-CODE-02`)** — requisito della Track del `verifier`; l'immagine è `distroless` (niente `git`) e il volume `/work/shared-snapshots` è reso scrivibile all'utente `65532` dal job one-shot `snapshots-init`:
     1. **Download in Go puro** del tarball HTTPS del commit (`GET /repos/{owner}/{repo}/tarball/{commitSha}`, stesse credenziali del PAT per i repo privati) con `archive/tar` + `compress/gzip`, limiti anti zip-bomb (byte, numero di file, profondità) e anti path-traversal, in `/work/shared-snapshots/<jobId>`. Nessun hook, submodule o LFS: non c'è `git`.
@@ -134,6 +135,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
 ### 3.3 `sbom-gen` (`:8443`, rete `verifier-net`, caller ammessi: `verifier`)
 - **Timeout**: `150s` (`HTTP_WRITE_TIMEOUT=150s`) | **Max Body**: `64 KiB` | **Snapshot**: `/work/shared-snapshots/<jobId>` (`RO`)
 - **Pipeline a 3 passaggi**: (1) validazione pre-flight manifest/lockfile (`MC-CLU-SBOM-01` -> `unpinnedDependencies`); (2) generazione CycloneDX 1.6 canonico + rilevamento hash vendored code (`AC-INT-SBOM-01`); (3) scansione offline CVE con Trivy (`--skip-db-update --offline-scan` -> `cveFindings`).
+- **`GET /healthz`**: riporta anche `engineVersion` e `rulesetHash`, letti dal `verifier` per il sync delle versioni (§3.8).
 - **`POST /v1/sbom/generate`**
   - Request: `{ "jobId": "...", "snapshotPath": "/work/shared-snapshots/<jobId>", "commitSha": "<40-hex>", "sourceDigestSha256": "<64-hex>" }`
   - Response `200`:
@@ -156,6 +158,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
       ]
     }
     ```
+  - Una generazione alla volta: con la coda esaurita risponde `503`, da ritentare.
   - Regola sicurezza (`AC-INT-SBOM-01`, `MC-CLU-SBOM-01`): `vendoredCodeDetected == true` viene registrato nella SBOM, nel `CertificateDocument` e nei metadati/contesto LLM come avviso esplicito senza bloccare da solo la certificazione; dipendenze non pinnate prive di lockfile o CVE `HIGH`/`CRITICAL` producono invece `sbomVerdict: "FAIL"` (bloccante sia in `oracle` sia in `monitor`).
 
 ### 3.4 `sast-analyzer` (`:8443`, rete `verifier-net`, container analisi `--network=none`, caller ammessi: `verifier`)
@@ -316,7 +319,7 @@ Workspace Rust `src/services/{zk-common,zk-prover,zk-notary}` (edition 2024, Rus
 - **Timeout**: `120s` (`HTTP_WRITE_TIMEOUT=120s`) | **Max Body**: `10 MiB` (contiene SBOM CycloneDX)
 - **Gestione ciclo di vita `jobs` su `certificate-db`** (unico servizio con accesso a `certificate-db`):
   - `POST /v1/jobs` (caller: `verifier`) -> inserisce job in `AWAITING_CONFIRMATION` con `confirmation_expires_at`.
-  - `PATCH /v1/jobs/{jobId}` (caller: `verifier`) -> aggiorna `state`, `source_digest_sha256`, `rejection_reason`, `details` (riepiloghi parziali).
+  - `PATCH /v1/jobs/{jobId}` (caller: `verifier`) -> aggiorna `state`, `source_digest_sha256`, `rejection_reason`, `details` (riepiloghi parziali). `details.confirmedAt` lo scrive `oracle` alla transizione verso `FETCHING`: un valore mandato dal client è ignorato.
   - `GET /v1/jobs` (caller: `gateway`) -> lista paginata a cursore per `userId` (`limit`, `cursor`, `state`).
   - `GET /v1/jobs/{jobId}` (caller: `gateway`, `verifier`) -> restituisce `JobDetail` (inclusi `sbomVerdict`, `unpinnedDependencies`, `cveFindings`).
 - **`POST /v1/oracle/attest`** (caller: `verifier`)
@@ -337,7 +340,7 @@ Workspace Rust `src/services/{zk-common,zk-prover,zk-notary}` (edition 2024, Rus
   - `POST /v1/certificates/{certHash}/revoke` -> verifica ownership `userId` sul job associato -> chiama `monitor /v1/monitor/revoke` -> aggiorna su `certificate-db` `certificates` (`revoked = true`, `revoked_at`, `revocation_reason`, `revocation_tx_hash`, `revoked_by`) e `jobs.state = 'REVOKED'`.
 - **Background Watchdog / Reaper**: `oracle` esegue un ticker periodico su `certificate-db` per transizionare in `REJECTED` i job rimasti in `AWAITING_CONFIRMATION` oltre `CONFIRMATION_TTL`, applicare `EnforceGuarantee` (`MONITOR_ANALYSIS_TIMEOUT`) sui job non terminali scaduti e marcare `CERTIFIED -> EXPIRED` quando `NOW() >= expires_at` (durata massima **90 giorni**).
 - **Endpoint aggiuntivi `oracle` (Fase 0)**:
-  - `POST /v1/oracle/analyzers/sync` (caller: `verifier`): riceve `[{ kind, engineVersion, rulesetHash }]` raccolti dai 4 analizzatori su `verifier-net`, aggiorna `analyzer_versions`, marca off-chain `certificates.needs_reverification = TRUE` + `reverification_reason` sui certificati attivi senza alterare `raw_json` né revocare on-chain, e inserisce righe in `developer_notifications`.
+  - `POST /v1/oracle/analyzers/sync` (caller: `verifier`): riceve `[{ kind, engineVersion, rulesetHash }]` raccolti da `/healthz` dei 4 analizzatori su `verifier-net` (all'avvio e ogni 10 minuti; `llm-analyzer` omette `engineVersion` finché il modello non ha risposto una volta, e fino ad allora la sua voce non viene inviata), aggiorna `analyzer_versions`, marca off-chain `certificates.needs_reverification = TRUE` + `reverification_reason` sui certificati attivi senza alterare `raw_json` né revocare on-chain, e inserisce righe in `developer_notifications`.
   - `GET /v1/oracle/jobs/{jobId}/verification-bundle` (caller: `zk-prover`, **solo su `https://oracle:8444`**, mTLS TLS 1.2, cipher `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `RequireAndVerifyClientCert` + `RequireClientCN(["zk-prover"])`): endpoint read-only che restituisce `VerificationBundleResponse` (`jobId`, `canonicalRepoUrl`, `owner`, `repo`, `commitSha`, `sourceDigestSha256`, `certHashSha256`, `sbomHashSha256`, `sbomVerdict`, `overallVerdict`, `attestations[3]` con `signature` in base64 standard e `issuedAt` in UTC terminante con `Z`). È il target HTTPS della sessione MPC-TLS di `zk-prover`/`zk-notary`. Regole: la risposta è serializzata in un buffer e inviata con `Content-Length` esplicito (mai `Transfer-Encoding: chunked`, che il notary rifiuta); la rotta è rimossa da `:8443`; se uno dei due listener termina, il processo termina; senza `TLS_CERT_DIR` (solo test con `ALLOW_INSECURE_DEV_HTTP=true`) il listener `:8444` non parte e il bundle non è mai servito in chiaro. **Stato su `main`: la rotta risponde ancora `501`** (implementazione reale a carico della Track dell'Oracle, con `issuedAt` in UTC).
   - `GET /v1/notifications` e `POST /v1/notifications/{notificationId}/read` (caller: `gateway`): lettura e acknowledgement notifiche in-app del Developer.
 
