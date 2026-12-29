@@ -40,6 +40,20 @@
   let dastEntrypoint = $state('');
   let prepared = $state<PrepareJobResult | null>(null);
   let jobsPanel = $state<ReturnType<typeof JobsPanel>>();
+  let confirmationExpired = $state(false);
+
+  $effect(() => {
+    if (!prepared) return;
+    const remaining = Date.parse(prepared.confirmationExpiresAt) - Date.now();
+    confirmationExpired = remaining <= 0;
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => (confirmationExpired = true), remaining);
+    return () => clearTimeout(timer);
+  });
+
+  function timeText(value: string): string {
+    return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  }
 
   async function perform(action: () => Promise<void>): Promise<void> {
     busy = true;
@@ -295,17 +309,35 @@
           <p><strong>Owner:</strong> {prepared.owner} — <strong>Repo:</strong> {prepared.repo}</p>
           <p><strong>URL canonico:</strong> {prepared.canonicalRepoUrl}</p>
           <p><strong>Commit SHA:</strong> {prepared.commitSha || 'HEAD'}</p>
+          <p><strong>Messaggio:</strong></p>
+          <p class="commit-message">{prepared.commitMessage}</p>
+          <p>
+            <strong>Data commit:</strong> {new Date(prepared.committedAt).toLocaleString('it-IT')} ·
+            Conferma entro le {timeText(prepared.confirmationExpiresAt)}
+          </p>
           <div class="field">
             <label for="dast-entrypoint">Entrypoint DAST (opzionale)</label>
             <input
               id="dast-entrypoint"
               bind:value={dastEntrypoint}
               maxlength="256"
-              placeholder="es. uvicorn app:app --port 8000"
+              placeholder="es. app.py:app"
+              aria-describedby="dast-entrypoint-help"
             />
+            <small id="dast-entrypoint-help">File .py del repository, con oggetto facoltativo.</small>
           </div>
+          <p id="confirm-expired" class="error" aria-live="polite">
+            {#if confirmationExpired}Il termine per la conferma è scaduto: ripeti la verifica dei metadati.{/if}
+          </p>
           <div class="actions">
-            <button type="button" onclick={handleConfirm} disabled={busy}>Conferma e avvia analisi</button>
+            <button
+              type="button"
+              onclick={handleConfirm}
+              disabled={busy || confirmationExpired}
+              aria-describedby="confirm-expired"
+            >
+              Conferma e avvia analisi
+            </button>
             <button type="button" class="secondary" onclick={handleCancel} disabled={busy}>Annulla job</button>
           </div>
         </div>
@@ -399,5 +431,10 @@
     background: #f0fdf4;
     border: 1px solid #86efac;
     border-radius: 0.375rem;
+    overflow-wrap: anywhere;
+  }
+
+  .commit-message {
+    white-space: pre-wrap;
   }
 </style>

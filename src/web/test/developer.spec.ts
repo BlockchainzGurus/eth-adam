@@ -20,7 +20,7 @@ const prepared = {
   commitSha,
   commitMessage: 'fixture',
   committedAt: '2026-01-01T00:00:00Z',
-  confirmationExpiresAt: '2026-01-01T00:15:00Z',
+  confirmationExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
   state: 'AWAITING_CONFIRMATION'
 };
 
@@ -45,7 +45,8 @@ async function mockDeveloperApi(
   page: Page,
   requests: { prepare?: unknown; confirm?: unknown; cancel?: unknown },
   requireLogin = false,
-  jobs: JobMock = {}
+  jobs: JobMock = {},
+  preparedOverrides: Partial<typeof prepared> = {}
 ): Promise<void> {
   let authenticated = !requireLogin;
   await page.route('**/api/v1/**', async (route) => {
@@ -89,7 +90,7 @@ async function mockDeveloperApi(
     }
     if (request.method() === 'POST' && path === '/api/v1/jobs/prepare') {
       requests.prepare = request.postDataJSON();
-      return json(prepared);
+      return json({ ...prepared, ...preparedOverrides });
     }
     if (request.method() === 'POST' && path === `/api/v1/jobs/${prepared.jobId}/confirm`) {
       requests.confirm = request.postDataJSON();
@@ -116,13 +117,13 @@ test('Developer completa prepare, conferma e annulla il job', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Conferma e avvia analisi' })).toBeVisible();
   expect(requests.prepare).toMatchObject({ repoUrl: prepared.canonicalRepoUrl, commitSha, githubToken: 'github-pat' });
 
-  await page.getByLabel('Entrypoint DAST (opzionale)').fill('uvicorn app:app --port 8000');
+  await page.getByLabel('Entrypoint DAST (opzionale)').fill('app.py:app');
   await page.getByRole('button', { name: 'Conferma e avvia analisi' }).click();
   await expect(page.getByText('Analisi avviata per il job job-12345 (FETCHING).')).toBeVisible();
   expect(requests.confirm).toMatchObject({
     confirmedCommitSha: commitSha,
     githubToken: 'github-pat',
-    dastEntrypoint: 'uvicorn app:app --port 8000'
+    dastEntrypoint: 'app.py:app'
   });
 
   // Dopo la conferma il PAT è stato azzerato; il nuovo prepare lo richiede
@@ -228,4 +229,57 @@ test('il logout ferma il polling', async ({ page }) => {
   const requests = jobs.detailRequests;
   await page.waitForTimeout(2500);
   expect(jobs.detailRequests).toBe(requests);
+});
+
+async function prepare(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('URL Repository GitHub').fill(prepared.canonicalRepoUrl);
+  await page.getByRole('button', { name: 'Verifica Metadati Pre-Analisi' }).click();
+}
+
+const confirmButton = (page: Page) => page.getByRole('button', { name: 'Conferma e avvia analisi' });
+const expiredText = 'Il termine per la conferma è scaduto: ripeti la verifica dei metadati.';
+
+test('la conferma mostra messaggio, data, scadenza e formato dell\'entrypoint', async ({ page }) => {
+  const commitMessage = 'fix: login\n\n<img src=x onerror=alert(1)> seconda riga';
+  await mockDeveloperApi(page, {}, false, {}, { commitMessage });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await prepare(page);
+
+  const message = page.getByText('seconda riga');
+  await expect(message).toHaveText(commitMessage, { useInnerText: true });
+  await expect(message.locator('img')).toHaveCount(0);
+  await expect(page.getByText(/Data commit: \d{2}\/\d{2}\/2026/)).toBeVisible();
+  await expect(page.getByText(/Conferma entro le \d{2}:\d{2}/)).toBeVisible();
+  await expect(confirmButton(page)).toBeEnabled();
+  await expect(page.getByText(expiredText)).toHaveCount(0);
+
+  const entrypoint = page.getByLabel('Entrypoint DAST (opzionale)');
+  await expect(entrypoint).toHaveAttribute('placeholder', 'es. app.py:app');
+  await expect(entrypoint).toHaveAccessibleDescription('File .py del repository, con oggetto facoltativo.');
+
+  // Lo SHA di 40 caratteri va a capo anche su schermi stretti.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('oltre la scadenza la conferma è disabilitata con una spiegazione', async ({ page }) => {
+  await mockDeveloperApi(page, {}, false, {}, { confirmationExpiresAt: '2026-01-01T00:15:00Z' });
+  await prepare(page);
+
+  await expect(confirmButton(page)).toBeDisabled();
+  await expect(confirmButton(page)).toHaveAccessibleDescription(expiredText);
+  await expect(page.getByRole('button', { name: 'Annulla job' })).toBeEnabled();
+});
+
+test('la scadenza disabilita la conferma anche a pagina aperta', async ({ page }) => {
+  await page.clock.install();
+  await mockDeveloperApi(page, {}, false, {}, {
+    confirmationExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString()
+  });
+  await prepare(page);
+  await expect(confirmButton(page)).toBeEnabled();
+
+  await page.clock.fastForward('11:00');
+  await expect(confirmButton(page)).toBeDisabled();
+  await expect(page.getByText(expiredText)).toBeVisible();
 });
