@@ -156,7 +156,13 @@ senza virgolette, e un nome con un "a capo" poteva creare righe di log false (`T
   quello calcolato da un clone, `REJECTED` per la SBOM in 22 s.
 
 
-### Provare il caso `CERTIFIED` (GPU accesa) — **non ancora provato**
+### Provare il caso `CERTIFIED` (GPU accesa) — **provato il 29/12**
+Esito con Gemini e Shieldstral in fp8 sulla RTX da 8 GB: SBOM, SAST, DAST e LLM `PASS`, job **`CERTIFIED`** con prova Noir e ancoraggio
+su Besu in circa 55 s e 1 min 20 s (due job insieme); `vulnerable` → `REJECTED` (SAST, DAST e LLM `FAIL`). Il primo job dopo l'avvio
+della catena è finito una volta con `502` del monitor (`wait transaction receipt: context deadline exceeded`): vedi punti aperti §2.
+Correzioni nate dal giro: schema della risposta accettato da Gemini, `503` del modello trattato come temporaneo, `run.sh` che non
+riusa volumi di un giro precedente (password diverse a ogni giro).
+
 Shieldstral occupa quasi tutta una GPU da 8 GB: chiudere prima gli altri programmi che la usano (`nvidia-smi`). Il modello che
 rivede il codice va quindi altrove. Il primo avvio scarica i pesi (circa 7 GB).
 

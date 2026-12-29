@@ -109,5 +109,8 @@ SHIELDSTRAL_URL=http://host:8000/v1 LOCAL_LLM_URL=http://host:8001/v1 LOCAL_LLM_
   CORPUS=/percorso/file.py PAYLOAD_KIB=500 go test -tags integration -v ./analyzers/llm
 ```
 Provati il 28/12 con `llama.cpp` su CPU (Shieldstral Q4_K_M, Qwen2.5-Coder-3B) e con l'immagine reale, `read_only` e mTLS.
-**Non provati**: Gemini vero (manca una chiave; il campo `responseJsonSchema` va confermato con una chiamata reale), vLLM su GPU, giro
-completo dal `verifier`.
+**Gemini vero (29/12):** il primo tentativo dava `400 INVALID_ARGUMENT` ("schema ... too many states for serving"): Gemini rifiuta
+`maxItems` sugli array annidati e `minimum` sugli interi. Tolti dallo schema in `payload.go`; restano controllati in `parseAnswer`. Il campo
+`responseJsonSchema` è accettato. Gemini può rispondere `503` (modello sovraccarico): ora vale come `429`, cioè `503` senza attestazione
+e nuovo tentativo del verifier, non un `ERROR` firmato. **Provati nel giro completo (29/12)** con Gemini `gemini-3.5-flash-lite` e Shieldstral
+in fp8 sulla RTX: codice pulito → LLM `PASS` in circa 2 s, codice vulnerabile → LLM `FAIL`.

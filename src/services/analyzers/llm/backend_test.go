@@ -118,10 +118,12 @@ func TestBackendTimeoutAndRateLimit(t *testing.T) {
 	if _, report := f.analyse(t, schema.VerdictError); report.Problems[0] != errBackendTimeout.Error() {
 		t.Fatalf("problems %q", report.Problems)
 	}
-	limited := newFakeModel(t, func(w http.ResponseWriter, _, _ string) { w.WriteHeader(http.StatusTooManyRequests) })
-	f = newFixture(t, backends{gemini: limited.gemini()}, schema.VerdictPass)
-	if rec := f.post(t); rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "attestation") {
-		t.Fatalf("rate limit: got %d %s", rec.Code, rec.Body)
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		limited := newFakeModel(t, func(w http.ResponseWriter, _, _ string) { w.WriteHeader(status) })
+		f = newFixture(t, backends{gemini: limited.gemini()}, schema.VerdictPass)
+		if rec := f.post(t); rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "attestation") {
+			t.Fatalf("model status %d: got %d %s", status, rec.Code, rec.Body)
+		}
 	}
 }
 
