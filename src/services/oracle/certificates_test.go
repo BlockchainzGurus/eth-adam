@@ -269,8 +269,19 @@ func TestOracleRevokeCertificateAndSecurity(t *testing.T) {
 		t.Fatalf("expected 400 null-byte reason, got %d", rec.Code)
 	}
 
+	for _, reason := range []string{"èè", strings.Repeat("è", 201)} {
+		if rec := doJSON(t, mux, http.MethodPost, path, map[string]string{"userId": testUserA, "reason": reason}); rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for %d characters, got %d", len([]rune(reason)), rec.Code)
+		}
+	}
+
 	// 3) Upstream monitor failure -> 502, certificate remains unrevoked
 	failMonitor.Store(true)
+	// 200 accented letters are 400 bytes: the limit counts characters, so the request reaches the monitor.
+	longReason := strings.Repeat("è", 200)
+	if rec := doJSON(t, mux, http.MethodPost, path, map[string]string{"userId": testUserA, "reason": longReason}); rec.Code != http.StatusBadGateway {
+		t.Fatalf("expected a 200 character reason to reach the monitor, got %d: %s", rec.Code, rec.Body)
+	}
 	if rec := doJSON(t, mux, http.MethodPost, path, map[string]string{"userId": testUserA, "reason": "CVE critica rilevata"}); rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502 on monitor failure, got %d", rec.Code)
 	}

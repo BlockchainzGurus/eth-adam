@@ -179,6 +179,41 @@ func TestSessionRBACCSRFAndAAL2Revoke(t *testing.T) {
 	}
 }
 
+func TestRevokeReasonCountsCharacters(t *testing.T) {
+	certHash := strings.Repeat("d", 64)
+	var forwarded []string
+	gateway := newGatewayTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/auth/verify-session" {
+			writeTestJSON(w, http.StatusOK, verifySessionResponse{
+				Valid: true, User: testGatewayUser(schema.RoleDeveloper, schema.AAL2), AAL: schema.AAL2, HasPasskey: true,
+			})
+			return
+		}
+		var request map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&request)
+		forwarded = append(forwarded, request["reason"])
+		writeTestJSON(w, http.StatusOK, map[string]any{"revoked": true})
+	}))
+	handler := gateway.routes()
+	revoke := func(reason string) int {
+		body, _ := json.Marshal(map[string]string{"reason": reason})
+		return performGatewayRequest(handler, http.MethodPost, "/api/v1/certificates/"+certHash+"/revoke", string(body), testAAL2Token).Code
+	}
+
+	longest := strings.Repeat("è", 200)
+	if code := revoke(longest); code != http.StatusOK {
+		t.Fatalf("200 characters: %d", code)
+	}
+	for _, reason := range []string{strings.Repeat("è", 201), "èè"} {
+		if code := revoke(reason); code != http.StatusBadRequest {
+			t.Errorf("%d characters: %d", len([]rune(reason)), code)
+		}
+	}
+	if len(forwarded) != 1 || forwarded[0] != longest {
+		t.Fatalf("forwarded reasons: %d", len(forwarded))
+	}
+}
+
 func TestListJobsUsesAuthenticatedUserID(t *testing.T) {
 	gateway := newGatewayTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

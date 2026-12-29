@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/schema"
@@ -196,7 +197,7 @@ func (s *oracleServer) handleRevokeCertificate(w http.ResponseWriter, r *http.Re
 		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "userId non valido.", err)
 		return
 	}
-	reasonLen := len(req.Reason)
+	reasonLen := utf8.RuneCountInString(req.Reason)
 	if err := validate.SafeString(req.Reason); err != nil || reasonLen < minRevokeReasonLen || reasonLen > maxRevokeReasonLen {
 		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Motivo di revoca non valido.", err)
 		return

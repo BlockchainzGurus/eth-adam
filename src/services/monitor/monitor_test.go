@@ -594,6 +594,33 @@ func TestMonitorHandlersEnforceAndRevoke(t *testing.T) {
 	})
 }
 
+func TestMonitorRevokeReasonCountsCharacters(t *testing.T) {
+	for _, tc := range []struct {
+		reason    string
+		wantCode  int
+		wantCalls int
+	}{
+		{strings.Repeat("è", 200), http.StatusOK, 1},
+		{strings.Repeat("è", 201), http.StatusBadRequest, 0},
+		{"èè", http.StatusBadRequest, 0},
+	} {
+		reqObj, pubKeys, now := setupMonitorFixture(t)
+		fake := &fakeChainSubmitter{revokeHash: "0x" + strings.Repeat("ab", 32)}
+		srv := &monitorServer{pubKeys: pubKeys, analysisTimeout: 5 * time.Minute, chain: fake, nowFn: func() time.Time { return now }}
+		body, _ := json.Marshal(map[string]string{
+			"certHash":  reqObj.CertHashSHA256,
+			"reason":    tc.reason,
+			"revokedBy": "00000000-0000-0000-0000-000000000001",
+		})
+		w := httptest.NewRecorder()
+		newMonitorMux(false, srv).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/monitor/revoke", bytes.NewReader(body)))
+		if w.Code != tc.wantCode || fake.revokeCall != tc.wantCalls {
+			t.Errorf("%d characters: status=%d calls=%d, want %d and %d",
+				len([]rune(tc.reason)), w.Code, fake.revokeCall, tc.wantCode, tc.wantCalls)
+		}
+	}
+}
+
 func TestMonitorDecoderIsStrict(t *testing.T) {
 	reqObj, pubKeys, now := setupMonitorFixture(t)
 	enforce, err := json.Marshal(reqObj)

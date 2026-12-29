@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/schema"
@@ -261,7 +262,7 @@ func (s *gatewayServer) handleRevokeCertificate(w http.ResponseWriter, r *http.R
 		return
 	}
 	req.Reason = strings.TrimSpace(req.Reason)
-	if len(req.Reason) < 3 || len(req.Reason) > 200 || validate.SafeString(req.Reason) != nil {
+	if n := utf8.RuneCountInString(req.Reason); n < 3 || n > 200 || validate.SafeString(req.Reason) != nil {
 		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Motivo di revoca non valido.", nil)
 		return
 	}

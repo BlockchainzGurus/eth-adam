@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	apierr "eth-adam/services/pkg/errors"
 	"eth-adam/services/pkg/mtls"
@@ -193,7 +194,7 @@ func (s *monitorServer) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
-	reasonLen := len(req.Reason)
+	reasonLen := utf8.RuneCountInString(req.Reason)
 	if err := validate.SafeString(req.Reason); err != nil || reasonLen < 3 || reasonLen > 200 {
 		apierr.WritePublic(
 			w, http.StatusBadRequest, "UNSAFE_INPUT",
