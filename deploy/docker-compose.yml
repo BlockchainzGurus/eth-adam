@@ -32,7 +32,6 @@ services:
     tmpfs:
       - /tmp
     environment:
-      - PUBLIC_API_BASE=/api
       - PUBLIC_BESU_RPC_URL=/rpc
       - PUBLIC_REGISTRY_ADDRESS=${CERTIFICATE_REGISTRY_ADDRESS:-0x0000000000000000000000000000000000000000}
     networks:
@@ -57,7 +56,7 @@ services:
       - AUTH_SERVICE_URL=https://auth:8443
       - VERIFIER_SERVICE_URL=https://verifier:8443
       - ORACLE_SERVICE_URL=https://oracle:8443
-      - WEB_ORIGIN=${WEB_ORIGIN:-https://localhost:8443}
+      - HTTP_WRITE_TIMEOUT=110s
       - TLS_CERT_DIR=/etc/eth-adam/certs
     volumes:
       - ./certs/gateway:/etc/eth-adam/certs:ro
@@ -117,6 +116,7 @@ services:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=auth
       - DATABASE_URL=postgres://${IDENTITY_DB_APP_USER:-auth_app}:${IDENTITY_DB_APP_PASS:-CHANGE_ME_IDENTITY_APP}@identity-db:5432/eth_adam_identity?sslmode=verify-full&sslrootcert=/etc/eth-adam/certs/ca.crt
+      - WEB_ORIGIN=${WEB_ORIGIN:-https://localhost:8443}
       - SESSION_TTL=${SESSION_TTL:-15m}
       - SESSION_SIGNING_KEY=${SESSION_SIGNING_KEY:-CHANGE_ME_SESSION_SIGNING_KEY}
       - AUDIT_IP_SALT=${AUDIT_IP_SALT:-CHANGE_ME_AUDIT_IP_SALT}
@@ -195,14 +195,13 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
-      - /work/snapshots:rw,noexec,nosuid,nodev,size=512m
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=verifier
       - MAX_CONCURRENT_JOBS=${MAX_CONCURRENT_JOBS:-2}
       # Stessi valori di oracle: il verifier chiude il job prima che intervenga il watchdog.
       - CONFIRMATION_TTL=${CONFIRMATION_TTL:-15m}
-      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-300s}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-900s}
       - SBOM_URL=https://sbom-gen:8443
       - SAST_URL=https://sast-analyzer:8443
       - DAST_URL=https://dast-analyzer:8443
@@ -247,8 +246,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 2g
+    pids_limit: 512
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,nodev,size=512m
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=sbom-gen
@@ -271,8 +272,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 2g
+    pids_limit: 512
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,nodev,size=512m
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=sast-analyzer
@@ -469,14 +472,14 @@ services:
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=oracle
-      - HTTP_WRITE_TIMEOUT=120s
+      - HTTP_WRITE_TIMEOUT=180s
       - DATABASE_URL=postgres://${CERT_DB_APP_USER:-oracle_app}:${CERT_DB_APP_PASS:-CHANGE_ME_CERT_APP}@certificate-db:5432/eth_adam_certs?sslmode=verify-full&sslrootcert=/etc/eth-adam/certs/ca.crt
       - ZK_PROVER_URL=https://zk-prover:8443
       - ORACLE_BUNDLE_TLS12_ADDR=:8444
       - MONITOR_URL=https://monitor:8443
       - CERT_VALIDITY_DAYS=${CERT_VALIDITY_DAYS:-90}
       - CONFIRMATION_TTL=${CONFIRMATION_TTL:-15m}
-      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-300s}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-900s}
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - KEYS_DIR=/etc/eth-adam/keys
     volumes:
@@ -602,7 +605,7 @@ services:
       - CERTIFICATE_REGISTRY_ADDRESS_FILE=/work/contracts/registry.address
       - ORACLE_SIGNER_PRIVATE_KEY=${ORACLE_SIGNER_PRIVATE_KEY:-CHANGE_ME_ORACLE_ETH_KEY}
       - REVOKER_SIGNER_PRIVATE_KEY=${REVOKER_SIGNER_PRIVATE_KEY:-CHANGE_ME_REVOKER_ETH_KEY}
-      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-300s}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-900s}
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - KEYS_DIR=/etc/eth-adam/keys
     volumes:
