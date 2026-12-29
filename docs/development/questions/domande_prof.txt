@@ -1,5 +1,3 @@
 Domande al prof - gruppo BlockchainzGurus
 
-Nessuna domanda aperta.
-
-(Aggiungere qui le prossime domande.)
+- Può andar bene utilizzare Noir al posto della zkVM?
