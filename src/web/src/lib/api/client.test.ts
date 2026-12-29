@@ -8,7 +8,8 @@ import {
   getJob,
   listJobs,
   markNotificationRead,
-  prepareJob
+  prepareJob,
+  revokeCertificate
 } from './client';
 import { errorText } from './errors';
 
@@ -101,6 +102,20 @@ describe('errori API', () => {
   });
 });
 
+describe('revoca', () => {
+  it('invia il motivo con una POST', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ revoked: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await revokeCertificate('a'.repeat(64), 'chiave compromessa');
+
+    const [path, init] = fetchMock.mock.calls[0];
+    expect(path).toBe(`/api/v1/certificates/${'a'.repeat(64)}/revoke`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ reason: 'chiave compromessa' });
+  });
+});
+
 describe('percorsi e job', () => {
   it('codifica i parametri di percorso e il cursore', async () => {
     const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ items: [] }));
@@ -112,6 +127,7 @@ describe('percorsi e job', () => {
     await markNotificationRead(hostile);
     await getCertificateMetadata(hostile);
     await downloadCertificate(hostile);
+    await revokeCertificate(hostile, 'motivo');
     await listJobs();
     await listJobs('x&limit=999');
 
@@ -120,6 +136,7 @@ describe('percorsi e job', () => {
       `/api/v1/notifications/${encoded}/read`,
       `/api/v1/certificates/${encoded}/metadata`,
       `/api/v1/certificates/${encoded}`,
+      `/api/v1/certificates/${encoded}/revoke`,
       '/api/v1/jobs',
       '/api/v1/jobs?cursor=x%26limit%3D999'
     ]);

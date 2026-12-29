@@ -40,6 +40,7 @@
   let dastEntrypoint = $state('');
   let prepared = $state<PrepareJobResult | null>(null);
   let jobsPanel = $state<ReturnType<typeof JobsPanel>>();
+  let dashboard = $state<ReturnType<typeof DeveloperDashboard>>();
   let confirmationExpired = $state(false);
 
   $effect(() => {
@@ -50,6 +51,11 @@
     const timer = setTimeout(() => (confirmationExpired = true), remaining);
     return () => clearTimeout(timer);
   });
+
+  // Uno step-up concluso dopo il logout non deve riaprire la sessione a video.
+  function updateUser(updated: UserProfile): void {
+    if (user?.userId === updated.userId) user = updated;
+  }
 
   function timeText(value: string): string {
     return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
@@ -264,7 +270,6 @@
   </section>
 
   {#if user.role === 'DEVELOPER'}
-    <DeveloperDashboard />
     <section aria-labelledby="submit-heading">
       <h2 id="submit-heading">Sottomissione Repository &amp; Conferma Pre-Analisi</h2>
       <form onsubmit={handlePrepare} aria-labelledby="submit-heading">
@@ -343,7 +348,8 @@
         </div>
       {/if}
     </section>
-    <JobsPanel bind:this={jobsPanel} />
+    <JobsPanel bind:this={jobsPanel} onCertified={() => dashboard?.load()} />
+    <DeveloperDashboard bind:this={dashboard} {user} onUserChange={updateUser} />
   {:else}
     <RequesterView />
   {/if}

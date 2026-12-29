@@ -337,6 +337,15 @@ export interface CertificateSummary {
   reverificationReason?: string;
 }
 
+export interface RevokeResult {
+  certHashSha256: string;
+  revoked: boolean;
+  revokedAt: string;
+  revocationReason: string;
+  txHash: string;
+  revocationTxHash: string;
+}
+
 export interface NotificationListResponse {
   items: DeveloperNotification[];
 }
@@ -376,6 +385,13 @@ export function lookupCertificate(repoUrl: string, commitSha: string): Promise<C
 
 export function getCertificateMetadata(certHash: string): Promise<CertificateSummary> {
   return request<CertificateSummary>(`/api/v1/certificates/${encodeURIComponent(certHash)}/metadata`);
+}
+
+export function revokeCertificate(certHash: string, reason: string): Promise<RevokeResult> {
+  return request<RevokeResult>(`/api/v1/certificates/${encodeURIComponent(certHash)}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({ reason })
+  });
 }
 
 async function downloadArtifact(path: string): Promise<ArtifactDownload> {

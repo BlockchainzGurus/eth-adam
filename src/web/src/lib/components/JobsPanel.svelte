@@ -4,6 +4,8 @@
   import { errorText } from '../api/errors';
   import { isTerminal, pollJob } from '../jobs/poll';
 
+  let { onCertified }: { onCertified?: () => void } = $props();
+
   let jobs = $state<JobSummary[]>([]);
   let details = $state<Record<string, JobDetail>>({});
   let jobErrors = $state<Record<string, string>>({});
@@ -20,6 +22,8 @@
 
   function apply(job: JobSummary): void {
     const index = jobs.findIndex((item) => item.jobId === job.jobId);
+    // Solo il passaggio di stato di un job già in elenco, non la sua prima comparsa.
+    if (index >= 0 && jobs[index].state !== job.state && job.state === 'CERTIFIED') onCertified?.();
     if (jobs[index]?.state !== job.state) {
       announcement = `Job ${job.owner}/${job.repo}: ${job.state}.`;
     }
