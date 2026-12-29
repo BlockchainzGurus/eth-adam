@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -52,6 +53,7 @@ type zkProverClient interface {
 type monitorClient interface {
 	Enforce(ctx context.Context, req schema.MonitorEnforceRequest) (string, error)
 	Revoke(ctx context.Context, certHash, reason, revokedBy string) (string, error)
+	CertificateStatus(ctx context.Context, certHash string) (schema.MonitorCertificateStatus, error)
 }
 
 func newInternalHTTPClient(useMTLS bool, certDir string, timeout time.Duration) (*http.Client, error) {
@@ -163,13 +165,14 @@ func (c *httpZKProverClient) doProveOnce(ctx context.Context, payload []byte) (s
 	}, resp.StatusCode, nil
 }
 
+// Prove returns errProverBusy also when ctx ends before zk-prover accepted the work: no proof was tried.
 func (c *httpZKProverClient) Prove(ctx context.Context, req schema.ProofRequest) (schema.ProofArtifact, error) {
 	// Noir prover accepts a single concurrent proof (503 otherwise); serialize callers FIFO.
 	select {
 	case c.sem <- struct{}{}:
 		defer func() { <-c.sem }()
 	case <-ctx.Done():
-		return schema.ProofArtifact{}, ctx.Err()
+		return schema.ProofArtifact{}, fmt.Errorf("%w: queued: %w", errProverBusy, ctx.Err())
 	}
 
 	payload, err := json.Marshal(req)
@@ -182,7 +185,7 @@ func (c *httpZKProverClient) Prove(ctx context.Context, req schema.ProofRequest)
 		return artifact, err
 	}
 	if waitErr := c.waitRetry(ctx); waitErr != nil {
-		return schema.ProofArtifact{}, waitErr
+		return schema.ProofArtifact{}, fmt.Errorf("%w: %w", errProverBusy, waitErr)
 	}
 	artifact, _, err = c.doProveOnce(ctx, payload)
 	return artifact, err
@@ -297,4 +300,48 @@ func (c *httpMonitorClient) Revoke(ctx context.Context, certHash, reason, revoke
 		return "", errors.New("monitor returned invalid revocation txHash")
 	}
 	return parsed.TxHash, nil
+}
+
+// CertificateStatus returns an error for anything that is not a definite answer.
+func (c *httpMonitorClient) CertificateStatus(ctx context.Context, certHash string) (schema.MonitorCertificateStatus, error) {
+	var none schema.MonitorCertificateStatus
+	//nolint:gosec // G704: baseURL is operator-configured and validated at startup.
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/monitor/certificates/"+url.PathEscape(certHash), nil)
+	if err != nil {
+		return none, err
+	}
+
+	//nolint:gosec // G704: baseURL is operator-configured and validated at startup.
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return none, fmt.Errorf("call monitor status: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamBodyBytes))
+	if err != nil {
+		return none, fmt.Errorf("read monitor status response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return none, fmt.Errorf("monitor status returned HTTP %d", resp.StatusCode)
+	}
+
+	var status schema.MonitorCertificateStatus
+	if err := json.Unmarshal(body, &status); err != nil {
+		return none, fmt.Errorf("decode monitor status response: %w", err)
+	}
+	switch status.Status {
+	case schema.AnchorAbsent, schema.AnchorPending:
+		return schema.MonitorCertificateStatus{Status: status.Status}, nil
+	case schema.AnchorRegistered:
+	default:
+		return none, fmt.Errorf("monitor returned unknown status %q", status.Status)
+	}
+	if !txHashRe.MatchString(status.TxHash) {
+		return none, errors.New("monitor returned REGISTERED with an invalid txHash")
+	}
+	if status.Revoked && !txHashRe.MatchString(status.RevocationTxHash) {
+		return none, errors.New("monitor returned a revocation with an invalid txHash")
+	}
+	return status, nil
 }

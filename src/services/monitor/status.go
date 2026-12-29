@@ -22,6 +22,9 @@ import (
 
 const (
 	statusTimeout = 10 * time.Second
+	// How long after an uncertain submission a certificate cannot be called absent:
+	// it matches the oracle's reconciler, which looks at a job again after 90 s.
+	uncertainWindow = 90 * time.Second
 	// Besu refuses eth_getLogs over a wider range, bounds included.
 	maxLogsBlockRange = uint64(5000)
 )
@@ -85,19 +88,27 @@ func (c *besuChainClient) CertificateStatus(
 		pendingTx = pendingTx || view.pendingTx
 	}
 
-	// Read after the nodes: a submission that arrived meanwhile has not been seen by them.
-	queued := c.oracle.submissions.Load() > 0
+	unsettled := c.mayStillLand(signerIdle)
 
 	switch {
 	case len(holders) > 0:
 		return c.registeredStatus(ctx, holders, hash, revoked)
 	case answered == 0:
 		return none, fmt.Errorf("no Besu node answered: %w", errors.Join(failures...))
-	case !signerIdle || queued || answered < len(views) || pendingTx:
+	case unsettled || answered < len(views) || pendingTx:
 		return schema.MonitorCertificateStatus{Status: schema.AnchorPending}, nil
 	default:
 		return schema.MonitorCertificateStatus{Status: schema.AnchorAbsent}, nil
 	}
+}
+
+// mayStillLand reports whether a submission the nodes do not show yet could still
+// reach the chain. It runs after the node reads, so that it also sees those that
+// arrived meanwhile. signerIdle says that the caller holds the signer lock.
+func (c *besuChainClient) mayStillLand(signerIdle bool) bool {
+	return !signerIdle ||
+		c.oracle.submissions.Load() > 0 ||
+		c.now().Sub(c.oracle.uncertainAt) < uncertainWindow
 }
 
 // inspectNodes queries the configured nodes in parallel, with half of the time

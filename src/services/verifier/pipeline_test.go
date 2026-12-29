@@ -259,7 +259,7 @@ func TestPanicInAnAnalysis(t *testing.T) {
 func TestDeadlines(t *testing.T) {
 	now := time.Now()
 	for timeout, want := range map[time.Duration][2]time.Duration{
-		300 * time.Second: {210 * time.Second, 285 * time.Second}, 900 * time.Second: {765 * time.Second, 885 * time.Second},
+		300 * time.Second: {210 * time.Second, 285 * time.Second}, 900 * time.Second: {695 * time.Second, 885 * time.Second},
 	} {
 		if a, total := deadlines(now, timeout); a.Sub(now) != want[0] || total.Sub(now) != want[1] {
 			t.Errorf("%s: %s %s", timeout, a.Sub(now), total.Sub(now))
@@ -382,6 +382,9 @@ func TestVersionSync(t *testing.T) {
 }
 
 func TestAnalysisTimeoutConfiguration(t *testing.T) {
+	if defaultAnalysisTimeout != 900*time.Second {
+		t.Errorf("default analysis timeout: %s", defaultAnalysisTimeout)
+	}
 	for raw, want := range map[string]time.Duration{"": defaultAnalysisTimeout, "900s": 15 * time.Minute, "0": defaultAnalysisTimeout, "x": defaultAnalysisTimeout} {
 		if got := parseAnalysisTimeout(raw); got != want {
 			t.Errorf("MONITOR_ANALYSIS_TIMEOUT=%q: %s", raw, got)

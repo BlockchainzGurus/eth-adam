@@ -151,8 +151,18 @@ func (f *fakeProver) Prove(ctx context.Context, req schema.ProofRequest) (schema
 type fakeMonitor struct {
 	fn          func(ctx context.Context, req schema.MonitorEnforceRequest) (string, error)
 	revokeFn    func(ctx context.Context, certHash, reason, revokedBy string) (string, error)
+	statusFn    func(ctx context.Context, certHash string) (schema.MonitorCertificateStatus, error)
 	calls       int
 	revokeCalls int
+	statusCalls atomic.Int32
+}
+
+func (f *fakeMonitor) CertificateStatus(ctx context.Context, certHash string) (schema.MonitorCertificateStatus, error) {
+	f.statusCalls.Add(1)
+	if f.statusFn != nil {
+		return f.statusFn(ctx, certHash)
+	}
+	return schema.MonitorCertificateStatus{}, errors.New("no Besu node answered")
 }
 
 func (f *fakeMonitor) Enforce(ctx context.Context, req schema.MonitorEnforceRequest) (string, error) {
@@ -180,6 +190,7 @@ func newAttestTestEnv(
 ) (*oracleServer, *http.ServeMux, *memoryStore) {
 	t.Helper()
 	store := newMemoryStore()
+	store.nowFn = nowFn
 	srv := &oracleServer{
 		cfg: oracleConfig{
 			CertValidity:    90 * 24 * time.Hour,

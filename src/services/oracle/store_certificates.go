@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,10 +26,12 @@ func formatReverificationReason(v schema.AnalyzerVersionInfo) string {
 	return fmt.Sprintf("Analyzer %s updated to %s (ruleset %.12s)", v.Kind, v.EngineVersion, v.RulesetHash)
 }
 
+// findAffectedCertificates looks at every anchored certificate, or only at onlyCert when it is not nil.
 func findAffectedCertificates(
 	ctx context.Context,
 	tx pgx.Tx,
 	v schema.AnalyzerVersionInfo,
+	onlyCert *string,
 	now time.Time,
 ) ([]affectedCertificate, error) {
 	var (
@@ -44,8 +48,9 @@ WHERE c.revoked = FALSE
 	AND c.expires_at > $1
 	AND c.tx_hash IS NOT NULL
 	AND (COALESCE(c.metadata->>'sbomEngineVersion', s.metadata->>'engineVersion', '') <> $2
-		OR COALESCE(c.metadata->>'sbomRulesetHash', s.metadata->>'rulesetHash', '') <> $3)`
-		rows, err = tx.Query(ctx, sbomQuery, now.UTC(), v.EngineVersion, v.RulesetHash)
+		OR COALESCE(c.metadata->>'sbomRulesetHash', s.metadata->>'rulesetHash', '') <> $3)
+	AND c.cert_hash_sha256 = COALESCE($4, c.cert_hash_sha256)`
+		rows, err = tx.Query(ctx, sbomQuery, now.UTC(), v.EngineVersion, v.RulesetHash, onlyCert)
 	} else {
 		const attQuery = `
 SELECT c.cert_hash_sha256, j.user_id::text, c.owner, c.repo, c.commit_sha
@@ -55,8 +60,9 @@ JOIN analyzer_attestations a ON a.job_id = c.job_id AND a.kind = $2
 WHERE c.revoked = FALSE
 	AND c.expires_at > $1
 	AND c.tx_hash IS NOT NULL
-	AND (a.engine_version <> $3 OR a.ruleset_hash <> $4)`
-		rows, err = tx.Query(ctx, attQuery, now.UTC(), v.Kind, v.EngineVersion, v.RulesetHash)
+	AND (a.engine_version <> $3 OR a.ruleset_hash <> $4)
+	AND c.cert_hash_sha256 = COALESCE($5, c.cert_hash_sha256)`
+		rows, err = tx.Query(ctx, attQuery, now.UTC(), v.Kind, v.EngineVersion, v.RulesetHash, onlyCert)
 	}
 	if err != nil {
 		return nil, err
@@ -147,12 +153,54 @@ func syncSingleAnalyzerVersion(
 	); err != nil {
 		return false, 0, err
 	}
-	affected, err := findAffectedCertificates(ctx, tx, v, now)
-	if err != nil {
-		return true, 0, err
-	}
-	created, err := markCertsAndNotify(ctx, tx, affected, formatReverificationReason(v), now)
+	created, err := flagAffectedCertificates(ctx, tx, v, nil, now)
 	return true, created, err
+}
+
+func flagAffectedCertificates(
+	ctx context.Context,
+	tx pgx.Tx,
+	v schema.AnalyzerVersionInfo,
+	onlyCert *string,
+	now time.Time,
+) (int, error) {
+	affected, err := findAffectedCertificates(ctx, tx, v, onlyCert, now)
+	if err != nil {
+		return 0, err
+	}
+	return markCertsAndNotify(ctx, tx, affected, formatReverificationReason(v), now)
+}
+
+// applyMissedSyncs does for a certificate that has just been anchored what the syncs since createdAt did for the
+// others: they skip the certificates without tx_hash.
+func applyMissedSyncs(ctx context.Context, tx pgx.Tx, certHash string, createdAt, now time.Time) error {
+	// The lock makes a running sync and this transaction wait for each other, otherwise neither would see the other's
+	// change. All the rows are locked, because the one being updated still shows its old date.
+	rows, err := tx.Query(ctx, `
+SELECT analyzer_kind, engine_version, ruleset_hash, updated_at
+FROM analyzer_versions
+ORDER BY analyzer_kind
+FOR SHARE`)
+	if err != nil {
+		return err
+	}
+	versions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (schema.AnalyzerVersionInfo, error) {
+		var v schema.AnalyzerVersionInfo
+		err := row.Scan(&v.Kind, &v.EngineVersion, &v.RulesetHash, &v.UpdatedAt)
+		return v, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, v := range versions {
+		if !v.UpdatedAt.After(createdAt) {
+			continue
+		}
+		if _, err := flagAffectedCertificates(ctx, tx, v, &certHash, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *pgStore) SyncAnalyzerVersions(
@@ -174,6 +222,9 @@ func (s *pgStore) SyncAnalyzerVersions(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// Same order as applyMissedSyncs, so that the two never deadlock on the version rows.
+	versions = slices.Clone(versions)
+	slices.SortFunc(versions, func(a, b schema.AnalyzerVersionInfo) int { return cmp.Compare(a.Kind, b.Kind) })
 	updated := 0
 	notifications := 0
 	for _, v := range versions {

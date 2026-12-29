@@ -21,7 +21,7 @@ import (
 
 const (
 	zeroEVMAddress         = "0x0000000000000000000000000000000000000000"
-	defaultAnalysisTimeout = 5 * time.Minute
+	defaultAnalysisTimeout = 900 * time.Second
 	defaultBesuPrimaryURL  = "http://besu-node-1:8545"
 )
 

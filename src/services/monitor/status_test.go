@@ -615,3 +615,81 @@ func TestCertificateStatusSubmissionQueuedDuringCheck(t *testing.T) {
 		t.Fatalf("queued submission: %v", result.err)
 	}
 }
+
+// failedSubmission registers against two nodes that setup has broken and returns a settable clock.
+func failedSubmission(t *testing.T, setup func(primary, fallback *mockBesuNode)) (*besuChainClient, *time.Time) {
+	t.Helper()
+	client, primary, fallback := newStatusFixture(t)
+	setup(primary, fallback)
+	client.txSubmitTimeout = 200 * time.Millisecond
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	client.now = func() time.Time { return clock }
+	req, _, _ := setupMonitorFixture(t)
+	if _, err := client.RegisterCertificate(context.Background(), req); err == nil {
+		t.Fatal("expected the submission to fail")
+	}
+	return client, &clock
+}
+
+func TestCertificateStatusAfterUncertainSubmission(t *testing.T) {
+	cases := map[string]func(primary, fallback *mockBesuNode){
+		"broadcast lost on both nodes": func(primary, fallback *mockBesuNode) {
+			primary.failSendTransport, fallback.failSendTransport = true, true
+		},
+		"fallback rejects after the primary is lost": func(primary, fallback *mockBesuNode) {
+			primary.failSendTransport, fallback.sendError = true, "nonce too low"
+		},
+		"receipt never seen": func(primary, fallback *mockBesuNode) {
+			primary.neverMine, fallback.neverMine = true, true
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, clock := failedSubmission(t, setup)
+			start := *clock
+
+			*clock = start.Add(89 * time.Second)
+			if got := mustStatus(t, client); got.Status != schema.AnchorPending {
+				t.Fatalf("after 89s: got %s, want PENDING", got.Status)
+			}
+			*clock = start.Add(90 * time.Second)
+			if got := mustStatus(t, client); got.Status != schema.AnchorAbsent {
+				t.Fatalf("after 90s: got %s, want ABSENT", got.Status)
+			}
+		})
+	}
+}
+
+func TestCertificateStatusAfterDefiniteFailure(t *testing.T) {
+	cases := map[string]func(primary, fallback *mockBesuNode){
+		"gas estimation refused": func(primary, _ *mockBesuNode) { primary.revertOnEstimate = true },
+		"reverted receipt":       func(primary, _ *mockBesuNode) { primary.revertReceipt = true },
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, _ := failedSubmission(t, setup)
+			if got := mustStatus(t, client); got.Status != schema.AnchorAbsent {
+				t.Fatalf("got %s, want ABSENT", got.Status)
+			}
+		})
+	}
+}
+
+func TestCertificateStatusRegisteredAfterUncertainSubmission(t *testing.T) {
+	client, primary, _ := newStatusFixture(t)
+	client.oracle.uncertainAt = time.Now()
+	primary.register(10)
+
+	if got := mustStatus(t, client); got != registeredStatus() {
+		t.Fatalf("got %+v, want %+v", got, registeredStatus())
+	}
+}
+
+func TestCertificateStatusNonceReadFailureIsNotAbsent(t *testing.T) {
+	client, primary, _ := newStatusFixture(t)
+	primary.failNonce = true
+
+	if got := mustStatus(t, client); got.Status != schema.AnchorPending {
+		t.Fatalf("got %s, want PENDING", got.Status)
+	}
+}

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -217,22 +220,54 @@ func (s *oracleServer) handleRevokeCertificate(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	revTxHash, err := s.monitor.Revoke(r.Context(), certHash, req.Reason, uid)
+	// From here on the outcome must reach the database even if the caller is gone.
+	ctx := context.WithoutCancel(r.Context())
+	revocation, err := s.revokeOnChain(ctx, target.JobID, certHash, req.Reason, uid)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Impossibile revocare il certificato su blockchain.", err)
 		return
 	}
-	resp, err := s.store.MarkCertificateRevoked(r.Context(), markRevokedParams{
+	writeCtx, cancel := context.WithTimeout(ctx, dbWriteTimeout)
+	defer cancel()
+	resp, err := s.store.MarkCertificateRevoked(writeCtx, markRevokedParams{
 		CertHash:         certHash,
 		JobID:            target.JobID,
 		UserID:           uid,
-		Reason:           req.Reason,
-		RevocationTxHash: revTxHash,
+		Reason:           revocation.RevocationReason,
+		RevocationTxHash: revocation.RevocationTxHash,
 		Now:              s.now(),
 	})
+	if errors.Is(err, errConflict) {
+		apierr.WritePublic(w, http.StatusConflict, "CONFLICT", "Certificato già revocato.", err)
+		return
+	}
 	if err != nil {
-		writeStoreError(w, err, "Impossibile aggiornare lo stato di revoca su Certificate DB.")
+		writeStoreError(w, fmt.Errorf("job=%s record the revocation: %w", target.JobID, err), "Impossibile aggiornare lo stato di revoca su Certificate DB.")
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// revokeOnChain returns the revocation as it is on chain. The contract refuses to revoke twice, so an error may also
+// mean that an earlier request went through: only the chain can tell.
+func (s *oracleServer) revokeOnChain(ctx context.Context, jobID, certHash, reason, userID string) (schema.MonitorCertificateStatus, error) {
+	revokeCtx, cancel := context.WithTimeout(ctx, submitTimeout)
+	txHash, revokeErr := s.monitor.Revoke(revokeCtx, certHash, reason, userID)
+	cancel()
+	if revokeErr == nil {
+		return schema.MonitorCertificateStatus{Revoked: true, RevocationTxHash: txHash, RevocationReason: reason}, nil
+	}
+	revokeErr = fmt.Errorf("job=%s revoke: %w", jobID, revokeErr)
+
+	readCtx, cancel := context.WithTimeout(ctx, chainReadTimeout)
+	defer cancel()
+	status, err := s.monitor.CertificateStatus(readCtx, certHash)
+	if err != nil {
+		return schema.MonitorCertificateStatus{}, errors.Join(revokeErr, err)
+	}
+	if !status.Revoked {
+		return schema.MonitorCertificateStatus{}, revokeErr
+	}
+	log.Printf("[oracle] %v; already revoked on chain (tx %s)", revokeErr, status.RevocationTxHash)
+	return status, nil
 }

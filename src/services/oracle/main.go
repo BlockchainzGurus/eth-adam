@@ -111,9 +111,6 @@ func main() {
 		log.Fatalf("oracle: connect certificate-db: %v", err)
 	}
 
-	watchdogCtx, cancelWatchdog := context.WithCancel(context.Background())
-	watchdogDone := startWatchdog(watchdogCtx, store, defaultWatchdogInterval, cfg.AnalysisTimeout, nil)
-
 	srv := &oracleServer{
 		cfg:     cfg,
 		store:   store,
@@ -124,15 +121,23 @@ func main() {
 	}
 	mux := newOracleMux(useMTLS, srv)
 
+	backgroundCtx, cancelBackground := context.WithCancel(context.Background())
+	watchdogDone := startWatchdog(backgroundCtx, store, defaultWatchdogInterval, cfg.AnalysisTimeout, nil)
+	reconcilerDone := startReconciler(backgroundCtx, srv, defaultWatchdogInterval)
+	closeStore := func() {
+		cancelBackground()
+		<-watchdogDone
+		<-reconcilerDone
+		store.Close()
+	}
+
 	// Fail-closed in sviluppo: con ALLOW_INSECURE_DEV_HTTP=true e senza TLS_CERT_DIR il listener :8444 NON viene
 	// avviato (e la rotta non esiste su :8443), così il bundle non viene mai servito in chiaro.
 	var bundleSrv *http.Server
 	if useMTLS {
 		bundleSrv, err = newBundleServer(cfg.BundleAddr, certDir, http.HandlerFunc(srv.handleGetVerificationBundle))
 		if err != nil {
-			cancelWatchdog()
-			<-watchdogDone
-			store.Close()
+			closeStore()
 			log.Fatalf("oracle: bundle listener: %v", err)
 		}
 	} else {
@@ -141,9 +146,7 @@ func main() {
 
 	// Se uno dei due listener termina, ServeServiceWithBundle ritorna un errore e il processo esce.
 	serveErr := mtls.ServeServiceWithBundle("oracle", cfg.ServiceAddr, useMTLS, mux, bundleSrv)
-	cancelWatchdog()
-	<-watchdogDone
-	store.Close()
+	closeStore()
 	if serveErr != nil {
 		log.Fatalf("oracle exited: %v", serveErr)
 	}
