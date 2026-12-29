@@ -55,7 +55,7 @@ func TestRealGitHub(t *testing.T) {
 		})
 	}
 	job := schema.AnalysisJob{JobID: testJob, Owner: repo.owner, Repo: repo.name, CommitSHA: sha}
-	if err := e.v.process(ctx, job, secret{}, ""); err != nil {
+	if err := e.v.process(ctx, job, secret{}, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := e.oracle.snapshot(); got.SourceDigestSHA256 != wantDigest {

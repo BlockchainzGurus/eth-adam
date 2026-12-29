@@ -200,6 +200,9 @@ services:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=verifier
       - MAX_CONCURRENT_JOBS=${MAX_CONCURRENT_JOBS:-2}
+      # Stessi valori di oracle: il verifier chiude il job prima che intervenga il watchdog.
+      - CONFIRMATION_TTL=${CONFIRMATION_TTL:-15m}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-300s}
       - SBOM_URL=https://sbom-gen:8443
       - SAST_URL=https://sast-analyzer:8443
       - DAST_URL=https://dast-analyzer:8443

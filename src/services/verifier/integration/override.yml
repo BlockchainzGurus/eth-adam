@@ -1,0 +1,50 @@
+# Test harness on top of deploy/docker-compose.yml: the real services with their limits, networks, keys and certificates,
+# and a client (test binary with a fake GitHub) in the place of verifier. Used by run.sh.
+services:
+  # No model unless IT_GEMINI_API_KEY or IT_LOCAL_LLM_* are given on purpose.
+  llm-analyzer:
+    environment:
+      - GEMINI_API_KEY=${IT_GEMINI_API_KEY:-}
+      - LOCAL_LLM_BASE_URL=${IT_LOCAL_LLM_BASE_URL:-}
+      - LOCAL_LLM_MODEL=${IT_LOCAL_LLM_MODEL:-}
+      - ALLOW_GEMINI_PRIVATE_REPOS=false
+  # 900 s only here: measures must not be cut by the shared default of 300 s.
+  oracle:
+    environment:
+      - MONITOR_ANALYSIS_TIMEOUT=900s
+  monitor:
+    environment:
+      - MONITOR_ANALYSIS_TIMEOUT=900s
+  verifier:
+    environment:
+      - MONITOR_ANALYSIS_TIMEOUT=900s
+  it-client:
+    image: alpine:3.21.10
+    user: "65532:65532"
+    entrypoint: ["/it/verifier.test", "-test.v", "-test.timeout=60m", "-test.run=^TestStack$$"]
+    environment:
+      - TLS_CERT_DIR=/etc/eth-adam/certs
+      - MONITOR_ANALYSIS_TIMEOUT=900s
+      - IT_TESTDATA=/it/testdata
+      - IT_EXPECT=${IT_EXPECT:-REJECTED}
+      - IT_PUBLIC=${IT_PUBLIC:-}
+    volumes:
+      - ${IT_DIR}/client:/it:ro
+      - ./certs/verifier:/etc/eth-adam/certs:ro
+      - job-snapshots:/work/shared-snapshots
+    depends_on:
+      snapshots-init:
+        condition: service_completed_successfully
+      sbom-gen:
+        condition: service_started
+      sast-analyzer:
+        condition: service_started
+      dast-analyzer:
+        condition: service_started
+      llm-analyzer:
+        condition: service_started
+      oracle:
+        condition: service_started
+    networks:
+      - verifier-net
+      - oracle-net

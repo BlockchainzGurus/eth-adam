@@ -1,21 +1,66 @@
-# Note Track 3: `verifier` (parte 1)
+# Note Track 3: `verifier`
 
-## Cosa c'è e cosa manca
-Fatto: `resolve`, `confirm`, `cancel`, download del commit, confronto con l'albero Git, `sourceDigest`, pulizia dello
-snapshot. **Manca la parte 2**: chiamate a SBOM, SAST, DAST e LLM, sync delle versioni, `POST /v1/oracle/attest`. Cosa mandare a `llm-analyzer`: `../analyzers/llm/NOTES-track3.md`. Il
-punto di aggancio è `verifier.pipeline` (`job.go`): oggi è `noPipeline`, quindi ogni job confermato arriva ad
-`ANALYZING` e poi passa a `REJECTED` con il motivo "Pipeline di analisi non ancora disponibile.".
+## Come funziona
+`resolve`, `confirm`, `cancel`; poi, in background, visibilità del repository, download del commit, confronto con l'albero
+Git, `sourceDigest`, analisi, inoltro a `oracle` e pulizia dello snapshot in ogni caso (errore, panic, scadenza, arresto).
 
-## Punti bloccanti da concordare con il gruppo
-- ~~DAST: `dast-target` non deve montare tutto il volume degli snapshot.~~ **Risolto (28/12, `313e601`)**: `dast-target`
-  non monta più alcun volume e riceve solo lo snapshot del proprio job come tar (vedi `../analyzers/dast/NOTES-track3.md`).
-- **Timeout del job (Serena, bloccante per la parte 2).** `MONITOR_ANALYSIS_TIMEOUT` vale 300 s ed `EnforceGuarantee`
-  lo misura da `CreatedAt`, cioè da prima della conferma, che può arrivare dopo 15 minuti. La sola DAST può durare
-  330 s. Così job validi vengono rifiutati: il tempo va contato dalla conferma e il valore va alzato.
-- **Ownership del job (Serena).** `JobDetail` non contiene `userId`, quindi il `verifier` non può confrontarlo: manda
-  `GET /v1/jobs/{jobId}?userId=…` e il controllo lo deve fare `oracle` (`403`). Se `oracle` ignora il parametro, un
-  utente può confermare o annullare i job altrui. Il contratto descrive il parametro solo per il `gateway`: va
-  esteso al `verifier`.
+```
+SBOM ─┬─> LLM ─┐
+SAST ─┘        ├─> PATCH AGGREGATING ─> POST /v1/oracle/attest
+DAST ──────────┘
+```
+L'LLM aspetta la SAST (evidenze firmate) e la SBOM (`vendoredCodeDetected`), non la DAST. `FAIL` ed `ERROR` non fermano
+nessuno e arrivano all'oracle, che registra il rifiuto. Un risultato **mancante** annulla le analisi ancora in corso: il job
+non è più certificabile e si libera la coda degli analizzatori. File: `pipeline.go`, `analyzers.go`, `attest.go`, `sync.go`.
+
+### Attese e ritentativi
+| Servizio | Attesa per tentativo | Si ritenta su | Tentativi |
+|---|---|---|---|
+| `sbom-gen` | 155 s | `502`, `503`, connessione caduta | 4 |
+| `sast-analyzer` | 215 s | come sopra | 4 |
+| `dast-analyzer` | 335 s | come sopra | 4 |
+| `llm-analyzer` | 155 s | come sopra | 4 |
+| `oracle` attest | 130 s | **solo `503`** | 3 |
+
+Pausa: `Retry-After` se presente, altrimenti 5, 10 e 15 s; al massimo 30 s. `400` e risultati non validi non si ritentano.
+
+| Risposta di attest | Azione |
+|---|---|
+| `200` | fine: `CERTIFIED` o `REJECTED`, già scritto da `oracle` |
+| `503` | si ritenta |
+| `409` | fine, solo log: decide `oracle` |
+| `502`, `400`, risposta persa, tentativi finiti | una `PATCH` a `REJECTED`, mai un secondo `attest`: prova o ancoraggio possono essere già stati tentati. Un `409` alla `PATCH` è accettato |
+
+### Scadenza
+`MONITOR_ANALYSIS_TIMEOUT` (T, stesso valore di `oracle` e `monitor`) si conta da subito prima della `PATCH` a `FETCHING`; `oracle`
+scrive da sé `details.confirmedAt` in quel momento e ignora un valore del client, quindi il `verifier` non lo manda. Tutto
+finisce entro T − 15 s; download e analisi lasciano ad attest `min(120 s, T/4)`. Con 300 s restano 210 s per download e
+analisi, con 900 s ne restano 765.
+
+**Misure del 29/12** (giro in Compose, esempi di un solo file, LLM senza modello, quindi subito `ERROR`): `clean` 22 s, `vulnerable`
+46 s, due job insieme 24 e 45 s. SBOM 0,6 s, SAST 22 s, DAST da 12 a 47 s. Un repository piccolo sta quindi nei 300 s; il valore
+serve per i casi lunghi. Somma dei limiti nel caso peggiore, senza code: DAST 330 s, oppure SAST 200 + LLM 150 = 350 s, più
+download (fino a 90 s) e attest (fino a 120 s): circa 560 s. Con un secondo job in coda si supera: da qui la **proposta di 900 s** a
+Serena. Mancano le misure con Shieldstral, con un modello vero e con prova Noir e ancoraggio.
+
+### Controlli prima dell'inoltro
+- JSON letto con `encoding/json/v2`, che rifiuta le chiavi doppie; risposta al massimo 32 MiB.
+- `jobId`, commit, `sourceDigest`, `kind`, verdetto noto, `reportHashSha256` uguale all'hash di `rawReportJson` (per DAST e LLM
+  nessun altro lo controlla). Per la SBOM: commit e hash di `rawJson`.
+- Attestazioni, report SAST e SBOM viaggiano con i byte ricevuti: `issuedAt` e firma non vengono ricodificati.
+- **La firma Ed25519 non è verificata qui**: lo fanno già `oracle`, `monitor`, `zk-prover` e, per la SAST, `llm-analyzer`. Farlo qui
+  metterebbe le chiavi in un altro container e una terza copia dello stesso codice, senza un esito diverso: una firma errata dà
+  `400` da `oracle` e quindi `REJECTED`.
+- `codeFiles`: solo i `source: true` del report SAST. Un file non UTF-8 si omette e l'LLM firma `ERROR`.
+
+### Visibilità del repository
+`private` di `GET /repos/{owner}/{repo}`, letto dopo la conferma e prima di azzerare il PAT, attesa 10 s. Campo assente, errore o
+nome diverso → `private`: il job continua, ma il codice va solo al modello locale.
+
+### Sync delle versioni
+`/healthz` dei quattro analizzatori → `POST /v1/oracle/analyzers/sync` all'avvio e ogni 10 minuti, ogni 30 s finché un servizio non
+risponde. Non prima di ogni job: aggiungerebbe attesa senza cambiare l'esito. `llm-analyzer` omette `engineVersion` finché il
+modello non ha risposto una volta (altrimenti ogni riavvio sembrerebbe un cambio di versione) e la sua voce viene saltata.
 
 ## Punti non chiari del contratto
 - **`jobId`**: `CreateJobRequest` lo richiede al chiamante, con pattern `^[A-Za-z0-9_-]{8,64}$`, ma non dice in che
@@ -30,8 +75,6 @@ punto di aggancio è `verifier.pipeline` (`job.go`): oggi è `noPipeline`, quind
   `REPO_NOT_ACCESSIBLE` e `COMMIT_NOT_ON_DEFAULT_BRANCH`, da aggiungere alla tabella.
 - **`ERROR`**: il contratto lo cita per `truncated: true` e per le differenze con l'albero, ma `JobState` non lo
   prevede. Il job va in `REJECTED`, come nel diagramma di stato.
-- **`CONFIRMATION_TTL`**: la scadenza la calcola il `verifier`, ma in Compose la variabile arriva solo a `oracle`. Il
-  default è 15 minuti da entrambe le parti: se si cambia, va passata anche al `verifier`.
 - **`dastEntrypoint`**: il contratto fissa solo la lunghezza. Qui si rifiutano i caratteri di controllo; `dast-target`
   deve trattarlo come percorso relativo e mai passarlo a una shell.
 
@@ -59,7 +102,11 @@ punto di aggancio è `verifier.pipeline` (`job.go`): oggi è `noPipeline`, quind
 |---|---|---|
 | `MAX_CONCURRENT_JOBS` | `2` | job scaricati e analizzati insieme, da 1 a 16 (`AC-EXT-CERT-04`). Un valore non valido usa il default e lo scrive nel log. Oltre il limite `confirm` risponde `503` e il job resta in attesa di conferma |
 | `CONFIRMATION_TTL` | `15m` | validità della conferma, da `1m` a `24h` |
-| `ORACLE_URL` | `https://oracle:8443` | indirizzo di `oracle` |
+| `MONITOR_ANALYSIS_TIMEOUT` | `300s` | durata massima del job dalla conferma: stesso valore di `oracle` e `monitor` |
+| `ORACLE_URL`, `SBOM_URL`, `SAST_URL`, `DAST_URL`, `LLM_URL` | `https://<servizio>:8443` | indirizzi dei servizi interni |
+
+`MAX_CONCURRENT_JOBS=2` ha senso anche se ogni analizzatore esegue un job alla volta: mentre un job è nella DAST, l'altro usa SAST
+e LLM. Oltre 2 si allunga solo la coda a spese della scadenza (avviso nel log). Con 300 s conviene 1.
 
 Gli host di GitHub sono costanti nel codice (anti-SSRF) e i proxy d'ambiente sono ignorati.
 
@@ -68,8 +115,8 @@ Gli host di GitHub sono costanti nel codice (anti-SSRF) e i proxy d'ambiente son
 Dopo il `202` di `confirm` il client non può più ricevere `503`: il job va in `REJECTED` con il motivo dedicato. Un `403`
 senza questi header è trattato come repository non accessibile.
 
-**Senza PAT il limite è di 60 richieste l'ora per indirizzo IP**, condiviso da tutti gli utenti: un job ne usa fino a 5
-(3 in `resolve`, 2 in `confirm`), quindi circa 12 job l'ora. Per una demo conviene usare un PAT.
+**Senza PAT il limite è di 60 richieste l'ora per indirizzo IP**, condiviso da tutti gli utenti: un job ne usa fino a 6
+(3 in `resolve`, 3 in `confirm`: visibilità, albero, tarball), quindi circa 10 job l'ora. Per una demo conviene usare un PAT.
 
 ## Revisione di sicurezza (una sola, mirata)
 Corretto durante la revisione, con un test: gli errori del filesystem riportavano nel log i nomi dei file dell'archivio
@@ -97,4 +144,39 @@ senza virgolette, e un nome con un "a capo" poteva creare righe di log false (`T
   `scripts/compute-source-digest.sh <cartella>`.
 - **Permessi tra container**: con il binario di test (`go test -c`), `SNAPSHOT_ROOT` indica il volume e `SNAPSHOT_HOLD`
   (durata Go) tiene lo snapshot, così lo si legge da un secondo container con UID 10001.
-- **Non provato**: il giro completo in Compose, perché `oracle` risponde ancora `501` (`resolve` dà `502`).
+- **Giro completo in Compose**: `src/services/verifier/integration/run.sh`. Servizi veri (analizzatori, `oracle`, DB, `zk-prover`,
+  `monitor`, Besu) in un progetto Compose separato, con chiavi e certificati usa e getta: `deploy/.env` non viene letto. Un
+  binario di test prende il posto del `verifier` e serve gli esempi di `../analyzers/dast/testdata` da un GitHub finto.
+  Usa 900 s per `MONITOR_ANALYSIS_TIMEOUT`.
+
+  Esito del 29/12, senza GPU, `ZKTLS_MODE=noir`: `clean` → SBOM, SAST e DAST `PASS`, LLM `ERROR`, job `REJECTED` con
+  `Analyzer LLM verdict is ERROR (PASS required)`; `vulnerable` → SAST e DAST `FAIL`, `REJECTED` per la SAST. Snapshot rimossi,
+  `analyzer_versions` con SBOM, SAST e DAST (l'LLM non aveva ancora risposto). Un `REJECTED` si ferma prima di prova e ancoraggio.
+- **`verifier` vero con GitHub vero** (29/12): `pallets/itsdangerous` chiamato con il certificato del `gateway`, `sourceDigest` uguale a
+  quello calcolato da un clone, `REJECTED` per la SBOM in 22 s.
+
+
+### Provare il caso `CERTIFIED` (GPU accesa) — **non ancora provato**
+Shieldstral occupa quasi tutta una GPU da 8 GB: chiudere prima gli altri programmi che la usano (`nvidia-smi`). Il modello che
+rivede il codice va quindi altrove. Il primo avvio scarica i pesi (circa 7 GB).
+
+Variante (a), **Gemini** su un repository demo pubblico (il codice degli esempi esce verso Google):
+```bash
+read -rs IT_GEMINI_API_KEY && export IT_GEMINI_API_KEY   # la chiave non resta nella cronologia
+IT_GPU=1 IT_PUBLIC=1 IT_EXPECT=CERTIFIED src/services/verifier/integration/run.sh
+```
+Variante (b), **modello locale su CPU** con llama.cpp (vale anche per i repository privati). In un altro terminale:
+```bash
+docker run --rm --name llm-cpu -p 11434:8080 -v llama-cache:/root/.cache ghcr.io/ggml-org/llama.cpp:server \
+  -hf Qwen/Qwen2.5-Coder-7B-Instruct-GGUF:Q4_K_M -c 16384 --host 0.0.0.0
+```
+```bash
+IT_GPU=1 IT_EXPECT=CERTIFIED IT_LOCAL_LLM_BASE_URL=http://host.docker.internal:11434/v1 IT_LOCAL_LLM_MODEL=qwen2.5-coder \
+  src/services/verifier/integration/run.sh
+```
+Su CPU il modello deve rispondere entro il budget dell'LLM (75 s al massimo): vale solo per repository piccoli. Un modello da 3B ha
+segnalato problemi inesistenti: se `clean` finisce in `REJECTED` con LLM `FAIL`, serve un modello più capace.
+
+Con lo stack normale e un repository vero, la stessa cosa si ottiene con `deploy/.env` (`GEMINI_API_KEY`, oppure
+`LOCAL_LLM_BASE_URL` e `LOCAL_LLM_MODEL`) e `docker compose --env-file deploy/.env -f deploy/docker-compose.yml
+-f deploy/docker-compose.cuda.yml up --build`. Prima rilanciare `deploy/scripts/setup.sh`: un `.env` vecchio ferma `contract-deployer`.

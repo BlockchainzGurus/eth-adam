@@ -14,6 +14,25 @@ services:
       # Contesto su cui il modello è stato addestrato: llm-analyzer invia finestre che ci stanno sempre.
       - --max-model-len
       - "32768"
+      # Pesi e KV cache in fp8 (GPU con compute capability >= 7.5, da RTX 20 in poi): in bf16 il modello con questo
+      # contesto non entra in 8 GB. Soglia e tempi del guardrail sono stati misurati con queste opzioni
+      # (analyzers/llm/NOTES-track3.md, misura del 29/12).
+      - --quantization
+      - fp8_per_tensor
+      - --kv-cache-dtype
+      - fp8
+      - --max-num-seqs
+      - "1"
+      - --max-num-batched-tokens
+      - "1024"
+      - --enforce-eager
+      - --limit-mm-per-prompt
+      - '{"image":0}'
+      # Valori predefiniti tarati su 8 GB, modificabili in deploy/.env.
+      - --kv-cache-memory-bytes
+      - "${GUARDRAIL_KV_CACHE_MEMORY_BYTES:-2147483648}"
+      - --gpu-memory-utilization
+      - "${GUARDRAIL_GPU_MEMORY_UTILIZATION:-0.83}"
       - --host
       - 0.0.0.0
       - --port

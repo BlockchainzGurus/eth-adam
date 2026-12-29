@@ -37,11 +37,12 @@ type createJobRequest struct {
 	ConfirmationExpiresAt time.Time  `json:"confirmationExpiresAt"`
 }
 
-// updateJobRequest is UpdateJobRequest of openapi-internal.yaml, without "details" (used by the pipeline).
+// updateJobRequest is UpdateJobRequest of openapi-internal.yaml. oracle writes details.confirmedAt by itself.
 type updateJobRequest struct {
 	State              schema.JobState `json:"state,omitempty"`
 	SourceDigestSHA256 string          `json:"sourceDigestSha256,omitempty"`
 	RejectionReason    string          `json:"rejectionReason,omitempty"`
+	Details            map[string]any  `json:"details,omitempty"`
 }
 
 // oracleClient calls the job routes of oracle, the only service that reaches certificate-db.
@@ -52,15 +53,17 @@ type oracleClient struct {
 
 type requestIDKey struct{}
 
-// call sends a JSON request and decodes the answer, which must have status want.
+// call sends a JSON request, or the bytes of an encoded one, and decodes the answer, which must have status want.
 func (o *oracleClient) call(ctx context.Context, method, path string, in any, want int, out any) error {
-	var body bytes.Buffer
-	if in != nil {
-		if err := json.NewEncoder(&body).Encode(in); err != nil {
+	body, encoded := in.([]byte)
+	if in != nil && !encoded {
+		var err error
+		if body, err = encodeJSON(in); err != nil {
 			return err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, o.base+path, &body)
+	//nolint:gosec // G704: base is operator-configured, and the job id in path matched jobIDRe.
+	req, err := http.NewRequestWithContext(ctx, method, o.base+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -70,13 +73,14 @@ func (o *oracleClient) call(ctx context.Context, method, path string, in any, wa
 	if id, ok := ctx.Value(requestIDKey{}).(string); ok {
 		req.Header.Set("X-Request-ID", id)
 	}
+	//nolint:gosec // G704: as above.
 	resp, err := o.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errOracle, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != want {
-		return oracleStatusError(resp.StatusCode)
+		return oracleStatusError(resp)
 	}
 	if err := json.NewDecoder(&capReader{r: resp.Body, left: maxOracleBytes}).Decode(out); err != nil {
 		return fmt.Errorf("%w: response: %w", errOracle, err)
@@ -84,8 +88,8 @@ func (o *oracleClient) call(ctx context.Context, method, path string, in any, wa
 	return nil
 }
 
-func oracleStatusError(code int) error {
-	switch code {
+func oracleStatusError(resp *http.Response) error {
+	switch code := resp.StatusCode; code {
 	case http.StatusForbidden:
 		return errJobForbidden
 	case http.StatusNotFound:
@@ -93,7 +97,7 @@ func oracleStatusError(code int) error {
 	case http.StatusConflict:
 		return errJobConflict
 	case http.StatusServiceUnavailable:
-		return errOracleBusy
+		return &busyError{after: retryAfter(resp.Header), err: errOracleBusy}
 	default:
 		return fmt.Errorf("%w: status %d", errOracle, code)
 	}

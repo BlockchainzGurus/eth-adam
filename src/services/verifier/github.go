@@ -80,6 +80,7 @@ func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastRe
 type repoInfo struct {
 	canonicalURL, owner, name string
 	defaultBranch             string
+	private                   bool // true also when GitHub does not say it
 }
 
 type commitInfo struct {
@@ -182,6 +183,7 @@ func (g *githubClient) repository(ctx context.Context, owner, repo string, token
 	var body struct {
 		FullName      string `json:"full_name"`
 		DefaultBranch string `json:"default_branch"`
+		Private       *bool  `json:"private"`
 	}
 	if err := g.getJSON(ctx, repoPath(owner, repo), token, &body); err != nil {
 		return repoInfo{}, err
@@ -190,7 +192,8 @@ func (g *githubClient) repository(ctx context.Context, owner, repo string, token
 	if err != nil || !strings.EqualFold(ghOwner, owner) || !strings.EqualFold(ghRepo, repo) || body.DefaultBranch == "" {
 		return repoInfo{}, fmt.Errorf("%w: unexpected repository identity", errGitHub)
 	}
-	return repoInfo{canonicalURL: canonical, owner: ghOwner, name: ghRepo, defaultBranch: body.DefaultBranch}, nil
+	return repoInfo{canonicalURL: canonical, owner: ghOwner, name: ghRepo, defaultBranch: body.DefaultBranch,
+		private: body.Private == nil || *body.Private}, nil
 }
 
 // commit resolves sha, or the head of the default branch when sha is empty.

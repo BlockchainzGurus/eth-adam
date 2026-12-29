@@ -103,3 +103,15 @@ func TestHandlerRequiresTheVerifier(t *testing.T) {
 		t.Errorf("%d", rec.Code)
 	}
 }
+
+// The version sync of the verifier reads the versions here.
+func TestHealthzReportsTheVersions(t *testing.T) {
+	s := newTestService(t, nil)
+	s.engineVersion, s.rulesetHash = "syft-1+trivy-2", strings.Repeat("a", 64)
+	rec := httptest.NewRecorder()
+	s.routes(true).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	want := `{"engineVersion":"syft-1+trivy-2","rulesetHash":"` + s.rulesetHash + `","service":"sbom-gen","status":"ok"}`
+	if rec.Code != http.StatusOK || rec.Body.String() != want {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}

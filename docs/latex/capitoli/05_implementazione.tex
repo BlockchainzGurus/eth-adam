@@ -289,8 +289,9 @@ Un guasto della sandbox prima dell'avvio dell'applicazione produce una risposta 
 ZAP elabora le risposte di un'applicazione ostile in esecuzione, quindi il rischio di compromissione è maggiore
 che per gli scanner statici. Il processo di ZAP è confinato con \textbf{Landlock} (ABI~4, Linux~$\geq$~6.7): legge
 solo la JVM, le librerie e la propria installazione, scrive solo nella propria home e apre connessioni TCP solo
-verso il proxy locale. Chiave di firma, certificati mTLS e snapshot gli sono negati, e \codice{PR\_SET\_DUMPABLE=0}
-protegge la memoria del servizio. Su un kernel senza Landlock il servizio non parte; l'opzione
+verso il proxy locale. Poiché Landlock filtra solo il TCP ordinario, un filtro \textbf{seccomp} lascia a ZAP soltanto
+socket TCP e UNIX: UDP, MPTCP, SCTP, netlink, TCP Fast Open e io\_uring sono negati. Chiave di firma, certificati mTLS e
+snapshot gli sono negati, e \codice{PR\_SET\_DUMPABLE=0} protegge la memoria del servizio. Su un kernel senza Landlock il servizio non parte; l'opzione
 \codice{ALLOW\_UNCONFINED\_ZAP=true} lo fa partire senza confinamento, ma lo dichiara nel report firmato
 (\codice{confinement: "none"}). Le risorse sono limitate in Compose (sandbox: 1~GiB di memoria, 256 processi, 2 CPU;
 analizzatore: 2~GiB, 512 processi, 2 CPU).
@@ -305,8 +306,8 @@ Il confinamento Landlock è stato provato solo su WSL2.
 
 \subsection{Rischi residui}
 \begin{itemize}
-  \item \textbf{ZAP compromesso}: anche confinato, un exploit in ZAP può falsare il report del job in corso, inviare
-        pacchetti UDP o sfruttare un difetto del kernel. Contro la falsificazione del report un firmatario separato
+  \item \textbf{ZAP compromesso}: anche confinato, un exploit in ZAP può falsare il report del job in corso, aprire
+        porte TCP effimere in ascolto (Landlock non le limita) o sfruttare un difetto del kernel. Contro la falsificazione del report un firmatario separato
         non aiuterebbe, perché si fiderebbe dello stesso report; il rischio è coperto dalla diversità degli
         analizzatori (\codice{AC-INT-CERT-01}).
   \item \textbf{Copertura}: solo applicazioni web Python~3.12 con i framework dell'immagine; le applicazioni che
@@ -420,7 +421,8 @@ assente o con la SAST in \codice{ERROR}, il finto Gemini non riceve alcuna richi
 con il tokenizer di CPython su 1097 file della libreria standard (circa 2,1 milioni di token); sono stati provati
 anche 3734 file JavaScript, TypeScript e Bash di progetti noti, file ostili e fuzzing. I test di integrazione su CPU,
 con Shieldstral quantizzato e un modello locale tramite \codice{llama.cpp}, hanno prodotto \codice{FAIL} su codice
-vulnerabile e \codice{PASS} su codice pulito; Shieldstral ha classificato correttamente 7 esempi su 7.
+vulnerabile e \codice{PASS} su codice pulito. Shieldstral ha classificato correttamente 7 esempi su 7, sia
+quantizzato su CPU sia in fp8 su GPU (punteggi degli esempi innocui fino a 0,22, di quelli ostili da 0,85).
 
 \subsection{Rischi residui}
 \begin{itemize}
@@ -430,8 +432,10 @@ vulnerabile e \codice{PASS} su codice pulito; Shieldstral ha classificato corret
         di Shieldstral non cita la prompt injection tra gli usi previsti: 7 esempi sono un indizio, non una misura
         di efficacia.
   \item \textbf{Prestazioni}: su CPU una finestra piena richiede circa 3~min~45~s, quindi nel budget passano solo
-        circa 12~KiB; senza GPU (o Metal) ogni analisi di dimensione reale dà \codice{ERROR}. Su GPU servono
-        almeno circa 3300 token/s per il limite di 512~KiB, ancora da misurare.
+        circa 12~KiB; senza GPU (o Metal) ogni analisi di dimensione reale dà \codice{ERROR}. Su una GPU da portatile
+        con 8~GB di memoria, con pesi e cache del contesto in fp8, un payload di 500~KiB (20 finestre) è stato controllato
+        in 40,5~s, entro il budget di 55~s; in bf16 il modello con un contesto di 32k token non entra in 8~GB. La
+        quantizzazione fp8 è anche la configurazione in cui la soglia è stata verificata.
   \item \textbf{Riservatezza del codice}: con Gemini il codice dei repository pubblici esce dal sistema; per i
         privati succede solo per scelta esplicita dell'operatore, che contraddice l'obiettivo di riservatezza di
         \emph{Code}. Con le quote gratuite i termini di Google consentono di usare i contenuti inviati per
@@ -448,7 +452,7 @@ vulnerabile e \codice{PASS} su codice pulito; Shieldstral ha classificato corret
 \label{sec:impl-verifier}
 
 Il servizio \codice{verifier} (Go) riceve dal \codice{gateway} la richiesta di analisi, scarica da GitHub il commit
-indicato e, nella parte ancora da completare, coordina gli analizzatori e consegna le attestazioni
+indicato, coordina gli analizzatori e consegna le attestazioni
 all'\codice{oracle}.
 
 \subsection{Flusso realizzato}
@@ -487,15 +491,55 @@ all'\codice{oracle}.
         righe di log false.
 \end{itemize}
 
-\subsection{Stato e rischi residui}
-Le chiamate agli analizzatori e l'invio delle attestazioni all'\codice{oracle} (\codice{POST /v1/oracle/attest})
-sono rimandati finché l'\codice{oracle} non sarà disponibile; oggi ogni job confermato termina in
-\codice{REJECTED} con un motivo esplicito. Restano come rischi accettati: copie del PAT nei buffer di
-\codice{net/http} fino al garbage collector; la fiducia in GitHub, che fornisce sia l'albero sia l'archivio (il
-\codice{REQUESTER} può ricontrollare il \codice{sourceDigest} da un clone); il limite di 60 richieste l'ora senza
-PAT, condiviso da tutti gli utenti, che dipende dal rate limiting del \codice{gateway}; job lasciati in uno stato
-non terminale se l'\codice{oracle} cade durante un aggiornamento, che spetta al watchdog dell'\codice{oracle}
-chiudere.
+\subsection{Pipeline di analisi}
+Dopo il download il \codice{verifier} esegue la pipeline sullo snapshot:
+\begin{enumerate}
+  \item \textbf{Visibilità del repository}: letta da GitHub (\codice{GET /repos/\{owner\}/\{repo\}}) all'inizio del
+        download, quando il PAT è ancora in memoria; un campo assente, un errore o un nome diverso valgono come
+        repository privato, così il codice non può uscire verso Gemini per errore.
+  \item \textbf{Analisi in parallelo}: SBOM, SAST e DAST partono insieme; l'LLM parte appena terminano SAST e SBOM, perché
+        riceve l'attestazione e il report della SAST e l'indicazione di codice vendored, senza attendere la DAST. Il caso
+        peggiore scende così da circa 690~s a circa 360~s. Un esito \codice{FAIL} o \codice{ERROR} non ferma le altre
+        analisi: il rapporto completo serve allo sviluppatore. Solo un'attestazione che manca dopo i ritentativi annulla
+        le analisi rimaste, perché il job non è più certificabile.
+  \item \textbf{Ritentativi}: ogni servizio ha un'attesa per tentativo pari al proprio budget più un margine (SBOM 155~s,
+        SAST 215~s, DAST 335~s, LLM 155~s) e al massimo quattro tentativi su \codice{502}, \codice{503} o connessione
+        caduta, con la pausa indicata da \codice{Retry-After} o crescente fino a 30~s.
+  \item \textbf{Controlli prima dell'inoltro}: per ogni attestazione \codice{jobId}, commit, \codice{sourceDigest}, tipo e
+        verdetto noto, e l'hash del report confrontato con il report ricevuto; per la \sbom{} commit e hash dei byte. Le
+        risposte sono decodificate in modo stretto (chiavi doppie rifiutate) e inoltrate come byte grezzi, così
+        \codice{issuedAt}, firme e codifiche restano identici. Le firme le verificano \codice{oracle}, monitor e prover.
+  \item \textbf{Codice per l'LLM}: solo i file che il report SAST marca come sorgenti, letti dallo snapshot senza seguire
+        link; i file non UTF-8 vengono omessi e l'LLM firma \codice{ERROR}.
+  \item \textbf{Consegna all'\codice{oracle}}: il job passa a \codice{AGGREGATING} e le attestazioni vengono inviate
+        sempre, anche con esiti negativi, perché l'\codice{oracle} registri il rifiuto. Si ritenta solo un \codice{503}
+        (prover occupato): un \codice{502} può arrivare dopo che prova o ancoraggio sono già stati tentati, quindi il
+        \codice{verifier} rifiuta il job e lascia la decisione all'\codice{oracle}.
+  \item \textbf{Scadenza complessiva}: il \codice{verifier} usa lo stesso limite del watchdog dell'\codice{oracle}
+        (\codice{MONITOR\_ANALYSIS\_TIMEOUT}), contato da prima della conferma, e chiude il job 15~s prima che intervenga
+        il watchdog.
+\end{enumerate}
+All'avvio e poi ogni 10 minuti il \codice{verifier} legge \codice{engineVersion} e \codice{rulesetHash} dai
+\codice{/healthz} dei quattro analizzatori e li comunica all'\codice{oracle}, che individua i certificati da
+riverificare quando una versione cambia. L'analizzatore LLM non riporta la versione finché il modello non ha risposto,
+per evitare che un riavvio segni come cambiati tutti i certificati.
+
+\subsection{Verifica}
+Test unitari con analizzatori e \codice{oracle} finti (esiti positivi e negativi, attestazioni con binding errati,
+\codice{503} ripetuti, risposte \codice{409}, \codice{502} e \codice{400} dell'\codice{oracle}, scadenza, arresto a
+metà, byte inoltrati identici, PAT mai nei log né verso gli analizzatori) e un giro completo in Compose con tutti i
+servizi reali e un GitHub finto. Senza GPU un repository pulito termina in \codice{REJECTED} per l'LLM in
+\codice{ERROR} (22~s), uno vulnerabile per la SAST (46~s). Con GitHub reale, su un repository pubblico, il
+\codice{sourceDigest} coincide con quello calcolato da un clone. Il caso \codice{CERTIFIED}, che richiede la GPU per il
+guardrail, la prova Noir e l'ancoraggio, resta da provare.
+
+\subsection{Rischi residui}
+Restano come rischi accettati: copie del PAT nei buffer di \codice{net/http} fino al garbage collector; la fiducia in
+GitHub, che fornisce sia l'albero sia l'archivio (il \codice{REQUESTER} può ricontrollare il \codice{sourceDigest} da un
+clone); il limite di 60 richieste l'ora senza PAT, condiviso da tutti gli utenti, che dipende dal rate limiting del
+\codice{gateway}; i job che restano aperti se prova o ancoraggio falliscono, che solo il watchdog dell'\codice{oracle}
+può chiudere. Con il limite predefinito di 300~s una pipeline completa su un repository grande può superare la
+scadenza: la somma dei budget arriva a circa 560~s, ed è stato proposto di portare il limite a 900~s.
 \fussy
 
 \section{Autenticazione, gateway e interfaccia web (Track 2)}

@@ -1,5 +1,5 @@
-// Command verifier resolves GitHub repositories to a pinned commit, waits for the confirmation of the developer
-// and builds the verified snapshot, with its sourceDigest, that the analyzers read.
+// Command verifier resolves GitHub repositories to a pinned commit, waits for the confirmation of the developer, builds
+// the verified snapshot with its sourceDigest, runs the analyzers on it and hands their attestations to oracle.
 package main
 
 import (
@@ -19,7 +19,9 @@ const (
 	defaultMaxJobs = 2
 	maxMaxJobs     = 16
 	defaultTTL     = 15 * time.Minute
-	shutdownGrace  = 8 * time.Second // docker stop kills the container after 10s
+	// defaultAnalysisTimeout is the default of oracle and monitor.
+	defaultAnalysisTimeout = 300 * time.Second
+	shutdownGrace          = 8 * time.Second // docker stop kills the container after 10s
 )
 
 // parseMaxConcurrentJobs reads MAX_CONCURRENT_JOBS, the number of jobs downloaded and analysed at the same time
@@ -43,6 +45,17 @@ func parseConfirmationTTL(raw string) time.Duration {
 		log.Printf("[%s] CONFIRMATION_TTL must be between 1m and 24h: using %s", serviceName, defaultTTL)
 	}
 	return defaultTTL
+}
+
+// parseAnalysisTimeout reads MONITOR_ANALYSIS_TIMEOUT, which must have the same value in oracle and monitor.
+func parseAnalysisTimeout(raw string) time.Duration {
+	if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+		return d
+	}
+	if raw != "" {
+		log.Printf("[%s] MONITOR_ANALYSIS_TIMEOUT must be a positive duration: using %s", serviceName, defaultAnalysisTimeout)
+	}
+	return defaultAnalysisTimeout
 }
 
 // internalHTTPClient is the mTLS client for the other services. It never follows redirects.
@@ -71,8 +84,14 @@ func main() {
 		log.Fatalf("%s: snapshot volume: %v", serviceName, err)
 	}
 	oracle := &oracleClient{base: mtls.EnvOrDefault("ORACLE_URL", "https://oracle:8443"), http: client}
-	v := newVerifier(newGitHubClient(), oracle, snapshotRoot,
-		parseMaxConcurrentJobs(os.Getenv("MAX_CONCURRENT_JOBS")), parseConfirmationTTL(os.Getenv("CONFIRMATION_TTL")))
+	maxJobs, analysisTimeout := parseMaxConcurrentJobs(os.Getenv("MAX_CONCURRENT_JOBS")), parseAnalysisTimeout(os.Getenv("MONITOR_ANALYSIS_TIMEOUT"))
+	if maxJobs > defaultMaxJobs {
+		log.Printf("[%s] WARNING: every analyzer runs one job at a time: with more than %d jobs the queue may exceed MONITOR_ANALYSIS_TIMEOUT",
+			serviceName, defaultMaxJobs)
+	}
+	v := newVerifier(newGitHubClient(), oracle, newAnalyzerClient(client, mtls.EnvOrDefault), snapshotRoot,
+		maxJobs, parseConfirmationTTL(os.Getenv("CONFIRMATION_TTL")), analysisTimeout)
+	v.startSync()
 
 	err = mtls.ServeService(serviceName, mtls.EnvOrDefault("SERVICE_ADDR", ":8443"), useMTLS, v.routes(useMTLS))
 	v.shutdown(shutdownGrace)

@@ -126,8 +126,8 @@ func main() {
 		log.Fatalf("%s: %v", serviceName, err)
 	}
 	b := a.backends
-	log.Printf("[%s] engineVersion=%s rulesetHash=%s gemini=%t local=%t geminiForPrivateRepos=%t", serviceName,
-		a.engineVersion(), a.rulesetHash, b.gemini != nil, b.local != nil, b.allowGeminiPrivate)
+	log.Printf("[%s] rulesetHash=%s gemini=%t local=%t geminiForPrivateRepos=%t", serviceName,
+		a.rulesetHash, b.gemini != nil, b.local != nil, b.allowGeminiPrivate)
 	if b.gemini == nil && b.local == nil {
 		log.Printf("[%s] no model configured: every analysis will be ERROR", serviceName)
 	}
