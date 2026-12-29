@@ -319,3 +319,58 @@ test('con il registro a indirizzo zero non parte nessuna chiamata alla chain', a
   await expect(page.getByRole('alert')).toHaveText('Registro dei certificati non configurato.');
   expect(chainCalls).toEqual([]);
 });
+
+const otherRepoReason = 'Il certificato appartiene a un altro repository o commit.';
+
+async function searchByRepo(page: Page, repoUrl: string, commitSha: string): Promise<void> {
+  await page.getByLabel('URL repository GitHub').fill(repoUrl);
+  await page.getByLabel('Commit SHA').fill(commitSha);
+  await page.getByRole('button', { name: 'Cerca certificato' }).click();
+}
+
+for (const [name, claimed] of [
+  ['con i suoi metadati', {}],
+  ['con metadati che dichiarano il repository richiesto', { canonicalRepoUrl: 'https://github.com/owner/asked', repo: 'asked' }]
+] as const) {
+  test(`un certificato di un altro repository è rifiutato, ${name}`, async ({ page }) => {
+    const fixture = createFixture();
+    await mockRequesterApi(page, { ...fixture, summary: { ...fixture.summary, ...claimed } });
+    await page.goto('/');
+
+    await searchByRepo(page, 'https://github.com/owner/asked', fixture.commitSha);
+    // La richiesta confrontata è quella della ricerca, non il contenuto attuale dei campi.
+    await verifyButton(page).click();
+
+    await expect(page.getByText('CERTIFICATO NON VALIDO', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: otherRepoReason })).toHaveText(otherRepoReason);
+    await expect(certificateDownload(page)).toHaveCount(0);
+    await expect(sbomDownload(page)).toHaveCount(0);
+  });
+}
+
+test('un URL non canonico del repository giusto resta valido', async ({ page }) => {
+  const fixture = createFixture();
+  await mockRequesterApi(page, fixture);
+  await page.goto('/');
+
+  await searchByRepo(page, 'https://GitHub.com/Owner/Repo.git/', fixture.commitSha.toUpperCase());
+  await verifyButton(page).click();
+  await expect(page.getByText('CERTIFICATO VALIDO', { exact: true })).toBeVisible();
+  await expect(certificateDownload(page)).toBeVisible();
+});
+
+test('un URL che non è un repository GitHub ferma la ricerca senza richieste', async ({ page }) => {
+  const fixture = createFixture();
+  await mockRequesterApi(page, fixture);
+  const lookups: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/certificates/lookup')) lookups.push(request.url());
+  });
+  await page.goto('/');
+
+  await searchByRepo(page, 'https://example.org/owner/repo', fixture.commitSha);
+  await expect(page.getByRole('alert')).toHaveText(
+    'Inserisci l\'URL di un repository GitHub, nel formato https://github.com/owner/repo.'
+  );
+  expect(lookups).toEqual([]);
+});

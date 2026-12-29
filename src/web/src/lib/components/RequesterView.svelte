@@ -10,12 +10,26 @@
   } from '../api/client';
   import { errorText } from '../api/errors';
   import { verifyArtifactsOnChain } from '../blockchain/verify';
-  import { assessCertificate, type VerificationAssessment } from '../blockchain/assessment';
+  import {
+    assessCertificate,
+    parseGitHubRepo,
+    type RequestedSource,
+    type VerificationAssessment
+  } from '../blockchain/assessment';
+
+  type Request = Omit<RequestedSource, 'certificateBytes'>;
+  interface Found {
+    summary: CertificateSummary;
+    // Assente nella ricerca per certHash: non c'è un repository con cui confrontare.
+    request?: Request;
+  }
 
   let repoUrl = $state('');
   let commitSha = $state('');
   let certHash = $state('');
   let summary = $state<CertificateSummary | null>(null);
+  // Fissata all'avvio della ricerca: modifiche successive ai campi non la toccano.
+  let request = $state.raw<Request | undefined>(undefined);
   let assessment = $state<VerificationAssessment | null>(null);
   // I byte che hanno superato la verifica: i download salvano questi, senza riscaricarli.
   let verified = $state.raw<{ certificate: Uint8Array; sbom: Uint8Array } | null>(null);
@@ -29,6 +43,7 @@
   function reset(): void {
     generation += 1;
     summary = null;
+    request = undefined;
     assessment = null;
     verified = null;
     busy = false;
@@ -36,7 +51,7 @@
     message = '';
   }
 
-  async function search(event: SubmitEvent, find: () => Promise<CertificateSummary>): Promise<void> {
+  async function search(event: SubmitEvent, find: () => Promise<Found>): Promise<void> {
     event.preventDefault();
     reset();
     const current = generation;
@@ -44,7 +59,8 @@
     try {
       const found = await find();
       if (current !== generation) return;
-      summary = found;
+      summary = found.summary;
+      request = found.request;
       message = 'Metadati trovati. Esegui la verifica on-chain obbligatoria prima di fidarti del certificato.';
     } catch (err) {
       if (current === generation) error = errorText(err);
@@ -53,15 +69,20 @@
     }
   }
 
-  async function findByCommit(): Promise<CertificateSummary> {
+  async function findByCommit(): Promise<Found> {
     const normalizedSha = commitSha.trim().toLowerCase();
     if (!/^[0-9a-f]{40}$/.test(normalizedSha)) {
       throw new Error('Inserisci un commit SHA di 40 caratteri esadecimali');
     }
-    return lookupCertificate(repoUrl.trim(), normalizedSha);
+    const url = repoUrl.trim();
+    const repo = parseGitHubRepo(url);
+    if (!repo) {
+      throw new Error("Inserisci l'URL di un repository GitHub, nel formato https://github.com/owner/repo.");
+    }
+    return { summary: await lookupCertificate(url, normalizedSha), request: { repo, commitSha: normalizedSha } };
   }
 
-  async function findByHash(): Promise<CertificateSummary> {
+  async function findByHash(): Promise<Found> {
     const requested = certHash.trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(requested)) {
       throw new Error('Inserisci un certHash di 64 caratteri esadecimali');
@@ -70,11 +91,12 @@
     if (found.certHashSha256 !== requested) {
       throw new Error('I metadati ricevuti non corrispondono al certHash richiesto.');
     }
-    return found;
+    return { summary: found };
   }
 
   async function verify(): Promise<void> {
     const target = summary;
+    const asked = request;
     if (!target) return;
     const current = generation;
     busy = true;
@@ -99,7 +121,14 @@
         sbomBytes: sbom.bytes
       });
       if (current !== generation) return;
-      assessment = assessCertificate(target, result, certificate.contentSha256, sbom.contentSha256);
+      assessment = assessCertificate(
+        target,
+        result,
+        certificate.contentSha256,
+        sbom.contentSha256,
+        undefined,
+        asked && { ...asked, certificateBytes: certificate.bytes }
+      );
       if (assessment.valid) verified = { certificate: certificate.bytes, sbom: sbom.bytes };
       message = assessment.valid
         ? 'Verifica on-chain completata: certificato valido, non revocato e non scaduto.'
