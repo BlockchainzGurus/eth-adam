@@ -868,7 +868,7 @@ paths:
         non parla TLS 1.3. La rotta non esiste su `:8443`. La risposta ha sempre `Content-Length` esplicito (mai `Transfer-Encoding: chunked`),
         con `issuedAt` in UTC terminante con `Z`.
 
-        Il bundle esiste solo mentre `POST /v1/oracle/attest` è in corso per quel job: altrimenti `404`.
+        Il bundle esiste solo mentre è in corso la prova ZK di quel job, dentro `POST /v1/oracle/attest`: altrimenti `404`.
       servers:
         - url: https://oracle:8444
       security:
@@ -1122,13 +1122,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "502":
-          description: Esito dell'ancoraggio ancora incerto; il job resta in `MONITOR_CHECK` e il `verifier` non deve ripetere la richiesta
+          description: Esito dell'ancoraggio ancora incerto o non registrato per un errore del database; il job resta in `MONITOR_CHECK` e il `verifier` non deve ripetere la richiesta
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: Servizio non disponibile; con il prover occupato il job torna in `AGGREGATING` e la richiesta si può ripetere
+          description: Servizio non disponibile; con il prover occupato o il salvataggio degli artefatti non riuscito il job torna in `AGGREGATING` e la richiesta si può ripetere (se il rilascio è rifiutato perché il job non è più in `PROVING` la risposta è `409`)
           content:
             application/json:
               schema:
@@ -1514,11 +1514,13 @@ paths:
       description: |
         - `REGISTERED`: `getCertificate` trova il certificato su almeno un nodo. Gli hash delle transazioni e il motivo della
           revoca vengono dagli eventi `CertificateRegistered` e `CertificateRevoked`, cercati a ritroso a blocchi di 5000.
-        - `PENDING`: il certificato non c'è ma un esito è ancora possibile (invio in coda o in corso, nonce pendente
-          dell'account oracle maggiore di quello confermato, oppure un nodo configurato non risponde).
+        - `PENDING`: il certificato non c'è ma un esito è ancora possibile (invio in coda o in corso, invio dell'account
+          oracle fallito dal broadcast in poi da meno di 90 s, nonce pendente dell'account oracle maggiore di quello confermato,
+          oppure un nodo configurato non risponde).
         - `ABSENT`: tutti i nodi configurati rispondono e nessuna delle condizioni precedenti vale.
 
-        La lettura dura al massimo 10 s. Se nessun nodo risponde il servizio restituisce `502`, mai `ABSENT`.
+        La lettura dura al massimo 10 s. Se nessun nodo risponde (mai `ABSENT`) o se gli eventi on-chain non si
+        leggono il servizio restituisce `502`.
       servers:
         - url: https://monitor:8443
       security:

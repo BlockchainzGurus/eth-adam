@@ -1057,7 +1057,7 @@ components:
         dastEntrypoint:
           type: string
           maxLength: 256
-          description: Comando/modulo opzionale per l'avvio della webapp Python target in dast-target nella forma `percorso.py:oggetto` (es. "app.py:app")
+          description: Comando/modulo opzionale per l'avvio della webapp Python target in dast-target nella forma `percorso.py` o `percorso.py:oggetto` (es. "app.py:app")
 
     AnalyzerSummary:
       type: object
