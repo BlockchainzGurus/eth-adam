@@ -98,10 +98,10 @@ func (l *rateLimiter) removeExpired(now time.Time) {
 }
 
 func (s *gatewayServer) checkIPRateLimit(w http.ResponseWriter, r *http.Request) bool {
-	if s.limiter == nil {
+	if s.ipLimiter == nil {
 		return true
 	}
-	if ok, wait := s.limiter.allow("ip:" + clientIPHash(r)); !ok {
+	if ok, wait := s.ipLimiter.allow("ip:" + clientIPHash(r)); !ok {
 		writeRateLimited(w, wait)
 		return false
 	}
@@ -109,11 +109,11 @@ func (s *gatewayServer) checkIPRateLimit(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *gatewayServer) checkSessionRateLimit(w http.ResponseWriter, sessionToken string) bool {
-	if s.limiter == nil || sessionToken == "" {
+	if s.sessionLimiter == nil || sessionToken == "" {
 		return true
 	}
 	digest := sha256.Sum256([]byte(sessionToken))
-	if ok, wait := s.limiter.allow("session:" + hex.EncodeToString(digest[:])); !ok {
+	if ok, wait := s.sessionLimiter.allow("session:" + hex.EncodeToString(digest[:])); !ok {
 		writeRateLimited(w, wait)
 		return false
 	}

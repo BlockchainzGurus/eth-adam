@@ -39,7 +39,8 @@ func newGatewayTestServer(t *testing.T, handler http.Handler) *gatewayServer {
 	if err != nil {
 		t.Fatalf("newGatewayServer: %v", err)
 	}
-	gateway.limiter = newRateLimiter(1000, time.Minute, time.Now)
+	gateway.ipLimiter = newRateLimiter(1000, time.Minute, time.Now)
+	gateway.sessionLimiter = newRateLimiter(1000, time.Minute, time.Now)
 	return gateway
 }
 
@@ -245,7 +246,8 @@ func TestRateLimitAndMaskedUpstreamError(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte("database password must not leak"))
 	}))
-	gateway.limiter = newRateLimiter(1, time.Minute, time.Now)
+	gateway.ipLimiter = newRateLimiter(1, time.Minute, time.Now)
+	gateway.sessionLimiter = newRateLimiter(1, time.Minute, time.Now)
 	handler := gateway.routes()
 	body := `{"identifier":"alice","password":"a-strong-password"}`
 	if recorder := performGatewayRequest(handler, http.MethodPost, "/api/v1/auth/login", body, ""); recorder.Code != http.StatusOK {

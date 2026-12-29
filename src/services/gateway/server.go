@@ -21,6 +21,10 @@ import (
 const (
 	maxUpstreamJSONBytes = 2 << 20
 	maxRetryAfterSeconds = 3600
+
+	defaultUpstreamTimeout = 30 * time.Second
+	// Sotto l'HTTP_WRITE_TIMEOUT di 110 s: la revoca aspetta la conferma on-chain.
+	defaultRevokeTimeout = 100 * time.Second
 )
 
 var errInvalidSession = errors.New("invalid session")
@@ -74,7 +78,11 @@ type gatewayServer struct {
 	oracleBase   *url.URL
 	client       *http.Client
 	now          func() time.Time
-	limiter      *rateLimiter
+	// Mappe separate: un'ondata di IP non esaurisce lo spazio delle sessioni.
+	ipLimiter       *rateLimiter
+	sessionLimiter  *rateLimiter
+	upstreamTimeout time.Duration
+	revokeTimeout   time.Duration
 }
 
 type sessionHandler func(http.ResponseWriter, *http.Request, verifiedSession)
@@ -93,8 +101,11 @@ func newGatewayServer(authURL, verifierURL, oracleURL string, client *http.Clien
 	if err != nil {
 		return nil, err
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+	// I limiti sono applicati per richiesta: un Client.Timeout taglierebbe la revoca.
+	var upstream http.Client
+	if client != nil {
+		upstream = *client
+		upstream.Timeout = 0
 	}
 
 	limit := defaultRateLimit
@@ -111,12 +122,15 @@ func newGatewayServer(authURL, verifierURL, oracleURL string, client *http.Clien
 	}
 
 	return &gatewayServer{
-		authBase:     authBase,
-		verifierBase: verifierBase,
-		oracleBase:   oracleBase,
-		client:       client,
-		now:          time.Now,
-		limiter:      newRateLimiter(limit, window, time.Now),
+		authBase:        authBase,
+		verifierBase:    verifierBase,
+		oracleBase:      oracleBase,
+		client:          &upstream,
+		now:             time.Now,
+		ipLimiter:       newRateLimiter(limit, window, time.Now),
+		sessionLimiter:  newRateLimiter(limit, window, time.Now),
+		upstreamTimeout: defaultUpstreamTimeout,
+		revokeTimeout:   defaultRevokeTimeout,
 	}, nil
 }
 
@@ -293,6 +307,8 @@ func (s *gatewayServer) callJSON(ctx context.Context, base *url.URL, method, pat
 			return 0, nil, nil, fmt.Errorf("encode upstream request: %w", err)
 		}
 	}
+	ctx, cancel := context.WithTimeout(ctx, s.upstreamTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, gatewayEndpoint(base, path, query), bytes.NewReader(payload))
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("build upstream request: %w", err)
@@ -343,6 +359,14 @@ func gatewayEndpoint(base *url.URL, path string, query url.Values) string {
 }
 
 func (s *gatewayServer) proxy(w http.ResponseWriter, r *http.Request, base *url.URL, path string, query url.Values, body []byte) {
+	s.proxyWithin(s.upstreamTimeout, w, r, base, path, query, body)
+}
+
+// proxyWithin limita l'intera chiamata upstream, lettura del corpo compresa.
+func (s *gatewayServer) proxyWithin(limit time.Duration, w http.ResponseWriter, r *http.Request, base *url.URL, path string, query url.Values, body []byte) {
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
+	defer cancel()
+	r = r.WithContext(ctx)
 	resp, err := s.doUpstream(r, base, r.Method, path, query, body)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Servizio upstream non disponibile.", nil)

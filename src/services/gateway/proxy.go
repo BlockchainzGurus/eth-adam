@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -138,7 +139,9 @@ func (s *gatewayServer) handleGetJob(w http.ResponseWriter, r *http.Request, ses
 }
 
 func (s *gatewayServer) proxyJobDetail(w http.ResponseWriter, r *http.Request, path string, query url.Values) {
-	resp, err := s.doUpstream(r, s.oracleBase, http.MethodGet, path, query, nil)
+	ctx, cancel := context.WithTimeout(r.Context(), s.upstreamTimeout)
+	defer cancel()
+	resp, err := s.doUpstream(r.WithContext(ctx), s.oracleBase, http.MethodGet, path, query, nil)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Servizio upstream non disponibile.", nil)
 		return
@@ -266,7 +269,7 @@ func (s *gatewayServer) handleRevokeCertificate(w http.ResponseWriter, r *http.R
 		UserID string `json:"userId"`
 		Reason string `json:"reason"`
 	}{UserID: sess.User.UserID, Reason: req.Reason})
-	s.proxy(w, r, s.oracleBase, "/v1/certificates/"+certHash+"/revoke", nil, body)
+	s.proxyWithin(s.revokeTimeout, w, r, s.oracleBase, "/v1/certificates/"+certHash+"/revoke", nil, body)
 }
 
 func allowedQuery(r *http.Request, keys ...string) url.Values {

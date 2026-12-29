@@ -245,7 +245,8 @@ func TestUpstreamRetryAfterIsValidated(t *testing.T) {
 func TestLocalRateLimitSendsSecondsLeftInWindow(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	gateway := newGatewayTestServer(t, upstreamFailing(http.StatusUnauthorized, "", "UNAUTHORIZED"))
-	gateway.limiter = newRateLimiter(1, time.Minute, func() time.Time { return now })
+	gateway.ipLimiter = newRateLimiter(1, time.Minute, func() time.Time { return now })
+	gateway.sessionLimiter = newRateLimiter(1, time.Minute, func() time.Time { return now })
 	handler := gateway.routes()
 	login := func() *httptest.ResponseRecorder {
 		return performGatewayRequest(handler, http.MethodPost, "/api/v1/auth/login",
@@ -263,6 +264,95 @@ func TestLocalRateLimitSendsSecondsLeftInWindow(t *testing.T) {
 		recorder := login()
 		if recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") != want {
 			t.Errorf("after %v: status=%d Retry-After=%q, want 429 %q", elapsed, recorder.Code, recorder.Header().Get("Retry-After"), want)
+		}
+	}
+}
+
+func TestFullIPMapDoesNotBlockValidSessions(t *testing.T) {
+	upstream := httptest.NewServer(upstreamFailing(http.StatusNotFound, "", "NOT_FOUND"))
+	t.Cleanup(upstream.Close)
+	gateway, err := newGatewayServer(upstream.URL, upstream.URL, upstream.URL, upstream.Client())
+	if err != nil {
+		t.Fatalf("newGatewayServer: %v", err)
+	}
+	known := httptest.NewRequest(http.MethodGet, "/", nil)
+	known.RemoteAddr = "192.0.2.25:4321"
+	now := time.Now().UTC()
+	gateway.ipLimiter.entries["ip:"+clientIPHash(known)] = rateLimitEntry{windowStart: now}
+	for i := 1; i < maxRateKeys; i++ {
+		gateway.ipLimiter.entries[fmt.Sprintf("ip:%d", i)] = rateLimitEntry{windowStart: now}
+	}
+	handler := gateway.routes()
+
+	recorder := performGatewayRequest(handler, http.MethodPost, "/api/v1/jobs/prepare",
+		`{"repoUrl":"https://github.com/owner/repo"}`, testSessionToken)
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("valid session status=%d body=%s, want the upstream answer", recorder.Code, recorder.Body.String())
+	}
+
+	unknown := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{}`))
+	unknown.RemoteAddr = "198.51.100.200:4321"
+	unknown.Header.Set("Sec-Fetch-Site", "same-origin")
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, unknown)
+	if recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") == "" {
+		t.Fatalf("IP beyond the bound status=%d Retry-After=%q", recorder.Code, recorder.Header().Get("Retry-After"))
+	}
+	if len(gateway.ipLimiter.entries) != maxRateKeys {
+		t.Fatalf("IP map size=%d, want %d", len(gateway.ipLimiter.entries), maxRateKeys)
+	}
+}
+
+func TestRevokeWaitsLongerThanOtherUpstreamCalls(t *testing.T) {
+	const delay = 600 * time.Millisecond
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/auth/verify-session" {
+			writeTestJSON(w, http.StatusOK, verifySessionResponse{
+				Valid:      true,
+				User:       testGatewayUser(schema.RoleDeveloper, schema.AAL2),
+				AAL:        schema.AAL2,
+				HasPasskey: true,
+			})
+			return
+		}
+		select {
+		case <-time.After(delay):
+			writeTestJSON(w, http.StatusOK, map[string]any{"state": "CERTIFIED"})
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	client := upstream.Client()
+	client.Timeout = 200 * time.Millisecond // non deve tagliare la revoca
+	gateway, err := newGatewayServer(upstream.URL, upstream.URL, upstream.URL, client)
+	if err != nil {
+		t.Fatalf("newGatewayServer: %v", err)
+	}
+	if gateway.upstreamTimeout != 30*time.Second || gateway.revokeTimeout != 100*time.Second {
+		t.Fatalf("default limits=%v/%v, want 30s/100s", gateway.upstreamTimeout, gateway.revokeTimeout)
+	}
+	gateway.upstreamTimeout = 200 * time.Millisecond
+	gateway.revokeTimeout = 10 * time.Second
+	handler := gateway.routes()
+	certPath := "/api/v1/certificates/" + strings.Repeat("d", 64)
+
+	cases := []struct {
+		name, method, path, body string
+		want                     int
+	}{
+		{"proxied", http.MethodGet, certPath, "", http.StatusBadGateway},
+		{"job detail", http.MethodGet, "/api/v1/jobs/job-12345678", "", http.StatusBadGateway},
+		{"callJSON", http.MethodPost, "/api/v1/auth/login", `{"identifier":"alice","password":"a-strong-password"}`, http.StatusServiceUnavailable},
+		{"revoke", http.MethodPost, certPath + "/revoke", `{"reason":"compromised key"}`, http.StatusOK},
+	}
+	for _, tc := range cases {
+		token := testSessionToken
+		if tc.name == "callJSON" {
+			token = ""
+		}
+		recorder := performGatewayRequest(handler, tc.method, tc.path, tc.body, token)
+		if recorder.Code != tc.want {
+			t.Errorf("%s: status=%d body=%s, want %d", tc.name, recorder.Code, recorder.Body.String(), tc.want)
 		}
 	}
 }
