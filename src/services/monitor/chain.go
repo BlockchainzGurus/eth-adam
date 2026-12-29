@@ -124,6 +124,8 @@ type signerAccount struct {
 	addr common.Address
 	// submissions counts the queued and running ones.
 	submissions atomic.Int32
+	// uncertainAt is when a submission last failed with its transaction possibly out; guarded by mu.
+	uncertainAt time.Time
 }
 
 type besuChainClient struct {
@@ -137,6 +139,7 @@ type besuChainClient struct {
 	pollInterval    time.Duration
 	txSubmitTimeout time.Duration
 	statusTimeout   time.Duration
+	now             func() time.Time
 }
 
 func parseHexPrivateKey(name, raw string) (*ecdsa.PrivateKey, common.Address, error) {
@@ -230,6 +233,7 @@ func newBesuChainClient(ctx context.Context, cfg besuConfig) (*besuChainClient, 
 		pollInterval:    pollInterval,
 		txSubmitTimeout: txSubmitTimeout,
 		statusTimeout:   statusTimeout,
+		now:             time.Now,
 	}, nil
 }
 
@@ -415,6 +419,22 @@ func (c *besuChainClient) waitReceiptWithFailover(
 	return c.pollReceipt(ctx, c.fallback, txHash)
 }
 
+func (c *besuChainClient) broadcastAndWait(
+	ctx context.Context,
+	signedTx *types.Transaction,
+	startOnFallback bool,
+) (*types.Receipt, error) {
+	usedFallback, err := c.broadcastWithFailover(ctx, signedTx, startOnFallback)
+	if err != nil {
+		return nil, fmt.Errorf("broadcast transaction: %w", err)
+	}
+	receipt, err := c.waitReceiptWithFailover(ctx, signedTx.Hash(), usedFallback)
+	if err != nil {
+		return nil, fmt.Errorf("wait transaction receipt: %w", err)
+	}
+	return receipt, nil
+}
+
 func (c *besuChainClient) submitTx(ctx context.Context, signer *signerAccount, calldata []byte) (string, error) {
 	// Counted before the lock, so that CertificateStatus also sees the queued ones.
 	signer.submissions.Add(1)
@@ -447,14 +467,11 @@ func (c *besuChainClient) submitTx(ctx context.Context, signer *signerAccount, c
 		return "", fmt.Errorf("sign transaction: %w", err)
 	}
 
-	usedFallback, err = c.broadcastWithFailover(submitCtx, signedTx, usedFallback)
+	receipt, err := c.broadcastAndWait(submitCtx, signedTx, usedFallback)
 	if err != nil {
-		return "", fmt.Errorf("broadcast transaction: %w", err)
-	}
-
-	receipt, err := c.waitReceiptWithFailover(submitCtx, signedTx.Hash(), usedFallback)
-	if err != nil {
-		return "", fmt.Errorf("wait transaction receipt: %w", err)
+		// A stalled node may still accept the transaction while every pool looks empty.
+		signer.uncertainAt = c.now()
+		return "", err
 	}
 	if receipt.Status != types.ReceiptStatusSuccessful {
 		return "", fmt.Errorf("transaction %s reverted on-chain", signedTx.Hash().Hex())

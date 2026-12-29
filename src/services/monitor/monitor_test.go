@@ -44,7 +44,10 @@ type mockBesuNode struct {
 	callResult   string
 	afterRPC     func(method string)
 	// gate runs before the node state is locked, so it may block one request only.
-	gate func(method string)
+	gate          func(method string)
+	sendError     string
+	revertReceipt bool
+	failNonce     bool
 }
 
 func newMockBesuNode() (*mockBesuNode, *httptest.Server) {
@@ -88,6 +91,10 @@ func (n *mockBesuNode) serveRPC(w http.ResponseWriter, r *http.Request) {
 	case "eth_chainId":
 		writeRPCResult(w, req.ID, "0x343a")
 	case "eth_getTransactionCount":
+		if n.failNonce {
+			writeRPCError(w, req.ID, -32000, "nonce unavailable")
+			return
+		}
 		n.handleGetNonce(w, req.ID, req.Params)
 	case "eth_call":
 		n.handleCall(w, req.ID, req.Params)
@@ -133,6 +140,10 @@ func (n *mockBesuNode) handleSendRawTx(
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	if n.sendError != "" {
+		writeRPCError(w, id, -32000, n.sendError)
+		return
+	}
 	if n.sendAlreadyKnown {
 		n.mined[txHash] = true
 		writeRPCError(w, id, -32000, "already known")
@@ -162,9 +173,13 @@ func (n *mockBesuNode) handleGetReceipt(
 		writeRPCResult(w, id, nil)
 		return
 	}
+	status := "0x1"
+	if n.revertReceipt {
+		status = "0x0"
+	}
 	receipt := map[string]any{
 		"type":              "0x0",
-		"status":            "0x1",
+		"status":            status,
 		"cumulativeGasUsed": "0x5208",
 		"logsBloom":         "0x" + strings.Repeat("00", 256),
 		"logs":              []any{},
