@@ -355,3 +355,42 @@ func TestHTTPMonitorClientRevoke(t *testing.T) {
 		t.Fatal("expected error on HTTP 502")
 	}
 }
+
+func TestOracleRevokeOnChainButNotRecorded(t *testing.T) {
+	base := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	now := base
+	ks := newTestKeySet(t)
+	revocationTx := "0x" + strings.Repeat("99", 32)
+	var revokedOnChain bool
+	monitor := &fakeMonitor{}
+	monitor.revokeFn = func(context.Context, string, string, string) (string, error) {
+		if revokedOnChain {
+			return "", errors.New("already revoked")
+		}
+		revokedOnChain = true
+		return revocationTx, nil
+	}
+	monitor.statusFn = func(context.Context, string) (schema.MonitorCertificateStatus, error) {
+		return schema.MonitorCertificateStatus{Revoked: true, RevocationTxHash: revocationTx, RevocationReason: "CVE critica"}, nil
+	}
+	_, mux, store := newAttestTestEnv(t, ks, &fakeProver{}, monitor, func() time.Time { return now })
+	certResp, _ := issueCertifiedJob(t, mux, ks, "job_rev_lost", base, &now)
+	path := "/v1/certificates/" + certResp.CertHashSHA256 + "/revoke"
+	body := map[string]string{"userId": testUserA, "reason": "CVE critica"}
+
+	store.writeHook = func(context.Context, string) error { return errors.New("connection reset") }
+	rec := doJSON(t, mux, http.MethodPost, path, body)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "UPSTREAM_ERROR") {
+		t.Fatalf("got %d %s, want 502 UPSTREAM_ERROR", rec.Code, rec.Body)
+	}
+
+	store.writeHook = nil
+	rec = doJSON(t, mux, http.MethodPost, path, body)
+	var resp revokeCertResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("repetition: got %d %s (%v), want 200", rec.Code, rec.Body, err)
+	}
+	if !resp.Revoked || resp.RevocationTxHash != revocationTx {
+		t.Fatalf("unexpected revocation: %+v", resp)
+	}
+}

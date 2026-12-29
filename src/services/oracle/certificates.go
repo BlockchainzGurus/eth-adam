@@ -243,7 +243,11 @@ func (s *oracleServer) handleRevokeCertificate(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if err != nil {
-		writeStoreError(w, fmt.Errorf("job=%s record the revocation: %w", target.JobID, err), "Impossibile aggiornare lo stato di revoca su Certificate DB.")
+		// The chain already has it: not a failure the caller may read as "nothing happened".
+		apierr.WritePublic(
+			w, http.StatusBadGateway, "UPSTREAM_ERROR", "Revoca inviata alla blockchain ma esito non registrato: ripetere la richiesta.",
+			fmt.Errorf("job=%s record the revocation: %w", target.JobID, err),
+		)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
