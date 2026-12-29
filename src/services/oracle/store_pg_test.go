@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -502,13 +503,137 @@ func waitBackendGone(t *testing.T, conn *pgx.Conn, pid uint32) {
 	}
 }
 
-// agePGIdle retrodata la connessione inattiva, per non aspettare la soglia del controllo.
+// agePGIdle retrodata le connessioni inattive, per non aspettare la soglia del controllo.
 func agePGIdle(t *testing.T, pool *pgConnPool, by time.Duration) {
 	t.Helper()
-	if len(pool.idle) != 1 {
-		t.Fatalf("idle connections = %d, want 1", len(pool.idle))
+	if len(pool.idle) == 0 {
+		t.Fatal("no idle connection")
 	}
-	item := <-pool.idle
-	item.since = item.since.Add(-by)
-	pool.idle <- item
+	for range len(pool.idle) {
+		item := <-pool.idle
+		item.since = item.since.Add(-by)
+		pool.idle <- item
+	}
+}
+
+// fillPGIdle lascia n connessioni inattive e ne restituisce i pid, dalla prima che verrà riusata.
+func fillPGIdle(t *testing.T, pool *pgConnPool, n int) []uint32 {
+	t.Helper()
+	conns := make([]*pgx.Conn, 0, n)
+	for range n {
+		conn, err := pool.acquire(t.Context())
+		if err != nil {
+			t.Fatalf("acquire: %v", err)
+		}
+		conns = append(conns, conn)
+	}
+	pids := make([]uint32, 0, n)
+	for _, conn := range conns {
+		pids = append(pids, conn.PgConn().PID())
+		pool.release(conn, false)
+	}
+	return pids
+}
+
+func TestPGPoolKeepsIdleConnectionsOfCancelledCaller(t *testing.T) {
+	pool := newPGTestStore(t).pool
+	fillPGIdle(t, pool, 3)
+	agePGIdle(t, pool, time.Minute)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// Più tentativi: con il contesto già chiuso una select potrebbe comunque prendere il posto libero.
+	for range 20 {
+		conn, err := pool.acquire(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("acquire = %v, %v, want context.Canceled", conn, err)
+		}
+	}
+	if len(pool.idle) != 3 || len(pool.sem) != 0 {
+		t.Fatalf("idle = %d, in use = %d, want 3 and 0", len(pool.idle), len(pool.sem))
+	}
+}
+
+func TestPGPoolDropsStaleConnectionsAfterOneFailedPing(t *testing.T) {
+	pool := newPGTestStore(t).pool
+	killer := pgTestConn(t)
+	pids := fillPGIdle(t, pool, 4)
+	agePGIdle(t, pool, time.Minute)
+	// L'ultima è stata appena usata: non è tra quelle da scartare.
+	for range 3 {
+		pool.idle <- <-pool.idle
+	}
+	recent := <-pool.idle
+	recent.since = time.Now()
+	pool.idle <- recent
+	if _, err := killer.Exec(t.Context(), `SELECT pg_terminate_backend($1::int)`, pids[0]); err != nil {
+		t.Fatalf("terminate backend: %v", err)
+	}
+	waitBackendGone(t, killer, pids[0])
+
+	conn, err := pool.acquire(t.Context())
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	defer pool.release(conn, false)
+	// Le altre due inattive rispondono ancora: se una fosse stata controllata, sarebbe stata riusata.
+	if slices.Contains(pids, conn.PgConn().PID()) {
+		t.Fatalf("connection %d reused after a failed ping", conn.PgConn().PID())
+	}
+	waitBackendGone(t, killer, pids[1])
+	waitBackendGone(t, killer, pids[2])
+	if len(pool.idle) != 1 {
+		t.Fatalf("idle connections = %d, want the recent one", len(pool.idle))
+	}
+	if kept := <-pool.idle; kept.conn.PgConn().PID() != pids[3] {
+		t.Fatalf("kept connection %d, want %d", kept.conn.PgConn().PID(), pids[3])
+	} else {
+		pool.idle <- kept
+	}
+}
+
+func TestPGSaveArtifactsIsAtomic(t *testing.T) {
+	store := newPGTestStore(t)
+	job := createPGJob(t, store)
+	first := savePGArtifacts(t, store, job, makePGSBOM(t, randomHex(t, 32), schema.VerdictPass))
+	movePGJob(t, store, job.id, schema.StateProving, "")
+
+	again := pgArtifacts(t, job, makePGSBOM(t, randomHex(t, 32), schema.VerdictPass))
+	again.Attestations = []schema.AnalyzerAttestation{pgAttestation(t, job, schema.AnalyzerSAST, "semgrep-1.100", randomHex(t, 32))}
+	if err := store.SaveAttestationArtifacts(t.Context(), again); !errors.Is(err, errConflict) {
+		t.Fatalf("expected errConflict, got %v", err)
+	}
+
+	if d := pgJobDetail(t, store, job.id); d.State != schema.StateProving {
+		t.Errorf("job moved to %s", d.State)
+	}
+	var certHash string
+	var attestations, sboms int
+	if err := pgTestConn(t).QueryRow(t.Context(), `
+SELECT (SELECT cert_hash_sha256 FROM certificates WHERE job_id = $1),
+	(SELECT count(*) FROM analyzer_attestations WHERE job_id = $1),
+	(SELECT count(*) FROM sboms WHERE sbom_hash_sha256 = $2)`,
+		job.id, again.SBOM.SBOMHashSHA256,
+	).Scan(&certHash, &attestations, &sboms); err != nil {
+		t.Fatalf("read rows: %v", err)
+	}
+	if certHash != first.CertHash || attestations != 0 || sboms != 0 {
+		t.Errorf("certificate = %s (want %s), attestations = %d, sboms = %d", certHash, first.CertHash, attestations, sboms)
+	}
+}
+
+func pgAttestation(t *testing.T, job pgTestJob, kind schema.AnalyzerKind, engine, ruleset string) schema.AnalyzerAttestation {
+	t.Helper()
+	return schema.AnalyzerAttestation{
+		JobID:            job.id,
+		Kind:             kind,
+		EngineVersion:    engine,
+		RulesetHash:      ruleset,
+		CommitSHA:        job.commit,
+		SourceDigest:     testSourceHash,
+		Verdict:          schema.VerdictPass,
+		ReportHashSHA256: randomHex(t, 32),
+		IssuedAt:         time.Now().UTC(),
+		Signature:        []byte{0x01},
+	}
 }

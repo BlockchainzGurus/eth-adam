@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -47,6 +48,8 @@ type memoryStore struct {
 	certRecords      map[string]*memoryCertRecord
 	analyzerVersions map[schema.AnalyzerKind]schema.AnalyzerVersionInfo
 	notifications    []schema.DeveloperNotification
+	// nowFn sta al posto di NOW() del database.
+	nowFn func() time.Time
 }
 
 func newMemoryStore() *memoryStore {
@@ -57,7 +60,14 @@ func newMemoryStore() *memoryStore {
 		certs:            make(map[string]attestArtifactsParams),
 		certRecords:      make(map[string]*memoryCertRecord),
 		analyzerVersions: make(map[schema.AnalyzerKind]schema.AnalyzerVersionInfo),
+		nowFn:            time.Now,
 	}
+}
+
+// touch rispecchia il trigger che aggiorna jobs.updated_at a ogni UPDATE.
+func (m *memoryStore) touch(rec *memoryJobRecord) {
+	now := m.nowFn().UTC()
+	rec.job.UpdatedAt = &now
 }
 
 func (m *memoryStore) Close() {}
@@ -85,6 +95,8 @@ func (m *memoryStore) CreateJob(_ context.Context, req createJobRequest, expires
 		CreatedAt:             now.UTC(),
 		ExpiresAt:             expiresAt.UTC(),
 	}
+	createdAt := now.UTC()
+	job.UpdatedAt = &createdAt
 	m.records[req.JobID] = &memoryJobRecord{
 		rowID:   rowID,
 		job:     job,
@@ -123,7 +135,6 @@ func (m *memoryStore) UpdateJob(_ context.Context, jobID string, req updateJobRe
 	if err != nil {
 		return schema.AnalysisJob{}, err
 	}
-	updatedAt := now.UTC()
 	rec.job.State = nextState
 	if nextDig != nil {
 		rec.job.SourceDigestSHA256 = *nextDig
@@ -131,7 +142,7 @@ func (m *memoryStore) UpdateJob(_ context.Context, jobID string, req updateJobRe
 	if nextRej != nil {
 		rec.job.RejectionReason = *nextRej
 	}
-	rec.job.UpdatedAt = &updatedAt
+	m.touch(rec)
 	rec.details = nextDetails
 	return rec.job, nil
 }
@@ -269,6 +280,7 @@ func (m *memoryStore) TransitionJobInternal(
 	if rejectionReason != "" {
 		rec.job.RejectionReason = rejectionReason
 	}
+	m.touch(rec)
 	return nil
 }
 
@@ -303,6 +315,7 @@ func (m *memoryStore) PersistRejectedAttestation(_ context.Context, params rejec
 	rec.job.State = schema.StateRejected
 	rec.job.SourceDigestSHA256 = params.SourceDigest
 	rec.job.RejectionReason = params.RejectionReason
+	m.touch(rec)
 	rec.details = nextDetails
 	return nil
 }
@@ -341,8 +354,7 @@ func (m *memoryStore) SaveAttestationArtifacts(_ context.Context, params attestA
 	m.certs[params.CertHash] = params
 	m.attestations[params.JobID] = slices.Clone(params.Attestations)
 	m.insertSBOM(params.SBOM)
-	updatedAt := time.Now().UTC()
-	rec.job.UpdatedAt = &updatedAt
+	m.touch(rec)
 	rec.job.State = schema.StateMonitorCheck
 	rec.job.SourceDigestSHA256 = params.SourceDigest
 	rec.job.ExpiresAt = params.ExpiresAt.UTC()
@@ -393,17 +405,23 @@ func (m *memoryStore) FinalizeCertification(_ context.Context, params finalizeCe
 	rec.job.State = schema.StateCertified
 	rec.job.RejectionReason = ""
 	rec.job.ExpiresAt = row.Doc.ExpiresAt.UTC()
+	m.touch(rec)
 	return nil
 }
 
 func (m *memoryStore) ListStaleAnchors(_ context.Context, staleBefore time.Time) ([]pendingAnchor, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []pendingAnchor
-	for jobID, rec := range m.records {
-		if rec.job.State != schema.StateMonitorCheck || (rec.job.UpdatedAt != nil && rec.job.UpdatedAt.After(staleBefore)) {
-			continue
+	var stale []*memoryJobRecord
+	for _, rec := range m.records {
+		if rec.job.State == schema.StateMonitorCheck && !rec.job.UpdatedAt.After(staleBefore) {
+			stale = append(stale, rec)
 		}
+	}
+	slices.SortFunc(stale, func(a, b *memoryJobRecord) int { return a.job.UpdatedAt.Compare(*b.job.UpdatedAt) })
+	var out []pendingAnchor
+	for _, rec := range stale {
+		jobID := rec.job.JobID
 		anchor := pendingAnchor{JobID: jobID}
 		for certHash, row := range m.certs {
 			if row.JobID == jobID {
@@ -647,10 +665,7 @@ func (m *memoryStore) MarkCertificateRevoked(_ context.Context, params markRevok
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cr, ok := m.certRecords[params.CertHash]
-	if !ok {
-		return revokeCertResponse{}, errNotFound
-	}
-	if cr.summary.Revoked {
+	if !ok || cr.summary.Revoked {
 		return revokeCertResponse{}, errConflict
 	}
 	now := params.Now.UTC()
@@ -658,7 +673,9 @@ func (m *memoryStore) MarkCertificateRevoked(_ context.Context, params markRevok
 	cr.summary.RevokedAt = &now
 	cr.summary.RevocationReason = params.Reason
 	cr.summary.RevocationTxHash = params.RevocationTxHash
-	m.records[params.JobID].job.State = schema.StateRevoked
+	rec := m.records[params.JobID]
+	rec.job.State = schema.StateRevoked
+	m.touch(rec)
 	return revokeCertResponse{
 		CertHashSHA256:   params.CertHash,
 		Revoked:          true,
@@ -690,22 +707,67 @@ func (m *memoryStore) SweepExpiredJobs(_ context.Context, now time.Time, analysi
 			!nowUTC.Before(rec.job.ConfirmationExpiresAt.UTC()):
 			rec.job.State = schema.StateRejected
 			rec.job.RejectionReason = reasonConfirmationTTLExpired
+			m.touch(rec)
 			res.ExpiredConfirmations++
 
 		case isInFlightAnalysisState(rec.job.State) &&
 			!analysisStartTime(rec.job, extractConfirmedAt(rec.details)).After(deadline):
 			rec.job.State = schema.StateRejected
 			rec.job.RejectionReason = reasonAnalysisTimeoutExceeded
+			m.touch(rec)
 			res.TimedOutAnalyses++
 
 		case rec.job.State == schema.StateCertified &&
 			!rec.job.ExpiresAt.IsZero() &&
 			!nowUTC.Before(rec.job.ExpiresAt.UTC()):
 			rec.job.State = schema.StateExpired
+			m.touch(rec)
 			res.ExpiredCertificates++
 		}
 	}
 	return res, nil
+}
+
+// TestMemoryStoreMatchesPostgres fissa le regole che i test del server danno per scontate; le stesse valgono su
+// PostgreSQL nei test TestPG.
+func TestMemoryStoreMatchesPostgres(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	store := newMemoryStore()
+	store.nowFn = func() time.Time { return now }
+	mux := newTestOracleServer(store, store.nowFn)
+	jobs := []string{"job_mem_0001", "job_mem_0002", "job_mem_0003", "job_mem_0004", "job_mem_0005"}
+	for _, id := range jobs {
+		if rec := doJSON(t, mux, http.MethodPost, "/v1/jobs", makeCreatePayload(id, testUserA, now.Add(15*time.Minute))); rec.Code != http.StatusCreated {
+			t.Fatalf("create %s: %d", id, rec.Code)
+		}
+	}
+	// L'ordine di aggiornamento è l'inverso di quello di creazione.
+	for i := len(jobs) - 1; i >= 0; i-- {
+		now = now.Add(time.Second)
+		if err := store.TransitionJobInternal(ctx, jobs[i], []schema.JobState{schema.StateAwaitingConfirmation}, schema.StateMonitorCheck, ""); err != nil {
+			t.Fatalf("transition %s: %v", jobs[i], err)
+		}
+	}
+	anchors, err := store.ListStaleAnchors(ctx, now.Add(-time.Second))
+	if err != nil {
+		t.Fatalf("list stale anchors: %v", err)
+	}
+	want := []pendingAnchor{{JobID: jobs[4]}, {JobID: jobs[3]}, {JobID: jobs[2]}, {JobID: jobs[1]}}
+	if !slices.Equal(anchors, want) {
+		t.Errorf("stale anchors = %v, want %v", anchors, want)
+	}
+
+	pending := attestArtifactsParams{JobID: jobs[0], CertHash: strings.Repeat("a", 64)}
+	if err := store.TransitionJobInternal(ctx, jobs[0], []schema.JobState{schema.StateMonitorCheck}, schema.StateProving, ""); err != nil {
+		t.Fatalf("back to PROVING: %v", err)
+	}
+	if err := store.SaveAttestationArtifacts(ctx, pending); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if _, err := store.MarkCertificateRevoked(ctx, markRevokedParams{CertHash: pending.CertHash, JobID: jobs[0], Now: now}); !errors.Is(err, errConflict) {
+		t.Errorf("revoke of a pending certificate: expected errConflict, got %v", err)
+	}
 }
 
 func newTestOracleServer(store certStore, nowFn func() time.Time) *http.ServeMux {

@@ -180,6 +180,7 @@ func newAttestTestEnv(
 ) (*oracleServer, *http.ServeMux, *memoryStore) {
 	t.Helper()
 	store := newMemoryStore()
+	store.nowFn = nowFn
 	srv := &oracleServer{
 		cfg: oracleConfig{
 			CertValidity:    90 * 24 * time.Hour,

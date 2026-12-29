@@ -204,7 +204,7 @@ type rejectAttestParams struct {
 
 type finalizeCertParams struct{ JobID, CertHash, TxHash string }
 
-// pendingAnchor è un job il cui esito on-chain va ancora letto. CertHash è vuoto se non c'è la riga del certificato.
+// pendingAnchor is a job whose on-chain outcome is still to be read. CertHash is empty when there is no certificate row.
 type pendingAnchor struct{ JobID, CertHash string }
 
 func isTerminalJobState(state schema.JobState) bool {
@@ -397,13 +397,16 @@ type pgIdleConn struct {
 	since time.Time
 }
 
-// usable controlla con un ping le connessioni rimaste inattive: il server o la rete possono averle chiuse
-// senza che il client lo sappia.
+func (c pgIdleConn) stale() bool {
+	return time.Since(c.since) > pgIdleCheckAfter
+}
+
+// usable pings a connection that has been idle for long: the server or the network may have closed it silently.
 func (c pgIdleConn) usable(ctx context.Context) bool {
 	if c.conn.IsClosed() {
 		return false
 	}
-	if time.Since(c.since) <= pgIdleCheckAfter {
+	if !c.stale() {
 		return true
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, pgPingTimeout)
@@ -438,36 +441,77 @@ func newPGConnPool(ctx context.Context, databaseURL string, maxConns int) (*pgCo
 }
 
 func (p *pgConnPool) acquire(ctx context.Context) (*pgx.Conn, error) {
+	// The select below picks at random when both cases are ready.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	select {
 	case p.sem <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	conn, err := p.take(ctx)
+	if err != nil {
+		<-p.sem
+		return nil, err
+	}
+	return conn, nil
+}
 
+// take returns an idle connection or opens a new one. The caller holds a slot of p.sem.
+func (p *pgConnPool) take(ctx context.Context) (*pgx.Conn, error) {
 	p.mu.Lock()
 	closed := p.closed
 	p.mu.Unlock()
 	if closed {
-		<-p.sem
 		return nil, errors.New("database pool is closed")
 	}
 
-	for {
+	select {
+	case item := <-p.idle:
+		if item.usable(ctx) {
+			return item.conn, nil
+		}
+		_ = item.conn.Close(context.Background())
+		// A ping cut short by the caller says nothing about the other connections.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		p.dropStale()
+	default:
+	}
+	return pgx.ConnectConfig(ctx, p.cfg)
+}
+
+// dropStale closes the connections that would need a ping: after a failed one the others are most likely dead too, and
+// each check could cost the caller the whole ping timeout.
+func (p *pgConnPool) dropStale() {
+	for range len(p.idle) {
 		select {
 		case item := <-p.idle:
-			if item.usable(ctx) {
-				return item.conn, nil
+			if item.stale() {
+				_ = item.conn.Close(context.Background())
+				continue
 			}
-			_ = item.conn.Close(context.Background())
+			p.putIdle(item)
 		default:
-			conn, err := pgx.ConnectConfig(ctx, p.cfg)
-			if err != nil {
-				<-p.sem
-				return nil, err
-			}
-			return conn, nil
+			return
 		}
 	}
+}
+
+func (p *pgConnPool) putIdle(item pgIdleConn) {
+	p.mu.Lock()
+	if !p.closed {
+		select {
+		case p.idle <- item:
+			p.mu.Unlock()
+			return
+		default:
+		}
+	}
+	p.mu.Unlock()
+	_ = item.conn.Close(context.Background())
 }
 
 func (p *pgConnPool) release(conn *pgx.Conn, broken bool) {
@@ -479,18 +523,7 @@ func (p *pgConnPool) release(conn *pgx.Conn, broken bool) {
 		_ = conn.Close(context.Background())
 		return
 	}
-	p.mu.Lock()
-	closed := p.closed
-	if !closed {
-		select {
-		case p.idle <- pgIdleConn{conn: conn, since: time.Now()}:
-			p.mu.Unlock()
-			return
-		default:
-		}
-	}
-	p.mu.Unlock()
-	_ = conn.Close(context.Background())
+	p.putIdle(pgIdleConn{conn: conn, since: time.Now()})
 }
 
 func (p *pgConnPool) Close() {
@@ -951,7 +984,7 @@ WHERE j.job_id = $1`
 	}
 	detail.Analyzers = attestations
 	applyDetailsToJobDetail(&detail, rawDetails)
-	// La riga sboms è condivisa tra i job con gli stessi byte: vale solo se il job non ha il proprio verdetto.
+	// The sboms row is shared by the jobs with the same bytes: it only counts when the job has no verdict of its own.
 	if detail.SBOMVerdict == "" && sbomVerdict != nil {
 		detail.SBOMVerdict = *sbomVerdict
 	}
@@ -1250,7 +1283,7 @@ func (s *pgStore) PersistRejectedAttestation(ctx context.Context, params rejectA
 	return nil
 }
 
-// insertPendingCertificate scrive il certificato senza tx_hash: tutte le letture lo ignorano finché non è ancorato.
+// insertPendingCertificate writes the certificate without tx_hash: every read ignores it until it is anchored.
 func insertPendingCertificate(ctx context.Context, tx pgx.Tx, params attestArtifactsParams) error {
 	doc := params.Doc
 	certMeta, err := json.Marshal(map[string]any{
@@ -1259,7 +1292,7 @@ func insertPendingCertificate(ctx context.Context, tx pgx.Tx, params attestArtif
 		"sbomVerdict":          doc.SBOMVerdict,
 		"vendoredCodeDetected": doc.VendoredCodeDetected,
 		"analyzers":            doc.Analyzers,
-		// La riga sboms può essere di un'emissione precedente con gli stessi byte: le versioni valgono per certificato.
+		// The sboms row may come from an earlier issue with the same bytes: versions belong to the certificate.
 		"sbomEngineVersion": params.SBOM.EngineVersion,
 		"sbomRulesetHash":   params.SBOM.RulesetHash,
 	})
