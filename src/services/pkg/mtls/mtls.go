@@ -7,9 +7,11 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
@@ -166,8 +168,8 @@ func RequireClientCN(allowedCNs []string, next http.Handler) http.Handler {
 	})
 }
 
-// newServer builds an http.Server with the shared timeouts of every eth-adam service.
-func newServer(addr string, handler http.Handler) *http.Server {
+// NewServer builds an http.Server with the shared timeouts of every eth-adam service.
+func NewServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		Handler:           handler,
@@ -176,6 +178,19 @@ func newServer(addr string, handler http.Handler) *http.Server {
 		WriteTimeout:      durationEnvOrDefault("HTTP_WRITE_TIMEOUT", 60*time.Second),
 		IdleTimeout:       90 * time.Second,
 	}
+}
+
+// SetWriteTimeoutDefault sets HTTP_WRITE_TIMEOUT for a service whose requests outlast the shared default. A value
+// set by the operator wins, but it must be a positive duration: the shared default would truncate the answers.
+func SetWriteTimeoutDefault(fallback time.Duration) error {
+	raw := os.Getenv("HTTP_WRITE_TIMEOUT")
+	if raw == "" {
+		return os.Setenv("HTTP_WRITE_TIMEOUT", fallback.String())
+	}
+	if parsed, err := time.ParseDuration(raw); err != nil || parsed <= 0 {
+		return fmt.Errorf("HTTP_WRITE_TIMEOUT must be a positive duration, got %q", raw)
+	}
+	return nil
 }
 
 // bufferedResponse captures a handler response so that it can be re-sent with an explicit Content-Length.
@@ -245,7 +260,7 @@ func NewBundleServer(addr, certDir, serviceName string, allowedCNs []string, pat
 	mux := http.NewServeMux()
 	mux.Handle(pattern, handler)
 	// CN check first: an unauthorized client learns nothing about which routes exist.
-	srv := newServer(addr, withContentLength(RequireClientCN(allowedCNs, mux)))
+	srv := NewServer(addr, withContentLength(RequireClientCN(allowedCNs, mux)))
 	srv.TLSConfig = tlsCfg
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
@@ -310,19 +325,29 @@ func runListeners(ctx context.Context, serviceName string, listeners []listener)
 	return errors.Join(append(errs, result)...)
 }
 
-func healthzMux(serviceName string, mux *http.ServeMux) *http.ServeMux {
+// HealthMux registers GET /healthz on mux (a new one when nil) and returns it. The fields of health, which may be nil,
+// are added to status and service; health is called for each request.
+func HealthMux(serviceName string, health func() map[string]string, mux *http.ServeMux) *http.ServeMux {
 	if mux == nil {
 		mux = http.NewServeMux()
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"status":"ok","service":%q}`, serviceName)
+		if health == nil {
+			_, _ = fmt.Fprintf(w, `{"status":"ok","service":%q}`, serviceName)
+			return
+		}
+		fields := map[string]string{}
+		maps.Copy(fields, health())
+		fields["status"], fields["service"] = "ok", serviceName
+		body, _ := json.Marshal(fields) // a map of strings cannot fail to encode
+		_, _ = w.Write(body)
 	})
 	return mux
 }
 
-func mainListener(serviceName, addr string, useMTLS bool, mux *http.ServeMux) (listener, error) {
-	srv := newServer(addr, healthzMux(serviceName, mux))
+func mainListener(serviceName, addr string, useMTLS bool, handler http.Handler) (listener, error) {
+	srv := NewServer(addr, handler)
 	if useMTLS {
 		certDir := os.Getenv("TLS_CERT_DIR")
 		if certDir == "" {
@@ -342,13 +367,22 @@ func ServeService(serviceName, addr string, useMTLS bool, mux *http.ServeMux) er
 	return ServeServiceWithBundle(serviceName, addr, useMTLS, mux, nil)
 }
 
+// ServeServiceWithHealth runs the service like ServeService, adding the fields of health to GET /healthz.
+func ServeServiceWithHealth(serviceName, addr string, useMTLS bool, health func() map[string]string, mux *http.ServeMux) error {
+	return serveListeners(serviceName, addr, useMTLS, HealthMux(serviceName, health, mux), nil)
+}
+
 // ServeServiceWithBundle runs the service like ServeService and, when bundle is not nil, the TLS 1.2
 // listener built by NewBundleServer next to it. If either listener stops, the process-level error is
 // returned (callers log.Fatal); on SIGINT/SIGTERM both listeners shut down gracefully.
 // The bundle listener is TLS-only by construction: a server without TLS, or without mandatory verified
 // client certificates, is refused.
 func ServeServiceWithBundle(serviceName, addr string, useMTLS bool, mux *http.ServeMux, bundle *http.Server) error {
-	primary, err := mainListener(serviceName, addr, useMTLS, mux)
+	return serveListeners(serviceName, addr, useMTLS, HealthMux(serviceName, nil, mux), bundle)
+}
+
+func serveListeners(serviceName, addr string, useMTLS bool, handler http.Handler, bundle *http.Server) error {
+	primary, err := mainListener(serviceName, addr, useMTLS, handler)
 	if err != nil {
 		return err
 	}

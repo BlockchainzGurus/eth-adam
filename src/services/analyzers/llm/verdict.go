@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
 	"eth-adam/services/pkg/schema"
+	"eth-adam/services/pkg/validate"
 )
 
 const (
@@ -101,18 +101,10 @@ func (f *modelFinding) check(files []reviewedFile) error {
 	return nil
 }
 
-// cleanText removes control and bidirectional characters and bounds the length.
+// cleanText removes control and bidirectional characters, trims the text and bounds its length.
 func cleanText(s string, limit int) string {
-	s = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
-			return ' '
-		}
-		return r
-	}, s))
-	if r := []rune(s); len(r) > limit {
-		return string(r[:limit])
-	}
-	return s
+	// The first pass keeps every rune: trimming comes before the cut.
+	return validate.CleanText(strings.TrimSpace(validate.CleanText(s, len(s))), limit)
 }
 
 // combine is the only place where a PASS is born. The model can confirm or worsen the SAST verdict, never improve it

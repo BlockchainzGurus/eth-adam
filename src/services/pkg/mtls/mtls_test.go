@@ -560,7 +560,7 @@ func waitListening(t *testing.T, addr string) {
 func plainListener(label, addr string) listener {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ping", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("pong")) })
-	return listener{label: label, srv: newServer(addr, mux)}
+	return listener{label: label, srv: NewServer(addr, mux)}
 }
 
 func isRefused(addr string) bool {

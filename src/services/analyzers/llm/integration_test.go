@@ -144,10 +144,10 @@ func TestRunningService(t *testing.T) {
 	}
 	var err error
 	f := newFixture(t, backends{}, schema.VerdictPass)
-	if f.sastKey, err = loadEd25519PrivateKey(keys + "/sast/sast.key"); err != nil {
+	if f.sastKey, err = crypto.LoadEd25519PrivateKey(keys + "/sast/sast.key"); err != nil {
 		t.Fatal(err)
 	}
-	if f.pub, err = loadEd25519PublicKey(keys + "/pub/llm.pub"); err != nil {
+	if f.pub, err = crypto.LoadEd25519PublicKey(keys + "/pub/llm.pub"); err != nil {
 		t.Fatal(err)
 	}
 	f.resign(t, func(*schema.AnalyzerAttestation) {})

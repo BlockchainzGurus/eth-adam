@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"eth-adam/services/pkg/validate"
 )
 
 const (
@@ -225,18 +227,10 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// clean makes a text of the repository safe for logs, reports and messages.
+// clean makes a text of the repository safe for logs, reports and messages. Undecodable bytes, which CleanText
+// turns into U+FFFD, become spaces too.
 func clean(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == '\ufffd' || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
-			return ' '
-		}
-		return r
-	}, s)
-	if r := []rune(s); len(r) > maxReasonRunes {
-		return string(r[:maxReasonRunes])
-	}
-	return s
+	return strings.ReplaceAll(validate.CleanText(s, maxReasonRunes), "\ufffd", " ")
 }
 
 func brief(items []string) string {

@@ -30,7 +30,7 @@ func newAnalyzer(ctx context.Context) (*analyzer, error) {
 		slot:         make(chan struct{}, 1),
 	}
 	var err error
-	if a.key, err = loadEd25519PrivateKey(os.Getenv("SIGNING_KEY_PATH")); err != nil {
+	if a.key, err = crypto.LoadEd25519PrivateKey(os.Getenv("SIGNING_KEY_PATH")); err != nil {
 		return nil, err
 	}
 	if a.engineVersion, err = engineVersion(ctx, a.run); err != nil {
@@ -52,16 +52,20 @@ func newAnalyzer(ctx context.Context) (*analyzer, error) {
 	return a, nil
 }
 
-// routes exposes /healthz and the analysis route, restricted to the verifier.
-func (a *analyzer) routes(useMTLS bool) http.Handler {
+// routes exposes the analysis route, restricted to the verifier. /healthz is added by pkg/mtls.
+func (a *analyzer) routes(useMTLS bool) *http.ServeMux {
 	var analyze http.Handler = http.HandlerFunc(a.handleAnalyze)
 	if useMTLS {
 		analyze = mtls.RequireClientCN([]string{"verifier"}, analyze)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/analyze/sast", analyze)
-	mux.HandleFunc("GET /healthz", healthzHandler(a.engineVersion, a.rulesetHash))
 	return mux
+}
+
+// health adds the fields of InternalHealthResponse to GET /healthz.
+func (a *analyzer) health() map[string]string {
+	return map[string]string{"engineVersion": a.engineVersion, "rulesetHash": a.rulesetHash}
 }
 
 func main() {
@@ -76,7 +80,11 @@ func main() {
 		log.Fatalf("%s: %v", serviceName, err)
 	}
 	log.Printf("[%s] engineVersion=%s rulesetHash=%s", serviceName, a.engineVersion, a.rulesetHash)
-	if err := serve(mtls.EnvOrDefault("SERVICE_ADDR", ":8443"), useMTLS, a.routes(useMTLS)); err != nil {
+	if err := mtls.SetWriteTimeoutDefault(210 * time.Second); err != nil {
+		log.Fatalf("%s: %v", serviceName, err)
+	}
+	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
+	if err := mtls.ServeServiceWithHealth(serviceName, addr, useMTLS, a.health, a.routes(useMTLS)); err != nil {
 		log.Fatalf("%s exited: %v", serviceName, err)
 	}
 }

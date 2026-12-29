@@ -99,3 +99,23 @@ func TestSHA256Hex(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanText(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\x00b\tc\nd\x1be\x7ff\u0085g":           "a b c d e f g",
+		"a\u061cb\u200ec\u200fd":                  "a b c d",
+		"a\u202ab\u202ec\u2066d\u2069e":           "a b c d e",
+		"  perché € 𝄞  ":                          "  perché € 𝄞  ",
+		"zero\u200bwidth joiner\u200d and \ufffd": "zero\u200bwidth joiner\u200d and \ufffd",
+	} {
+		if got := CleanText(in, 100); got != want {
+			t.Errorf("CleanText(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := CleanText(strings.Repeat("è", 10), 4); got != "èèèè" {
+		t.Errorf("limit in runes: %q", got)
+	}
+	if got := CleanText("èè", 2); got != "èè" {
+		t.Errorf("text at the limit: %q", got)
+	}
+}

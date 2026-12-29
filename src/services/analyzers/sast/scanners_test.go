@@ -2,10 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"os"
 	"path/filepath"
@@ -171,30 +167,5 @@ func TestExecRunner(t *testing.T) {
 	// The grandchild must be killed too, otherwise Run waits for its stdout.
 	if _, _, err := execRunner(ctx, t.TempDir(), "sh", "-c", "sleep 30 & wait"); err == nil || time.Since(start) > 4*time.Second {
 		t.Fatalf("timeout not enforced: %v after %v", err, time.Since(start))
-	}
-}
-
-func TestLoadSigningKey(t *testing.T) {
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "sast.key")
-	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := loadEd25519PrivateKey(path)
-	if err != nil || !got.Equal(key) {
-		t.Fatalf("load: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("nope"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadEd25519PrivateKey(path); err == nil {
-		t.Fatal("expected an error")
 	}
 }

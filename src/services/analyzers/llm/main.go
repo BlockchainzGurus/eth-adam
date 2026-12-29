@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"eth-adam/services/pkg/crypto"
 	"eth-adam/services/pkg/mtls"
 )
 
@@ -71,10 +72,10 @@ func loadBackends(getenv func(string) string) (backends, error) {
 func newAnalyzer(getenv func(string) string) (*analyzer, error) {
 	a := &analyzer{budget: defaultBudget, now: time.Now, slot: make(chan struct{}, 1)}
 	var err error
-	if a.key, err = loadEd25519PrivateKey(getenv("SIGNING_KEY_PATH")); err != nil {
+	if a.key, err = crypto.LoadEd25519PrivateKey(getenv("SIGNING_KEY_PATH")); err != nil {
 		return nil, err
 	}
-	if a.sastKey, err = loadEd25519PublicKey(getenv("SAST_PUBLIC_KEY_PATH")); err != nil {
+	if a.sastKey, err = crypto.LoadEd25519PublicKey(getenv("SAST_PUBLIC_KEY_PATH")); err != nil {
 		return nil, err
 	}
 	if a.threshold, err = parseThreshold(getenv("GUARDRAIL_INJECTION_THRESHOLD")); err != nil {
@@ -104,16 +105,25 @@ func newAnalyzer(getenv func(string) string) (*analyzer, error) {
 	return a, nil
 }
 
-// routes exposes /healthz and the analysis route, restricted to the verifier.
-func (a *analyzer) routes(useMTLS bool) http.Handler {
+// routes exposes the analysis route, restricted to the verifier. /healthz is added by pkg/mtls.
+func (a *analyzer) routes(useMTLS bool) *http.ServeMux {
 	var analyze http.Handler = http.HandlerFunc(a.handleAnalyze)
 	if useMTLS {
 		analyze = mtls.RequireClientCN([]string{"verifier"}, analyze)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/analyze/llm", analyze)
-	mux.HandleFunc("GET /healthz", healthzHandler(a.engineVersion, a.rulesetHash))
 	return mux
+}
+
+// health answers with the model reported by the backend. Until the first answer the exact version is unknown and
+// engineVersion is omitted: the configured name would look like a new version to oracle after every restart.
+func (a *analyzer) health() map[string]string {
+	health := map[string]string{"rulesetHash": a.rulesetHash}
+	if v := a.engineVersion(); v != "" {
+		health["engineVersion"] = v
+	}
+	return health
 }
 
 func main() {
@@ -131,7 +141,11 @@ func main() {
 	if b.gemini == nil && b.local == nil {
 		log.Printf("[%s] no model configured: every analysis will be ERROR", serviceName)
 	}
-	if err := serve(mtls.EnvOrDefault("SERVICE_ADDR", ":8443"), useMTLS, a.routes(useMTLS)); err != nil {
+	if err := mtls.SetWriteTimeoutDefault(150 * time.Second); err != nil {
+		log.Fatalf("%s: %v", serviceName, err)
+	}
+	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")
+	if err := mtls.ServeServiceWithHealth(serviceName, addr, useMTLS, a.health, a.routes(useMTLS)); err != nil {
 		log.Fatalf("%s exited: %v", serviceName, err)
 	}
 }

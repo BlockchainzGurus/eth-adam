@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"eth-adam/services/pkg/schema"
+	"eth-adam/services/pkg/validate"
 )
 
 const (
@@ -159,14 +160,5 @@ func coverageProblems(c coverage) []string {
 
 // cleanText removes control and bidirectional characters from a text of the application and bounds its length.
 func cleanText(s string, limit int) string {
-	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
-			return ' '
-		}
-		return r
-	}, s)
-	if r := []rune(s); len(r) > limit {
-		return string(r[:limit])
-	}
-	return s
+	return validate.CleanText(s, limit)
 }

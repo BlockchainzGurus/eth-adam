@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"eth-adam/services/pkg/crypto"
+	"eth-adam/services/pkg/mtls"
 	"eth-adam/services/pkg/schema"
 )
 
@@ -196,7 +197,7 @@ func TestRoutesRequireVerifierCertificate(t *testing.T) {
 		t.Fatalf("got %d, want 403", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	a.routes(true).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	mtls.HealthMux(serviceName, a.health, a.routes(true)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if !strings.Contains(rec.Body.String(), a.rulesetHash) || !strings.Contains(rec.Body.String(), a.engineVersion) {
 		t.Fatalf("healthz without versions: %s", rec.Body)
 	}

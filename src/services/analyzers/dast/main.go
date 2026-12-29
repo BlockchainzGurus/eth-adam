@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"eth-adam/services/pkg/crypto"
 	"eth-adam/services/pkg/mtls"
 )
 
@@ -62,7 +63,7 @@ func newAnalyzer(ctx context.Context) (*analyzer, error) {
 		slot:         make(chan struct{}, 1),
 	}
 	var err error
-	if a.key, err = loadEd25519PrivateKey(os.Getenv("SIGNING_KEY_PATH")); err != nil {
+	if a.key, err = crypto.LoadEd25519PrivateKey(os.Getenv("SIGNING_KEY_PATH")); err != nil {
 		return nil, err
 	}
 	control, err := httpURL("DAST_TARGET_URL", "http://dast-target:8081")
@@ -104,8 +105,12 @@ func (a *analyzer) routes(useMTLS bool) http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/analyze/dast", analyze)
-	mux.HandleFunc("GET /healthz", healthzHandler(a.engineVersion, a.rulesetHash))
-	return mux
+	return mtls.HealthMux(serviceName, a.health, mux)
+}
+
+// health adds the fields of InternalHealthResponse to GET /healthz.
+func (a *analyzer) health() map[string]string {
+	return map[string]string{"engineVersion": a.engineVersion, "rulesetHash": a.rulesetHash}
 }
 
 func main() {

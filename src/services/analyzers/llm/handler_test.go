@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"eth-adam/services/pkg/crypto"
+	"eth-adam/services/pkg/mtls"
 	"eth-adam/services/pkg/schema"
 )
 
@@ -245,14 +246,14 @@ func TestQueueAndRoutes(t *testing.T) {
 		t.Fatalf("without a certificate: got %d", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	f.a.routes(true).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	mtls.HealthMux(serviceName, f.a.health, f.a.routes(true)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if strings.Contains(rec.Body.String(), "engineVersion") || !strings.Contains(rec.Body.String(), f.a.rulesetHash) {
 		t.Fatalf("healthz before the first answer of the model: %s", rec.Body)
 	}
 	model := "gemini-test-001"
 	f.a.reported.Store(&model)
 	rec = httptest.NewRecorder()
-	f.a.routes(true).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	mtls.HealthMux(serviceName, f.a.health, f.a.routes(true)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if !strings.Contains(rec.Body.String(), `"engineVersion":"gemini-test-001"`) {
 		t.Fatalf("healthz: %s", rec.Body)
 	}

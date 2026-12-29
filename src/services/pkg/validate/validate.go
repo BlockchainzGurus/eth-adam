@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -27,6 +28,20 @@ func SafeString(s string) error {
 		}
 	}
 	return nil
+}
+
+// CleanText replaces control and bidirectional control characters with spaces and keeps at most limit runes.
+func CleanText(s string, limit int) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return ' '
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > limit {
+		return string(r[:limit])
+	}
+	return s
 }
 
 func validateSafeValue(v any) error {

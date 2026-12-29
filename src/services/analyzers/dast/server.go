@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -15,20 +14,6 @@ import (
 
 	"eth-adam/services/pkg/mtls"
 )
-
-// TODO(track3): mtls.ServeService registers a fixed GET /healthz without engineVersion and rulesetHash
-// (InternalHealthResponse). Until pkg/mtls accepts them, this file serves the service itself with the
-// same TLS configuration and timeouts (same copy in sast-analyzer).
-
-func healthzHandler(engine, ruleset string) http.HandlerFunc {
-	body, _ := json.Marshal(map[string]string{ // a map of strings cannot fail to encode
-		"status": "ok", "service": serviceName, "engineVersion": engine, "rulesetHash": ruleset,
-	})
-	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
-	}
-}
 
 // localAddrs returns every address of this host except the ones of the interface that reaches peer: the
 // untrusted application lives on that network and must find nothing listening there.
@@ -98,18 +83,12 @@ func listen(addr, sandboxHost string) ([]net.Listener, error) {
 }
 
 func serve(addr string, useMTLS bool, sandboxHost string, handler http.Handler) error {
-	writeTimeout, err := time.ParseDuration(mtls.EnvOrDefault("HTTP_WRITE_TIMEOUT", "330s"))
-	if err != nil {
+	if err := mtls.SetWriteTimeoutDefault(330 * time.Second); err != nil {
 		return err
 	}
-	srv := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      writeTimeout,
-		IdleTimeout:       90 * time.Second,
-	}
+	srv := mtls.NewServer("", handler)
 	if useMTLS {
+		var err error
 		if srv.TLSConfig, err = mtls.LoadServerTLSConfig(os.Getenv("TLS_CERT_DIR"), serviceName); err != nil {
 			return err
 		}
