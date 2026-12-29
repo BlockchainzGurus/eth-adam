@@ -926,9 +926,6 @@ WHERE j.job_id = $1`
 		detail.TxHash = *txHash
 	}
 	detail.VendoredCodeDetected = vendored
-	if sbomVerdict != nil {
-		detail.SBOMVerdict = *sbomVerdict
-	}
 
 	attestations, err := s.loadJobAttestations(ctx, conn, jobID)
 	if err != nil {
@@ -937,6 +934,10 @@ WHERE j.job_id = $1`
 	}
 	detail.Analyzers = attestations
 	applyDetailsToJobDetail(&detail, rawDetails)
+	// La riga sboms è condivisa tra i job con gli stessi byte: vale solo se il job non ha il proprio verdetto.
+	if detail.SBOMVerdict == "" && sbomVerdict != nil {
+		detail.SBOMVerdict = *sbomVerdict
+	}
 	return detail, nil
 }
 
@@ -1241,6 +1242,9 @@ func insertPendingCertificate(ctx context.Context, tx pgx.Tx, params attestArtif
 		"sbomVerdict":          doc.SBOMVerdict,
 		"vendoredCodeDetected": doc.VendoredCodeDetected,
 		"analyzers":            doc.Analyzers,
+		// La riga sboms può essere di un'emissione precedente con gli stessi byte: le versioni valgono per certificato.
+		"sbomEngineVersion": params.SBOM.EngineVersion,
+		"sbomRulesetHash":   params.SBOM.RulesetHash,
 	})
 	if err != nil {
 		return err

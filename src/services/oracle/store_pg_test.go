@@ -394,3 +394,69 @@ func TestPGListStaleAnchors(t *testing.T) {
 		t.Error("recently updated job listed as stale")
 	}
 }
+
+func TestPGSBOMVersionPerCertificate(t *testing.T) {
+	store := newPGTestStore(t)
+	r1, r2 := randomHex(t, 32), randomHex(t, 32)
+	syncPGSBOM(t, store, randomHex(t, 32))
+
+	// Stessi byte SBOM certificati prima con R1 e poi con R2: la riga sboms resta quella di R1.
+	sbom := makePGSBOM(t, r1, schema.VerdictPass)
+	underR1 := certifyPGJob(t, store, createPGJob(t, store), sbom)
+	sbom.RulesetHash = r2
+	underR2 := certifyPGJob(t, store, createPGJob(t, store), sbom)
+
+	// Certificato emesso prima di questa modifica: senza versioni nei propri metadata vale la riga sboms.
+	legacyJob := createPGJob(t, store)
+	legacySBOM := makePGSBOM(t, r2, schema.VerdictPass)
+	certifyPGJob(t, store, createPGJob(t, store), legacySBOM)
+	legacy := pgArtifacts(t, legacyJob, legacySBOM)
+	if _, err := pgTestConn(t).Exec(t.Context(), `
+INSERT INTO certificates (
+	cert_hash_sha256, sbom_hash_sha256, job_id, canonical_repo_url, owner, repo, commit_sha,
+	source_digest_sha256, overall_verdict, issued_at, expires_at, tx_hash, raw_json
+) VALUES ($1, $2, $3, $4, 'univpm', $5, $6, $7, 'PASS', $8, $9, $10, $11)`,
+		legacy.CertHash, legacySBOM.SBOMHashSHA256, legacyJob.id, legacy.Doc.CanonicalRepoURL, legacyJob.repo,
+		legacyJob.commit, testSourceHash, legacy.Doc.IssuedAt, legacy.Doc.ExpiresAt, randomTxHash(t), legacy.CertRawJSON,
+	); err != nil {
+		t.Fatalf("insert legacy certificate: %v", err)
+	}
+
+	syncPGSBOM(t, store, r2)
+
+	for name, want := range map[string]struct {
+		certHash string
+		marked   bool
+	}{
+		"under R1":           {underR1.CertHash, true},
+		"under R2":           {underR2.CertHash, false},
+		"legacy on R2 sboms": {legacy.CertHash, false},
+	} {
+		meta, err := store.GetCertificateMetadata(t.Context(), want.certHash)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if meta.NeedsReverification != want.marked {
+			t.Errorf("%s: needsReverification = %v, want %v", name, meta.NeedsReverification, want.marked)
+		}
+	}
+}
+
+func TestPGJobDetailVerdictAfterEarlierError(t *testing.T) {
+	store := newPGTestStore(t)
+	sbom := makePGSBOM(t, randomHex(t, 32), schema.VerdictError)
+	failed := createPGJob(t, store)
+	if err := store.PersistRejectedAttestation(t.Context(), rejectAttestParams{
+		JobID: failed.id, SourceDigest: testSourceHash, RejectionReason: "SBOM verdict is ERROR", SBOM: sbom,
+	}); err != nil {
+		t.Fatalf("persist rejected: %v", err)
+	}
+
+	sbom.SBOMVerdict = schema.VerdictPass
+	job := createPGJob(t, store)
+	certifyPGJob(t, store, job, sbom)
+
+	if d := pgJobDetail(t, store, job.id); d.SBOMVerdict != schema.VerdictPass {
+		t.Fatalf("sbomVerdict = %s, want PASS", d.SBOMVerdict)
+	}
+}
