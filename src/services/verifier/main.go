@@ -20,7 +20,7 @@ const (
 	maxMaxJobs     = 16
 	defaultTTL     = 15 * time.Minute
 	// defaultAnalysisTimeout is the default of oracle and monitor.
-	defaultAnalysisTimeout = 300 * time.Second
+	defaultAnalysisTimeout = 900 * time.Second
 	shutdownGrace          = 8 * time.Second // docker stop kills the container after 10s
 )
 

@@ -15,7 +15,7 @@ import (
 const (
 	maxAttestBytes    = 10 << 20 // body limit of oracle
 	maxAttestAttempts = 3
-	attestTimeout     = 130 * time.Second // write timeout of oracle (120 s) plus a margin
+	attestTimeout     = 190 * time.Second // write timeout of oracle (180 s) plus a margin
 )
 
 var (
@@ -38,9 +38,10 @@ type attestResponse struct {
 	RejectionReason string          `json:"rejectionReason"`
 }
 
-// attest hands the results to oracle, which records the final state, refusals included. Only a 503 is repeated: a 502 or
-// a lost answer may come after a proof or an anchoring. In those cases the caller tries to reject the job, and oracle
-// refuses (409) if the job has gone too far to be closed from here.
+// attest hands the results to oracle, which records the final state, refusals included (a failed proof too: 200 with
+// REJECTED). Only a 503 is repeated: with a 502 the job waits in MONITOR_CHECK, and a lost answer may come after a proof
+// or an anchoring. In those cases the caller tries to reject the job, and oracle refuses (409) if the job has gone too far
+// to be closed from here.
 func (v *verifier) attest(ctx context.Context, s snapshotJob, res results) error {
 	body, err := encodeJSON(attestRequest{Job: s.job, SBOM: res.sbom.raw, VendoredMatches: res.sbom.vendored,
 		Attestations: []json.RawMessage{res.sast.raw, res.dast.raw, res.llm.raw}})

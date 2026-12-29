@@ -15,7 +15,7 @@ const (
 	// watchdogMargin ends a job before the watchdog of oracle, which sweeps every 5 s.
 	watchdogMargin = 15 * time.Second
 	// maxAttestReserve is the part of the job time kept for proof and anchoring (write timeout of oracle).
-	maxAttestReserve = 120 * time.Second
+	maxAttestReserve = 190 * time.Second
 )
 
 var (

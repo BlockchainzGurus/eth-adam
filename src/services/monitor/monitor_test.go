@@ -638,3 +638,10 @@ func TestMonitorDecoderIsStrict(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultAnalysisTimeout(t *testing.T) {
+	t.Setenv("MONITOR_ANALYSIS_TIMEOUT", "")
+	if got := resolveAnalysisTimeout(); got != 900*time.Second {
+		t.Fatalf("got %s, want 900s", got)
+	}
+}

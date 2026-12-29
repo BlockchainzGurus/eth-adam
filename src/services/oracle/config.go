@@ -21,7 +21,7 @@ const (
 	defaultCertValidDays   = 90
 	maxCertValidityDays    = 90
 	defaultConfirmationTTL = 15 * time.Minute
-	defaultAnalysisTimeout = 300 * time.Second
+	defaultAnalysisTimeout = 900 * time.Second
 	defaultDBMaxConns      = 10
 )
 

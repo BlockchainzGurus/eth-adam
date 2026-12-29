@@ -877,7 +877,7 @@ func TestLoadOracleConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected valid config, got: %v", err)
 		}
-		if cfg.CertValidity != 90*24*time.Hour || cfg.ConfirmationTTL != 15*time.Minute || cfg.AnalysisTimeout != 300*time.Second {
+		if cfg.CertValidity != 90*24*time.Hour || cfg.ConfirmationTTL != 15*time.Minute || cfg.AnalysisTimeout != 900*time.Second {
 			t.Fatalf("unexpected defaults: %+v", cfg)
 		}
 	})
