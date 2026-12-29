@@ -4,7 +4,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"time"
 
 	"eth-adam/services/pkg/mtls"
 )
@@ -16,7 +15,7 @@ func main() {
 		log.Fatalf("gateway: %v", err)
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{}
 	if useMTLS {
 		tlsConfig, err := mtls.LoadClientTLSConfig(os.Getenv("TLS_CERT_DIR"), "gateway")
 		if err != nil {

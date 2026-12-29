@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -56,7 +57,9 @@ func newRateLimiter(limit int, window time.Duration, now func() time.Time) *rate
 	}
 }
 
-func (l *rateLimiter) allow(key string) bool {
+// allow reports whether key may proceed; when it may not, it also returns how
+// long the caller has to wait.
+func (l *rateLimiter) allow(key string) (bool, time.Duration) {
 	now := l.now().UTC()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -72,17 +75,17 @@ func (l *rateLimiter) allow(key string) bool {
 		if len(l.entries) >= maxRateKeys {
 			// Se tutte le entry sono attive non possiamo creare nuove chiavi:
 			// rifiutiamo fail-closed invece di lasciare crescere la mappa.
-			return false
+			return false, l.window
 		}
 		entry = rateLimitEntry{windowStart: now}
 	}
 	if entry.count >= l.limit {
 		l.entries[key] = entry
-		return false
+		return false, entry.windowStart.Add(l.window).Sub(now)
 	}
 	entry.count++
 	l.entries[key] = entry
-	return true
+	return true, 0
 }
 
 // removeExpired elimina le entry fuori finestra; va chiamato con l.mu bloccato.
@@ -95,26 +98,33 @@ func (l *rateLimiter) removeExpired(now time.Time) {
 }
 
 func (s *gatewayServer) checkIPRateLimit(w http.ResponseWriter, r *http.Request) bool {
-	if s.limiter == nil {
+	if s.ipLimiter == nil {
 		return true
 	}
-	if !s.limiter.allow("ip:" + clientIPHash(r)) {
-		apierr.WritePublic(w, http.StatusTooManyRequests, "RATE_LIMITED", "Limite di richiesta superato. Riprova più tardi.", nil)
+	if ok, wait := s.ipLimiter.allow("ip:" + clientIPHash(r)); !ok {
+		writeRateLimited(w, wait)
 		return false
 	}
 	return true
 }
 
 func (s *gatewayServer) checkSessionRateLimit(w http.ResponseWriter, sessionToken string) bool {
-	if s.limiter == nil || sessionToken == "" {
+	if s.sessionLimiter == nil || sessionToken == "" {
 		return true
 	}
 	digest := sha256.Sum256([]byte(sessionToken))
-	if !s.limiter.allow("session:" + hex.EncodeToString(digest[:])) {
-		apierr.WritePublic(w, http.StatusTooManyRequests, "RATE_LIMITED", "Limite di richiesta superato. Riprova più tardi.", nil)
+	if ok, wait := s.sessionLimiter.allow("session:" + hex.EncodeToString(digest[:])); !ok {
+		writeRateLimited(w, wait)
 		return false
 	}
 	return true
+}
+
+// writeRateLimited answers 429 with the wait in whole seconds, rounded up.
+func writeRateLimited(w http.ResponseWriter, wait time.Duration) {
+	seconds := max(int64((wait+time.Second-1)/time.Second), 1)
+	w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+	apierr.WritePublic(w, http.StatusTooManyRequests, "RATE_LIMITED", "Limite di richiesta superato. Riprova più tardi.", nil)
 }
 
 func (s *gatewayServer) checkRateLimit(w http.ResponseWriter, r *http.Request, sessionToken string) bool {
@@ -122,7 +132,7 @@ func (s *gatewayServer) checkRateLimit(w http.ResponseWriter, r *http.Request, s
 }
 
 // csrfAllowed implements the Fetch Metadata policy from api-contracts.md.
-// Login and registration are the only public mutations exempt from the check.
+// No mutation is exempt: a cross-site login or registration is login CSRF.
 func csrfAllowed(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -130,9 +140,6 @@ func csrfAllowed(r *http.Request) bool {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 	default:
 		return false
-	}
-	if r.URL.Path == "/api/v1/auth/login" || r.URL.Path == "/api/v1/auth/register" {
-		return true
 	}
 	site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 	return site == "same-origin" || site == "none"

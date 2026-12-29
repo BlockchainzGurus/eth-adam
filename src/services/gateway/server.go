@@ -18,7 +18,14 @@ import (
 	"eth-adam/services/pkg/schema"
 )
 
-const maxUpstreamJSONBytes = 2 << 20
+const (
+	maxUpstreamJSONBytes = 2 << 20
+	maxRetryAfterSeconds = 3600
+
+	defaultUpstreamTimeout = 30 * time.Second
+	// Sotto l'HTTP_WRITE_TIMEOUT di 110 s: la revoca aspetta la conferma on-chain.
+	defaultRevokeTimeout = 100 * time.Second
+)
 
 var errInvalidSession = errors.New("invalid session")
 
@@ -71,7 +78,11 @@ type gatewayServer struct {
 	oracleBase   *url.URL
 	client       *http.Client
 	now          func() time.Time
-	limiter      *rateLimiter
+	// Mappe separate: un'ondata di IP non esaurisce lo spazio delle sessioni.
+	ipLimiter       *rateLimiter
+	sessionLimiter  *rateLimiter
+	upstreamTimeout time.Duration
+	revokeTimeout   time.Duration
 }
 
 type sessionHandler func(http.ResponseWriter, *http.Request, verifiedSession)
@@ -90,8 +101,11 @@ func newGatewayServer(authURL, verifierURL, oracleURL string, client *http.Clien
 	if err != nil {
 		return nil, err
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+	// I limiti sono applicati per richiesta: un Client.Timeout taglierebbe la revoca.
+	var upstream http.Client
+	if client != nil {
+		upstream = *client
+		upstream.Timeout = 0
 	}
 
 	limit := defaultRateLimit
@@ -108,12 +122,15 @@ func newGatewayServer(authURL, verifierURL, oracleURL string, client *http.Clien
 	}
 
 	return &gatewayServer{
-		authBase:     authBase,
-		verifierBase: verifierBase,
-		oracleBase:   oracleBase,
-		client:       client,
-		now:          time.Now,
-		limiter:      newRateLimiter(limit, window, time.Now),
+		authBase:        authBase,
+		verifierBase:    verifierBase,
+		oracleBase:      oracleBase,
+		client:          &upstream,
+		now:             time.Now,
+		ipLimiter:       newRateLimiter(limit, window, time.Now),
+		sessionLimiter:  newRateLimiter(limit, window, time.Now),
+		upstreamTimeout: defaultUpstreamTimeout,
+		revokeTimeout:   defaultRevokeTimeout,
 	}, nil
 }
 
@@ -249,7 +266,7 @@ func (s *gatewayServer) requireSession(w http.ResponseWriter, r *http.Request) (
 }
 
 func (s *gatewayServer) verifySession(ctx context.Context, token string) (verifiedSession, int, error) {
-	status, body, err := s.callJSON(ctx, s.authBase, http.MethodPost, "/v1/auth/verify-session", nil, map[string]string{"sessionToken": token})
+	status, _, body, err := s.callJSON(ctx, s.authBase, http.MethodPost, "/v1/auth/verify-session", nil, map[string]string{"sessionToken": token})
 	if err != nil {
 		return verifiedSession{}, http.StatusServiceUnavailable, err
 	}
@@ -281,18 +298,20 @@ func (s *gatewayServer) verifySession(ctx context.Context, token string) (verifi
 	}, http.StatusOK, nil
 }
 
-func (s *gatewayServer) callJSON(ctx context.Context, base *url.URL, method, path string, query url.Values, body any) (int, []byte, error) {
+func (s *gatewayServer) callJSON(ctx context.Context, base *url.URL, method, path string, query url.Values, body any) (int, http.Header, []byte, error) {
 	var payload []byte
 	var err error
 	if body != nil {
 		payload, err = json.Marshal(body)
 		if err != nil {
-			return 0, nil, fmt.Errorf("encode upstream request: %w", err)
+			return 0, nil, nil, fmt.Errorf("encode upstream request: %w", err)
 		}
 	}
+	ctx, cancel := context.WithTimeout(ctx, s.upstreamTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, gatewayEndpoint(base, path, query), bytes.NewReader(payload))
 	if err != nil {
-		return 0, nil, fmt.Errorf("build upstream request: %w", err)
+		return 0, nil, nil, fmt.Errorf("build upstream request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
@@ -301,17 +320,17 @@ func (s *gatewayServer) callJSON(ctx context.Context, base *url.URL, method, pat
 	req.Header.Set("X-Request-ID", newRequestID())
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamJSONBytes+1))
 	if err != nil {
-		return 0, nil, fmt.Errorf("read upstream response: %w", err)
+		return 0, nil, nil, fmt.Errorf("read upstream response: %w", err)
 	}
 	if len(data) > maxUpstreamJSONBytes {
-		return 0, nil, errors.New("upstream JSON response too large")
+		return 0, nil, nil, errors.New("upstream JSON response too large")
 	}
-	return resp.StatusCode, data, nil
+	return resp.StatusCode, resp.Header, data, nil
 }
 
 func (s *gatewayServer) doUpstream(r *http.Request, base *url.URL, method, path string, query url.Values, body []byte) (*http.Response, error) {
@@ -340,6 +359,14 @@ func gatewayEndpoint(base *url.URL, path string, query url.Values) string {
 }
 
 func (s *gatewayServer) proxy(w http.ResponseWriter, r *http.Request, base *url.URL, path string, query url.Values, body []byte) {
+	s.proxyWithin(s.upstreamTimeout, w, r, base, path, query, body)
+}
+
+// proxyWithin limita l'intera chiamata upstream, lettura del corpo compresa.
+func (s *gatewayServer) proxyWithin(limit time.Duration, w http.ResponseWriter, r *http.Request, base *url.URL, path string, query url.Values, body []byte) {
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
+	defer cancel()
+	r = r.WithContext(ctx)
 	resp, err := s.doUpstream(r, base, r.Method, path, query, body)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Servizio upstream non disponibile.", nil)
@@ -357,10 +384,10 @@ func (s *gatewayServer) writeProxyResponse(w http.ResponseWriter, resp *http.Res
 		// grande uso direttamente il messaggio pubblico generico.
 		body, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamErrorBodyBytes+1))
 		if err != nil || len(body) > maxUpstreamErrorBodyBytes {
-			s.writeUpstreamError(w, resp.StatusCode, nil)
+			s.writeUpstreamError(w, resp.StatusCode, resp.Header, nil)
 			return
 		}
-		s.writeUpstreamError(w, resp.StatusCode, body)
+		s.writeUpstreamError(w, resp.StatusCode, resp.Header, body)
 		return
 	}
 
@@ -378,7 +405,8 @@ func isPublicUpstreamCode(code string) bool {
 		"INVALID_COMMIT_SHA", "UNSAFE_INPUT", "UNAUTHORIZED", "FORBIDDEN",
 		"STEP_UP_REQUIRED", "NOT_FOUND", "CONFLICT", "JOB_STATE_CONFLICT",
 		"SANDBOX_BUSY", "BREACHED_PASSWORD", "PROMPT_INJECTION_DETECTED",
-		"RATE_LIMITED", "GUARDRAIL_ERROR", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE":
+		"RATE_LIMITED", "GUARDRAIL_ERROR", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE",
+		"COMMIT_NOT_ON_DEFAULT_BRANCH", "REPO_NOT_ACCESSIBLE":
 		return true
 	default:
 		return false
@@ -397,12 +425,16 @@ func publicCodeMessage(code string) string {
 		return "Campo non valido."
 	case "STEP_UP_REQUIRED":
 		return "Operazione critica: è richiesta una sessione AAL2."
+	case "COMMIT_NOT_ON_DEFAULT_BRANCH":
+		return "Il commit non appartiene al branch di default."
+	case "REPO_NOT_ACCESSIBLE":
+		return "Repository o commit non accessibile su GitHub."
 	default:
 		return ""
 	}
 }
 
-func (s *gatewayServer) writeUpstreamError(w http.ResponseWriter, status int, body []byte) {
+func (s *gatewayServer) writeUpstreamError(w http.ResponseWriter, status int, header http.Header, body []byte) {
 	// Un 5xx dell'upstream non è una risposta pubblica documentata: lo
 	// trasformo in 502 (o mantengo 503 per una dipendenza temporaneamente
 	// non disponibile), senza propagare status o payload interni.
@@ -413,6 +445,7 @@ func (s *gatewayServer) writeUpstreamError(w http.ResponseWriter, status int, bo
 		publicStatus = http.StatusBadGateway
 	}
 	code, message := upstreamError(publicStatus)
+	forwardRetryAfter(w, publicStatus, header)
 
 	// Il codice può essere preservato solo se appartiene all'allowlist
 	// pubblica; il testo upstream non viene mai inoltrato al client.
@@ -426,6 +459,19 @@ func (s *gatewayServer) writeUpstreamError(w http.ResponseWriter, status int, bo
 		}
 	}
 	apierr.WritePublic(w, publicStatus, code, message, nil)
+}
+
+// forwardRetryAfter inoltra l'attesa suggerita solo su 429 e 503: il valore
+// upstream è testo non fidato e passa solo come intero tra 1 e 3600.
+func forwardRetryAfter(w http.ResponseWriter, status int, header http.Header) {
+	if status != http.StatusTooManyRequests && status != http.StatusServiceUnavailable {
+		return
+	}
+	seconds, err := strconv.ParseUint(header.Get("Retry-After"), 10, 32)
+	if err != nil || seconds < 1 || seconds > maxRetryAfterSeconds {
+		return
+	}
+	w.Header().Set("Retry-After", strconv.FormatUint(seconds, 10))
 }
 
 func upstreamError(status int) (string, string) {
@@ -454,7 +500,7 @@ func upstreamError(status int) (string, string) {
 func copyUpstreamHeaders(dst, src http.Header) {
 	for key, values := range src {
 		canonical := http.CanonicalHeaderKey(key)
-		if canonical == "Set-Cookie" || canonical == "Content-Length" || canonical == "Connection" ||
+		if canonical == "Set-Cookie" || canonical == "Retry-After" || canonical == "Content-Length" || canonical == "Connection" ||
 			canonical == "Keep-Alive" || canonical == "Proxy-Authenticate" || canonical == "Proxy-Authorization" ||
 			canonical == "Te" || canonical == "Trailer" || canonical == "Transfer-Encoding" || canonical == "Upgrade" {
 			continue
