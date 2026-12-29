@@ -115,13 +115,13 @@ func (s *gatewayServer) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequiredGatewayJSON(w, r, &req, true, maxGatewayAuthBodyBytes) {
 		return
 	}
-	status, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/register", nil, req)
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/register", nil, req)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		s.writeUpstreamError(w, status, body)
+		s.writeUpstreamError(w, status, header, body)
 		return
 	}
 	writeGatewayBody(w, status, body)
@@ -144,13 +144,13 @@ func (s *gatewayServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Password:     req.Password,
 		ClientIPHash: clientIPHash(r),
 	}
-	status, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/login", nil, internalRequest)
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/login", nil, internalRequest)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		s.writeUpstreamError(w, status, body)
+		s.writeUpstreamError(w, status, header, body)
 		return
 	}
 	var response internalLoginResponse
@@ -166,14 +166,14 @@ func (s *gatewayServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *gatewayServer) handleLogout(w http.ResponseWriter, r *http.Request, sess verifiedSession) {
-	status, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/logout", nil, map[string]string{"sessionToken": sess.Token})
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/logout", nil, map[string]string{"sessionToken": sess.Token})
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
 	}
 	if status != http.StatusNoContent {
 		if status >= http.StatusBadRequest {
-			s.writeUpstreamError(w, status, body)
+			s.writeUpstreamError(w, status, header, body)
 		} else {
 			apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Risposta non valida dal servizio identità.", nil)
 		}
@@ -196,13 +196,13 @@ func (s *gatewayServer) handleWebAuthnRegisterBegin(w http.ResponseWriter, r *ht
 		UserID string `json:"userId"`
 		Label  string `json:"label,omitempty"`
 	}{UserID: sess.User.UserID, Label: req.Label}
-	status, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/webauthn/register/begin", nil, internalRequest)
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/webauthn/register/begin", nil, internalRequest)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		s.writeUpstreamError(w, status, body)
+		s.writeUpstreamError(w, status, header, body)
 		return
 	}
 	writeGatewayBody(w, status, body)
@@ -232,13 +232,13 @@ func (s *gatewayServer) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *h
 		Label:        req.Label,
 		ClientIPHash: clientIPHash(r),
 	}
-	status, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/webauthn/register/finish", nil, internalRequest)
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/webauthn/register/finish", nil, internalRequest)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		s.writeUpstreamError(w, status, body)
+		s.writeUpstreamError(w, status, header, body)
 		return
 	}
 	var response verifySessionResponse
@@ -274,13 +274,13 @@ func (s *gatewayServer) handleWebAuthnLoginBegin(w http.ResponseWriter, r *http.
 		internalRequest.Identifier = ""
 		internalRequest.SessionToken = sess.Token
 	}
-	status, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/webauthn/login/begin", nil, internalRequest)
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/webauthn/login/begin", nil, internalRequest)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		s.writeUpstreamError(w, status, body)
+		s.writeUpstreamError(w, status, header, body)
 		return
 	}
 	writeGatewayBody(w, status, body)
@@ -308,13 +308,13 @@ func (s *gatewayServer) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http
 	if sess != nil {
 		internalRequest.SessionToken = sess.Token
 	}
-	status, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/webauthn/login/finish", nil, internalRequest)
+	status, header, body, err := s.callJSON(r.Context(), s.authBase, http.MethodPost, "/v1/auth/webauthn/login/finish", nil, internalRequest)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio identità temporaneamente non disponibile.", nil)
 		return
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		s.writeUpstreamError(w, status, body)
+		s.writeUpstreamError(w, status, header, body)
 		return
 	}
 	var response internalLoginResponse
