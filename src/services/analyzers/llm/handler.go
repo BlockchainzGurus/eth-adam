@@ -19,9 +19,9 @@ import (
 )
 
 // maxBodyBytes covers the sources and the raw SAST report, which holds the whole output of Semgrep.
-const maxBodyBytes = 16 << 20
+const maxBodyBytes = 64 << 20
 
-// budget divides the time of a request, below HTTP_WRITE_TIMEOUT (150s).
+// budget divides the time of a request, below HTTP_WRITE_TIMEOUT (375s).
 type budget struct {
 	total     time.Duration // whole request
 	analysis  time.Duration // what must be left after the queue to start
@@ -31,7 +31,7 @@ type budget struct {
 }
 
 var defaultBudget = budget{
-	total: 140 * time.Second, analysis: 100 * time.Second, guardrail: 55 * time.Second, model: 75 * time.Second,
+	total: 360 * time.Second, analysis: 300 * time.Second, guardrail: 200 * time.Second, model: 120 * time.Second,
 	tolerance: 5 * time.Second,
 }
 

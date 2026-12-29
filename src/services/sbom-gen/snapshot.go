@@ -24,7 +24,7 @@ type limits struct {
 	maxFiles int
 }
 
-var defaultLimits = limits{maxBytes: 100 << 20, maxFiles: 20000}
+var defaultLimits = limits{maxBytes: 500 << 20, maxFiles: 100000}
 
 // copier copies a snapshot while enforcing the limits.
 type copier struct {

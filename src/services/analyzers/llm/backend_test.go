@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -167,7 +168,7 @@ func TestConfiguration(t *testing.T) {
 	if v, err := parseThreshold("0.7"); err != nil || v != 0.7 {
 		t.Errorf("threshold: %v %v", v, err)
 	}
-	for _, raw := range []string{"0", "-5", "x", "524289"} {
+	for _, raw := range []string{"0", "-5", "x", strconv.Itoa(maxPayloadBytes + 1)} {
 		if _, err := parseLocalLimit(raw); err == nil {
 			t.Errorf("limit %q accepted", raw)
 		}

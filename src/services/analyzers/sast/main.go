@@ -80,7 +80,7 @@ func main() {
 		log.Fatalf("%s: %v", serviceName, err)
 	}
 	log.Printf("[%s] engineVersion=%s rulesetHash=%s", serviceName, a.engineVersion, a.rulesetHash)
-	if err := mtls.SetWriteTimeoutDefault(210 * time.Second); err != nil {
+	if err := mtls.SetWriteTimeoutDefault(330 * time.Second); err != nil {
 		log.Fatalf("%s: %v", serviceName, err)
 	}
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")

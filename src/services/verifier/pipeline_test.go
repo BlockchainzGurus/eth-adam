@@ -324,7 +324,7 @@ func TestVisibilityDefaultsToPrivate(t *testing.T) {
 
 func TestCodeFiles(t *testing.T) {
 	dir := t.TempDir()
-	for name, size := range map[string]int{"a.py": 9 << 20, "b.py": 9 << 20} {
+	for name, size := range map[string]int{"a.py": maxLLMBytes/2 + 1, "b.py": maxLLMBytes/2 + 1} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(strings.Repeat("#", size)), 0o600); err != nil {
 			t.Fatal(err)
 		}

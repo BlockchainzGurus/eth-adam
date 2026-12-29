@@ -141,7 +141,7 @@ func main() {
 	if b.gemini == nil && b.local == nil {
 		log.Printf("[%s] no model configured: every analysis will be ERROR", serviceName)
 	}
-	if err := mtls.SetWriteTimeoutDefault(150 * time.Second); err != nil {
+	if err := mtls.SetWriteTimeoutDefault(375 * time.Second); err != nil {
 		log.Fatalf("%s: %v", serviceName, err)
 	}
 	addr := mtls.EnvOrDefault("SERVICE_ADDR", ":8443")

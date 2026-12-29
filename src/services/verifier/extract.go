@@ -29,7 +29,7 @@ type limits struct {
 	maxPathLen    int
 }
 
-var defaultLimits = limits{maxBytes: 100 << 20, maxFiles: 20000, maxCompressed: 100 << 20, maxDepth: 64, maxPathLen: 1024}
+var defaultLimits = limits{maxBytes: 500 << 20, maxFiles: 100000, maxCompressed: 500 << 20, maxDepth: 64, maxPathLen: 1024}
 
 // maxStream bounds the decompressed tar stream: contents plus headers and padding of every entry.
 func (l limits) maxStream() int64 { return l.maxBytes + int64(l.maxEntries())*2048 + 1<<20 }

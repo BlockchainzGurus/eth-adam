@@ -22,7 +22,7 @@ const (
 	githubTarballs = "https://codeload.github.com"
 
 	// maxAPIBytes bounds a JSON response: a tree of 20,000 files takes about 8 MiB.
-	maxAPIBytes = 16 << 20
+	maxAPIBytes = 64 << 20
 
 	defaultRetryAfter = time.Minute
 	maxRetryAfter     = time.Hour

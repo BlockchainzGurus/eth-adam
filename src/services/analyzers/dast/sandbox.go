@@ -51,7 +51,7 @@ type limits struct {
 	maxPathLen int
 }
 
-var defaultLimits = limits{maxBytes: 100 << 20, maxFiles: 20000, maxDepth: 64, maxPathLen: 1024}
+var defaultLimits = limits{maxBytes: 500 << 20, maxFiles: 100000, maxDepth: 64, maxPathLen: 1024}
 
 // targetInfo describes the started application, as reported by dast-target.
 type targetInfo struct {

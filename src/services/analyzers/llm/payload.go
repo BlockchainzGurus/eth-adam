@@ -17,9 +17,9 @@ import (
 const (
 	// maxPayloadBytes bounds what the guardrail screens and the model reads. A larger repository is an ERROR: with a
 	// selection of the files, padding could push malicious code out of the review and still get a signed PASS.
-	maxPayloadBytes = 512 << 10
+	maxPayloadBytes = 2 << 20
 	// maxSourceBytes bounds the sources parsed for one job.
-	maxSourceBytes = 8 << 20
+	maxSourceBytes = 32 << 20
 	// notProvided replaces the path of a finding on a file that is not sent to the model.
 	notProvided = "NOT_PROVIDED"
 )

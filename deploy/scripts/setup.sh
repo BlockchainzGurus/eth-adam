@@ -228,7 +228,7 @@ else
   ENV_RANDOM=()
 fi
 python3 - "${ENV_FILE}" "${ENV_MODE}" "${DEV_MATERIAL_JSON}" "${ENV_RANDOM[@]}" <<'PY'
-import json, pathlib, re, sys
+import json, pathlib, re, secrets, sys
 
 env_path, mode, mat_json = sys.argv[1:4]
 rand = sys.argv[4:]
@@ -305,6 +305,17 @@ if mode == "new":
         ("CHANGE_ME_AUDIT_IP_SALT", ip_salt),
     ):
         txt = txt.replace(placeholder, value)
+
+# Migrazione di .env esistenti: se SESSION_SIGNING_KEY o AUDIT_IP_SALT mancano, sono vuote o placeholder,
+# genera chiavi casuali (altrimenti auth rifiuta di avviarsi).
+for key, placeholder in (
+    ("SESSION_SIGNING_KEY", "CHANGE_ME_SESSION_SIGNING_KEY"),
+    ("AUDIT_IP_SALT", "CHANGE_ME_AUDIT_IP_SALT"),
+):
+    cur = get(txt, key)
+    if cur is None or cur == "" or cur == placeholder:
+        txt = put(txt, key, secrets.token_hex(32))
+        notes.append(f"{key} mancante o placeholder: generata nuova chiave casuale.")
 
 # Coppie (chiave privata, indirizzo): admin (solo contract-deployer), oracle, revoker (solo monitor), notary (solo zk-notary).
 txt, admin_derived = sync_pair(txt, "admin", "ADMIN_SIGNER_PRIVATE_KEY", "ADMIN_ADDRESS", mat["admin"], "CHANGE_ME_ADMIN_ETH_KEY")

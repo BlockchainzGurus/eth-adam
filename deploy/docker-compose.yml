@@ -246,10 +246,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 2g
+    mem_limit: 4g
     pids_limit: 512
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=512m
+      - /tmp:rw,nosuid,nodev,size=1g
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=sbom-gen
@@ -272,14 +272,14 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 2g
+    mem_limit: 6g
     pids_limit: 512
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=512m
+      - /tmp:rw,nosuid,nodev,size=1g
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=sast-analyzer
-      - HTTP_WRITE_TIMEOUT=210s
+      - HTTP_WRITE_TIMEOUT=330s
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - SIGNING_KEY_PATH=/etc/eth-adam/keys/sast.key
     volumes:
@@ -323,11 +323,11 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 2g
+    mem_limit: 4g
     pids_limit: 512
     cpus: 2
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=512m
+      - /tmp:rw,nosuid,nodev,size=1g
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=dast-analyzer
@@ -360,11 +360,11 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:size=16m,mode=1777
-    mem_limit: 1g
+    mem_limit: 2g
     environment:
       - SERVICE_ADDR=:8443
       - SERVICE_NAME=llm-analyzer
-      - HTTP_WRITE_TIMEOUT=150s
+      - HTTP_WRITE_TIMEOUT=375s
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
       # Modello locale compatibile OpenAI (vLLM, Ollama, LM Studio, llama-server), solo su indirizzi privati.

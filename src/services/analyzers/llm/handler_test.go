@@ -122,7 +122,8 @@ func TestPrivateCodeStaysLocal(t *testing.T) {
 
 // Whatever goes wrong before the model is a signed ERROR (or FAIL), and no code leaves the service.
 func TestNothingLeavesOnFailure(t *testing.T) {
-	big := strings.Repeat("value = compute(value)\n", 40000)
+	const line = "value = compute(value)\n"
+	big := strings.Repeat(line, maxPayloadBytes/len(line)+1)
 	source := func(path, content string) func(*testing.T, *fixture) {
 		return func(t *testing.T, f *fixture) {
 			f.req.CodeFiles = []schema.CodeFile{{Path: path, Content: content}}

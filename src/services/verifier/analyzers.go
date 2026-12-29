@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	maxAnalyzerBytes = 32 << 20 // response: raw reports in base64
-	maxLLMBytes      = 16 << 20 // body limit of llm-analyzer
+	maxAnalyzerBytes = 64 << 20 // response: raw reports in base64
+	maxLLMBytes      = 64 << 20 // body limit of llm-analyzer
 	maxAttempts      = 4        // first call included
 	defaultPause     = 5 * time.Second
 	maxPause         = 30 * time.Second
@@ -65,9 +65,9 @@ func newAnalyzerClient(client *http.Client, env func(key, fallback string) strin
 	return &analyzerClient{
 		http: client, pause: defaultPause,
 		sbom: analyzerService{schema.AnalyzerSBOM, env("SBOM_URL", "https://sbom-gen:8443"), "/v1/sbom/generate", 155 * time.Second},
-		sast: analyzerService{schema.AnalyzerSAST, env("SAST_URL", "https://sast-analyzer:8443"), "/v1/analyze/sast", 215 * time.Second},
+		sast: analyzerService{schema.AnalyzerSAST, env("SAST_URL", "https://sast-analyzer:8443"), "/v1/analyze/sast", 335 * time.Second},
 		dast: analyzerService{schema.AnalyzerDAST, env("DAST_URL", "https://dast-analyzer:8443"), "/v1/analyze/dast", 335 * time.Second},
-		ai:   analyzerService{schema.AnalyzerLLM, env("LLM_URL", "https://llm-analyzer:8443"), "/v1/analyze/llm", 155 * time.Second},
+		ai:   analyzerService{schema.AnalyzerLLM, env("LLM_URL", "https://llm-analyzer:8443"), "/v1/analyze/llm", 380 * time.Second},
 	}
 }
 
