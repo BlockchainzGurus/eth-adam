@@ -10,7 +10,7 @@ import (
 	"eth-adam/services/pkg/schema"
 )
 
-// Limits of the phases that outlive the caller, 170 s in all for one attestation.
+// Limits of the phases that outlive the caller, 175 s in all for one attestation.
 const (
 	proofTimeout     = 80 * time.Second
 	submitTimeout    = 65 * time.Second // anchoring or revocation

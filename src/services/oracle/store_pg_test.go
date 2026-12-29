@@ -817,3 +817,29 @@ func TestPGFinalizeWaitsForRunningSync(t *testing.T) {
 	}
 	wantPGReverification(t, store, job, params.CertHash, formatReverificationReason(next), 1)
 }
+
+func TestPGWatchdogClosesOrphanedProofs(t *testing.T) {
+	store := newPGTestStore(t)
+	proving := createPGJob(t, store)
+	movePGJob(t, store, proving.id, schema.StateProving, "")
+	anchoring := createPGJob(t, store)
+	movePGJob(t, store, anchoring.id, schema.StateMonitorCheck, "")
+	updated := pgJobDetail(t, store, proving.id).UpdatedAt
+
+	sweep := func(after time.Duration) jobDetail {
+		t.Helper()
+		if _, err := store.SweepExpiredJobs(t.Context(), updated.Add(after), 15*time.Minute); err != nil {
+			t.Fatalf("sweep: %v", err)
+		}
+		return pgJobDetail(t, store, proving.id)
+	}
+	if d := sweep(119 * time.Second); d.State != schema.StateProving {
+		t.Fatalf("after 119 s: %s", d.State)
+	}
+	if d := sweep(121 * time.Second); d.State != schema.StateRejected || d.RejectionReason != reasonProofFailed {
+		t.Fatalf("after 121 s: state=%s reason=%q", d.State, d.RejectionReason)
+	}
+	if d := pgJobDetail(t, store, anchoring.id); d.State != schema.StateMonitorCheck {
+		t.Fatalf("MONITOR_CHECK job moved to %s", d.State)
+	}
+}

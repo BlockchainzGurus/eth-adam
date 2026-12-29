@@ -12,6 +12,8 @@ const (
 	watchdogQueryTimeout          = 5 * time.Second
 	reasonConfirmationTTLExpired  = "Confirmation TTL expired"
 	reasonAnalysisTimeoutExceeded = "Analysis timeout exceeded (Guarantee enforced)"
+	// proofOrphanedAfter is longer than the handler can stay in PROVING: past it, nothing will close the job.
+	proofOrphanedAfter = 120 * time.Second
 )
 
 func (s *pgStore) SweepExpiredJobs(ctx context.Context, now time.Time, analysisTimeout time.Duration) (watchdogSweepResult, error) {
@@ -47,7 +49,22 @@ WHERE state = 'AWAITING_CONFIRMATION'
 	}
 	res.ExpiredConfirmations = tag1.RowsAffected()
 
-	// 2) Enforcement Guarantee (MONITOR_ANALYSIS_TIMEOUT): usa confirmedAt (o created_at come fallback),
+	// 2) Prove orfane (riavvio o rilascio fallito): PROVING fermo -> REJECTED. Precede il timeout di analisi,
+	// così il motivo registrato è quello vero.
+	const orphanProofQ = `
+UPDATE jobs
+SET state = 'REJECTED',
+	rejection_reason = $1
+WHERE state = 'PROVING'
+	AND updated_at <= $2`
+	tagProof, err := tx.Exec(ctx, orphanProofQ, reasonProofFailed, nowUTC.Add(-proofOrphanedAfter))
+	if err != nil {
+		broken = conn.IsClosed()
+		return watchdogSweepResult{}, err
+	}
+	res.OrphanedProofs = tagProof.RowsAffected()
+
+	// 3) Enforcement Guarantee (MONITOR_ANALYSIS_TIMEOUT): usa confirmedAt (o created_at come fallback),
 	// mai updated_at così nessun PATCH parziale può resettare il bound temporale.
 	// MONITOR_CHECK resta fuori: il certificato può già essere on-chain, lo decide solo la blockchain.
 	const timeoutAnalysisQ = `
@@ -64,7 +81,7 @@ WHERE state IN ('FETCHING', 'ANALYZING', 'AGGREGATING', 'PROVING')
 	}
 	res.TimedOutAnalyses = tag2.RowsAffected()
 
-	// 3) Scadenza certificati a 90 giorni (MC-CLU-CERT-02): CERTIFIED -> EXPIRED.
+	// 4) Scadenza certificati a 90 giorni (MC-CLU-CERT-02): CERTIFIED -> EXPIRED.
 	const expireCertQ = `
 UPDATE jobs
 SET state = 'EXPIRED'
@@ -127,10 +144,10 @@ func runWatchdogSweep(ctx context.Context, store certStore, now time.Time, analy
 	if err != nil {
 		return watchdogSweepResult{}, err
 	}
-	if res.ExpiredConfirmations > 0 || res.TimedOutAnalyses > 0 || res.ExpiredCertificates > 0 {
+	if res != (watchdogSweepResult{}) {
 		log.Printf(
-			"[oracle-watchdog] swept confirmExpired=%d analysisTimeout=%d certExpired=%d",
-			res.ExpiredConfirmations, res.TimedOutAnalyses, res.ExpiredCertificates,
+			"[oracle-watchdog] swept confirmExpired=%d orphanedProofs=%d analysisTimeout=%d certExpired=%d",
+			res.ExpiredConfirmations, res.OrphanedProofs, res.TimedOutAnalyses, res.ExpiredCertificates,
 		)
 	}
 	return res, nil

@@ -158,3 +158,45 @@ func TestStartWatchdogLifecycleAndShutdown(t *testing.T) {
 		t.Fatal("watchdog did not shut down within 1s after cancel")
 	}
 }
+
+func TestWatchdogClosesOrphanedProofs(t *testing.T) {
+	ctx := t.Context()
+	base := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	store := newMemoryStore()
+	store.nowFn = func() time.Time { return base }
+	mux := newTestOracleServer(store, store.nowFn)
+	move := func(id string, state schema.JobState) {
+		t.Helper()
+		if rec := doJSON(t, mux, http.MethodPost, "/v1/jobs", makeCreatePayload(id, testUserA, base.Add(15*time.Minute))); rec.Code != http.StatusCreated {
+			t.Fatalf("create %s: %d", id, rec.Code)
+		}
+		if err := store.TransitionJobInternal(ctx, id, []schema.JobState{schema.StateAwaitingConfirmation}, state, ""); err != nil {
+			t.Fatalf("move %s: %v", id, err)
+		}
+	}
+	move("job_orph_proof", schema.StateProving)
+	move("job_orph_anchor", schema.StateMonitorCheck)
+	move("job_orph_fetch", schema.StateFetching)
+
+	sweep := func(after time.Duration, id string, want schema.JobState, reason string) {
+		t.Helper()
+		if _, err := runWatchdogSweep(ctx, store, base.Add(after), 15*time.Minute); err != nil {
+			t.Fatalf("sweep: %v", err)
+		}
+		job, err := store.GetJobDetail(ctx, id, testUserA)
+		if err != nil || job.State != want || job.RejectionReason != reason {
+			t.Fatalf("%s after %s: state=%s reason=%q err=%v, want %s %q", id, after, job.State, job.RejectionReason, err, want, reason)
+		}
+	}
+	sweep(119*time.Second, "job_orph_proof", schema.StateProving, "")
+	sweep(121*time.Second, "job_orph_proof", schema.StateRejected, reasonProofFailed)
+	sweep(121*time.Second, "job_orph_fetch", schema.StateFetching, "")
+	sweep(time.Hour, "job_orph_anchor", schema.StateMonitorCheck, "")
+
+	// The analysis time limit still binds a proof that has only just started.
+	store.nowFn = func() time.Time { return base.Add(15 * time.Minute) }
+	if err := store.TransitionJobInternal(ctx, "job_orph_fetch", []schema.JobState{schema.StateRejected}, schema.StateProving, ""); err != nil {
+		t.Fatalf("back to PROVING: %v", err)
+	}
+	sweep(15*time.Minute, "job_orph_fetch", schema.StateRejected, reasonAnalysisTimeoutExceeded)
+}

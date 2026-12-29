@@ -757,6 +757,13 @@ func (m *memoryStore) SweepExpiredJobs(_ context.Context, now time.Time, analysi
 			m.touch(rec)
 			res.ExpiredConfirmations++
 
+		case rec.job.State == schema.StateProving &&
+			!rec.job.UpdatedAt.After(nowUTC.Add(-proofOrphanedAfter)):
+			rec.job.State = schema.StateRejected
+			rec.job.RejectionReason = reasonProofFailed
+			m.touch(rec)
+			res.OrphanedProofs++
+
 		case isInFlightAnalysisState(rec.job.State) &&
 			!analysisStartTime(rec.job, extractConfirmedAt(rec.details)).After(deadline):
 			rec.job.State = schema.StateRejected

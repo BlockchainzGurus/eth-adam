@@ -312,7 +312,7 @@ func TestAttestProverBusyReturnsToAggregating(t *testing.T) {
 		if rec := e.attest("job_busy_002", schema.VerdictPass); rec.Code != http.StatusConflict {
 			t.Fatalf("got %d %s, want 409", rec.Code, rec.Body.String())
 		}
-		e.wantJob("job_busy_002", schema.StateRejected, reasonAnalysisTimeoutExceeded)
+		e.wantJob("job_busy_002", schema.StateRejected, reasonProofFailed)
 	})
 }
 
@@ -604,7 +604,7 @@ func TestWatchdogDuringAnchoring(t *testing.T) {
 					return schema.ProofArtifact{Mode: "noir", ProofBytes: []byte{1}, PublicInputs: []byte{2}, ValidLocally: true}, proofErr
 				}
 				e.attest("job_dog_0002", schema.VerdictPass)
-				e.wantJob("job_dog_0002", schema.StateRejected, reasonAnalysisTimeoutExceeded)
+				e.wantJob("job_dog_0002", schema.StateRejected, reasonProofFailed)
 				if e.monitor.calls != 0 || len(e.store.certs) != 0 {
 					t.Fatalf("monitor calls = %d, certificates = %d", e.monitor.calls, len(e.store.certs))
 				}

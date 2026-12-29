@@ -128,6 +128,7 @@ type certStore interface {
 
 type watchdogSweepResult struct {
 	ExpiredConfirmations int64
+	OrphanedProofs       int64
 	TimedOutAnalyses     int64
 	ExpiredCertificates  int64
 }
