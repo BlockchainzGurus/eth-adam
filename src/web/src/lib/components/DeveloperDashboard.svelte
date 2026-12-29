@@ -10,7 +10,7 @@
     type UserProfile
   } from '../api/client';
   import { errorText } from '../api/errors';
-  import { revokeWithStepUp } from '../certificates/revoke';
+  import { revokeWithStepUp, StepUpError } from '../certificates/revoke';
 
   let {
     user,
@@ -85,7 +85,8 @@
           ? 'Esito della revoca sconosciuto: potrebbe essere stata eseguita. Puoi ripetere la richiesta.'
           : errorText(err)
       };
-      onRequestError(err);
+      // La causa di uno step-up fallito può essere un 401 di sessione.
+      onRequestError(err instanceof StepUpError ? err.cause : err);
       // Conflitto: lo stato sul server è diverso da quello mostrato.
       if (status === 409) await load();
     } finally {

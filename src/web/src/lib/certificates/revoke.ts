@@ -6,6 +6,14 @@ import {
   type UserProfile
 } from '../api/client';
 
+/** La passkey non ha concluso lo step-up: la revoca, già rifiutata, non è stata ritentata. */
+export class StepUpError extends Error {
+  constructor(cause: unknown) {
+    super('Verifica con passkey non riuscita: il certificato non è stato revocato.', { cause });
+    this.name = 'StepUpError';
+  }
+}
+
 /**
  * Revoca e, se il server chiede AAL2, esegue un solo step-up con passkey e un solo nuovo tentativo.
  * `onStepUp` è chiamata appena la sessione sale ad AAL2, anche se poi il nuovo tentativo fallisce.
@@ -27,7 +35,7 @@ export async function revokeWithStepUp(
     if (err instanceof Error && err.name === 'NotAllowedError') {
       throw new Error('Verifica con passkey annullata: il certificato non è stato revocato.');
     }
-    throw err;
+    throw new StepUpError(err);
   }
   onStepUp?.(user);
   return revokeCertificate(certHash, reason);
