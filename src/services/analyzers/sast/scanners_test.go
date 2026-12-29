@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,8 +144,12 @@ func TestRulesetHash(t *testing.T) {
 }
 
 func TestEngineVersion(t *testing.T) {
-	run := func(_ context.Context, _, name string, _ ...string) ([]byte, int, error) {
+	run := func(_ context.Context, _, name string, args ...string) ([]byte, int, error) {
 		if name == "semgrep" {
+			// Without this flag Semgrep looks for updates online: on the isolated network the service never starts.
+			if !slices.Contains(args, "--disable-version-check") {
+				t.Errorf("semgrep called with %q: the version check must be disabled", args)
+			}
 			return []byte("1.190.0\n"), 0, nil
 		}
 		return []byte("bandit 1.9.4\n  python version = 3.12.16\n"), 0, nil

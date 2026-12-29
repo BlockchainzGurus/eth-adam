@@ -32,7 +32,11 @@ var semverRe = regexp.MustCompile(`\d+\.\d+\.\d+`)
 func engineVersion(ctx context.Context, run commandRunner) (string, error) {
 	versions := make([]string, 0, 2)
 	for _, tool := range []string{"semgrep", "bandit"} {
-		out, code, err := run(ctx, "/tmp", tool, "--version")
+		args := []string{"--version"}
+		if tool == "semgrep" {
+			args = append(args, "--disable-version-check") // no Internet here: the check would block the startup
+		}
+		out, code, err := run(ctx, "/tmp", tool, args...)
 		if err != nil || code != 0 {
 			return "", fmt.Errorf("%s --version failed (exit %d): %w", tool, code, err)
 		}
