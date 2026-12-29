@@ -574,7 +574,7 @@ sequenceDiagram
 
 ### 4.4 UML State Machine Diagram & Proprietà Formali PRISM
 
-Questo diagramma definisce esattamente la macchina a stati governata dal **Runtime Enforcement Monitor**, dal **watchdog/reaper** periodico e dal **riconciliatore** di `oracle`, ed è modellata nel file PRISM [docs/formal/eth_adam_monitor.pm](../formal/eth_adam_monitor.pm).
+Questo diagramma definisce esattamente la macchina a stati governata dal **Runtime Enforcement Monitor**, dal **watchdog/reaper** periodico e dal **riconciliatore** di `oracle`, ed è modellata nel file PRISM [docs/formal/eth_adam_monitor.pm](../formal/eth_adam_monitor.pm), che però non comprende il ritorno da `PROVING` ad `AGGREGATING` né l'attesa con la blockchain non raggiungibile.
 
 ```mermaid
 stateDiagram-v2
@@ -596,7 +596,7 @@ stateDiagram-v2
 
     PROVING --> MONITOR_CHECK : Prova generata (firma di attestazione del notary o mock)
     PROVING --> REJECTED : Errore prover o timeout
-    PROVING --> AGGREGATING : Prover occupato (503, si può ritentare)
+    PROVING --> AGGREGATING : Prover occupato o artefatti non salvati (503, si può ritentare)
 
     MONITOR_CHECK --> CERTIFIED : Safety OK -> Tx Besu confermata (anche letta dalla catena)
     MONITOR_CHECK --> REJECTED : Safety violata o certificato assente on-chain
@@ -615,7 +615,7 @@ Un job in `MONITOR_CHECK` non viene mai chiuso per timeout: il certificato può 
 1. **Safety** (*nessun certificato viene mai registrato on-chain senza tutte le garanzie crittografiche e di analisi*):
    - Invariante temporale: `G !(state = CERTIFIED & (!sast_pass | !dast_pass | !llm_pass | !sigs_valid | !zk_valid | !digest_match | injection_detected))`
    - Equivalente in PRISM (PCTL): `P<=0 [ F (state=CERTIFIED & (!all_pass | !sigs_valid | !zk_valid | !digest_match)) ]`
-2. **Guarantee / Response** (*ogni richiesta confermata raggiunge obbligatoriamente uno stato terminale certo `CERTIFIED` o `REJECTED` entro il bound temporale $T$*):
+2. **Guarantee / Response** (*ogni richiesta confermata raggiunge obbligatoriamente uno stato terminale certo `CERTIFIED` o `REJECTED` entro il bound temporale $T$, salvo finché la blockchain non è raggiungibile*):
    - Invariante temporale: `G (state = FETCHING -> F<=T (state = CERTIFIED | state = REJECTED))`
    - Equivalente in PRISM (PCTL): `P>=1 [ F<=T (state=CERTIFIED | state=REJECTED) ]` (a partire da `state=FETCHING`)
 

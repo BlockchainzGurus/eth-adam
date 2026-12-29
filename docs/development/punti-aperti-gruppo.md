@@ -46,11 +46,11 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       mentre `attest` è fermo su prova o ancoraggio, la finalizzazione lo riporta a `CERTIFIED`: la garanzia del monitor
       (`EnforceGuarantee`) si aggira. Serve `AND state = 'MONITOR_CHECK'` (o lo stato atteso) con controllo delle righe aggiornate, e una
       decisione su cosa fare del certificato già ancorato on-chain. Trovato leggendo il codice, non riprodotto.
-- [ ] **Job fermo dopo un `502` di `attest`.** Da `PROVING` in poi la `PATCH` a `REJECTED` del verifier riceve `409`: se prova o
+- [x] **Fatto (29/12):** i rifiuti li registra l'oracle con il loro motivo, e un job con esito incerto resta in `MONITOR_CHECK` finché non lo chiude il riconciliatore. **Job fermo dopo un `502` di `attest`.** Da `PROVING` in poi la `PATCH` a `REJECTED` del verifier riceve `409`: se prova o
       ancoraggio falliscono, il job resta aperto fino al watchdog, che scrive "timeout" invece del motivo vero. Dovrebbe chiuderlo l'oracle.
 - [x] **Fatto (29/12):** portato a 180 s. **`HTTP_WRITE_TIMEOUT` dell'oracle (120 s) è minore di prover (75 s) + monitor (65 s):** la risposta di `attest` può perdersi anche
       se il certificato è stato emesso. Il verifier non ripete la chiamata.
-- [ ] **`jobMatchesStored` non confronta il `sourceDigest`** della richiesta con quello salvato nel job (il verifier manda sempre quello
+- [x] **Fatto (29/12):** il `sourceDigest` si confronta quando il job ne ha già uno salvato. **`jobMatchesStored` non confronta il `sourceDigest`** della richiesta con quello salvato nel job (il verifier manda sempre quello
       salvato, ma il controllo sarebbe di difesa in profondità).
 - [ ] **Motivi di rifiuto dell'oracle in inglese** (per esempio `Analyzer LLM verdict is ERROR (PASS required)`), quelli del verifier in
       italiano: scegliere una lingua per la UI.
@@ -162,7 +162,7 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       dietro login; un job alla volta, fino a circa 4 minuti.
 - [ ] **DAST, per tutti:** `dast-analyzer` parte solo se il kernel di Docker offre Landlock (ABI 4, Linux 6.7). Provato
       solo su WSL2: chi usa macOS o Linux controlli il log; `ALLOW_UNCONFINED_ZAP=true` lo fa partire senza protezione.
-- [x] **DAST, tempi (29/12: il verifier attende 335 s e ritenta su `502` e `503`; resta il timeout del monitor, §2):** una DAST può durare fino a circa 330 s (coda compresa); il client
+- [x] **DAST, tempi (29/12: il verifier attende 335 s e ritenta su `502` e `503`; il timeout del monitor è a 900 s, §2):** una DAST può durare fino a circa 330 s (coda compresa); il client
       deve attendere almeno 330 s e ritentare su `502` e `503`. Il timeout del monitor va alzato di conseguenza (§2).
 - [x] **DAST, contratti (28/12):** `api-contracts.md` §3.5/§3.5.1 e `openapi-internal.yaml` aggiornati con i nuovi
       endpoint di `dast-target` e la tabella del verdetto (High → `FAIL`; app non avviabile, dipendenza assente o
