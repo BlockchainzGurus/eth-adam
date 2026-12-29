@@ -1254,8 +1254,8 @@ components:
           $ref: "#/components/schemas/Verdict"
         analyzers:
           type: array
-          minItems: 3
-          maxItems: 3
+          minItems: 4
+          maxItems: 4
           items:
             $ref: "#/components/schemas/AnalyzerSummary"
         issuedAt:

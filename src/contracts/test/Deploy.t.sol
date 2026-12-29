@@ -22,10 +22,11 @@ contract DeployScriptTest is Test {
     address internal oracle;
     address internal revoker;
     address internal notary = address(0xB07A27);
-    bytes32[3] internal analyzerKeys = [
+    bytes32[4] internal analyzerKeys = [
         bytes32(0x1111111111111111111111111111111111111111111111111111111111111111),
         bytes32(0x2222222222222222222222222222222222222222222222222222222222222222),
-        bytes32(0x3333333333333333333333333333333333333333333333333333333333333333)
+        bytes32(0x3333333333333333333333333333333333333333333333333333333333333333),
+        bytes32(0x4444444444444444444444444444444444444444444444444444444444444444)
     ];
 
     bytes32 internal constant ADMIN_ROLE = 0x00;
@@ -117,8 +118,8 @@ contract DeployScriptTest is Test {
         vm.expectRevert(DeployScript.ZeroAnalyzerKey.selector);
         deployScript.deploy(adminKey, oracle, revoker, "noir", address(0));
 
-        for (uint256 i = 0; i < 3; ++i) {
-            bytes32[3] memory missingKey = analyzerKeys;
+        for (uint256 i = 0; i < analyzerKeys.length; ++i) {
+            bytes32[4] memory missingKey = analyzerKeys;
             missingKey[i] = bytes32(0);
             vm.expectRevert(DeployScript.ZeroAnalyzerKey.selector);
             deployScript.deploy(adminKey, oracle, revoker, "noir", address(0), missingKey);
@@ -204,6 +205,7 @@ contract DeployScriptTest is Test {
         vm.setEnv("ZK_SAST_PUBLIC_KEY", vm.toString(bytes32(0)));
         vm.setEnv("ZK_DAST_PUBLIC_KEY", vm.toString(analyzerKeys[1]));
         vm.setEnv("ZK_LLM_PUBLIC_KEY", vm.toString(analyzerKeys[2]));
+        vm.setEnv("ZK_SBOM_PUBLIC_KEY", vm.toString(analyzerKeys[3]));
         vm.expectRevert(DeployScript.ZeroAnalyzerKey.selector);
         deployScript.run();
 
@@ -218,10 +220,12 @@ contract DeployScriptTest is Test {
         deployScript.syncVerifier(address(registry));
 
         // DeployNoirScript.syncVerifier verifica ADMIN_ADDRESS e installa NoirVerifierAdapter.
-        bytes32[3] memory rotatedKeys = [bytes32(uint256(0xA1)), bytes32(uint256(0xB2)), bytes32(uint256(0xC3))];
+        bytes32[4] memory rotatedKeys =
+            [bytes32(uint256(0xA1)), bytes32(uint256(0xB2)), bytes32(uint256(0xC3)), bytes32(uint256(0xD4))];
         vm.setEnv("ZK_SAST_PUBLIC_KEY", vm.toString(rotatedKeys[0]));
         vm.setEnv("ZK_DAST_PUBLIC_KEY", vm.toString(rotatedKeys[1]));
         vm.setEnv("ZK_LLM_PUBLIC_KEY", vm.toString(rotatedKeys[2]));
+        vm.setEnv("ZK_SBOM_PUBLIC_KEY", vm.toString(rotatedKeys[3]));
 
         vm.setEnv("ADMIN_ADDRESS", vm.toString(oracle));
         vm.expectRevert(abi.encodeWithSelector(DeployNoirScript.AdminAddressMismatch.selector, oracle, admin));
@@ -233,6 +237,7 @@ contract DeployScriptTest is Test {
         assertEq(NoirVerifierAdapter(syncedNoir).SAST_KEY(), rotatedKeys[0]);
         assertEq(NoirVerifierAdapter(syncedNoir).DAST_KEY(), rotatedKeys[1]);
         assertEq(NoirVerifierAdapter(syncedNoir).LLM_KEY(), rotatedKeys[2]);
+        assertEq(NoirVerifierAdapter(syncedNoir).SBOM_KEY(), rotatedKeys[3]);
         assertEq(NoirVerifierAdapter(syncedNoir).CIRCUIT_VK_HASH(), bytes32(VK_HASH));
 
         // ADMIN_ADDRESS assente (zero): DeployNoirScript.syncVerifier funziona comunque.
@@ -269,16 +274,19 @@ contract DeployScriptTest is Test {
         assertEq(NoirVerifierAdapter(noirVerifier).SAST_KEY(), analyzerKeys[0]);
         assertEq(NoirVerifierAdapter(noirVerifier).DAST_KEY(), analyzerKeys[1]);
         assertEq(NoirVerifierAdapter(noirVerifier).LLM_KEY(), analyzerKeys[2]);
+        assertEq(NoirVerifierAdapter(noirVerifier).SBOM_KEY(), analyzerKeys[3]);
         assertEq(NoirVerifierAdapter(noirVerifier).CIRCUIT_VK_HASH(), bytes32(VK_HASH));
         assertEq(deployNoirScript.expectedCircuitVkHash(), bytes32(VK_HASH));
 
-        bytes32[3] memory rotatedKeys = [bytes32(uint256(0xD1)), bytes32(uint256(0xE2)), bytes32(uint256(0xF3))];
+        bytes32[4] memory rotatedKeys =
+            [bytes32(uint256(0xD1)), bytes32(uint256(0xE2)), bytes32(uint256(0xF3)), bytes32(uint256(0x1A4))];
         address rotatedNoir = deployNoirScript.sync(address(registry), adminKey, rotatedKeys);
         assertEq(address(registry.zkVerifier()), rotatedNoir);
         assertTrue(rotatedNoir != noirVerifier);
         assertEq(NoirVerifierAdapter(rotatedNoir).SAST_KEY(), rotatedKeys[0]);
         assertEq(NoirVerifierAdapter(rotatedNoir).DAST_KEY(), rotatedKeys[1]);
         assertEq(NoirVerifierAdapter(rotatedNoir).LLM_KEY(), rotatedKeys[2]);
+        assertEq(NoirVerifierAdapter(rotatedNoir).SBOM_KEY(), rotatedKeys[3]);
 
         address backToMockFromNoir = deployScript.sync(address(registry), adminKey, "mock", address(0));
         assertEq(address(registry.zkVerifier()), backToMockFromNoir);
@@ -343,8 +351,8 @@ contract DeployScriptTest is Test {
         vm.expectRevert(abi.encodeWithSelector(DeployNoirScript.RegistryNotDeployed.selector, address(0xDEAD)));
         deployNoirScript.sync(address(0xDEAD), adminKey, analyzerKeys);
 
-        for (uint256 i = 0; i < 3; ++i) {
-            bytes32[3] memory missingKey = analyzerKeys;
+        for (uint256 i = 0; i < analyzerKeys.length; ++i) {
+            bytes32[4] memory missingKey = analyzerKeys;
             missingKey[i] = bytes32(0);
             vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
             deployNoirScript.sync(address(registry), adminKey, missingKey);
@@ -370,6 +378,7 @@ contract DeployScriptTest is Test {
         assertEq(NoirVerifierAdapter(noirVerifier).SAST_KEY(), analyzerKeys[0]);
         assertEq(NoirVerifierAdapter(noirVerifier).DAST_KEY(), analyzerKeys[1]);
         assertEq(NoirVerifierAdapter(noirVerifier).LLM_KEY(), analyzerKeys[2]);
+        assertEq(NoirVerifierAdapter(noirVerifier).SBOM_KEY(), analyzerKeys[3]);
         assertEq(NoirVerifierAdapter(noirVerifier).CIRCUIT_VK_HASH(), bytes32(VK_HASH));
         _assertRoles(registry);
     }

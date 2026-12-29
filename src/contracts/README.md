@@ -68,7 +68,7 @@ Le proprietà di sicurezza sono coperte anche da test a invarianti (`test/Certif
 
 `NoirVerifierAdapter.sol` implementa `IZKVerifier`, deploya `HonkVerifier` nel proprio costruttore e fissa come immutabili:
 
-- `SAST_KEY`, `DAST_KEY`, `LLM_KEY` (chiavi pubbliche Ed25519 grezze a 32 byte degli analizzatori; il costruttore rifiuta valori nulli con `ZeroAnalyzerKey`);
+- `SAST_KEY`, `DAST_KEY`, `LLM_KEY`, `SBOM_KEY` (chiavi pubbliche Ed25519 grezze a 32 byte dei tre analizzatori e di `sbom-gen`; il costruttore rifiuta valori nulli con `ZeroAnalyzerKey`);
 - `CIRCUIT_VK_HASH = bytes32(VK_HASH)`;
 - `MAX_AGE = 24 hours` e `MAX_CLOCK_SKEW = 5 minutes` (costanti non configurabili rispetto a `block.timestamp`).
 
@@ -76,7 +76,7 @@ Flusso di `verify(proof, publicInputs)`:
 
 - `verifierInputs` (dentro l'envelope ABI prodotto da `CertificateRegistry`) deve essere esattamente `abi.encode(uint64 oldest, uint64 newest)` (64 byte);
 - rifiuta con `false` se `uint256(oldest) + MAX_AGE < block.timestamp` oppure `newest > block.timestamp + MAX_CLOCK_SKEW`;
-- costruisce i **16 input pubblici** nell'ordine della specifica (§4.2): `[chainId, certHi, certLo, sbomHi, sbomLo, commit, sourceHi, sourceLo, sastHi, sastLo, dastHi, dastLo, llmHi, llmLo, oldest, newest]`;
+- costruisce i **18 input pubblici** nell'ordine della specifica (§4.2): `[chainId, certHi, certLo, sbomHi, sbomLo, commit, sourceHi, sourceLo, sastHi, sastLo, dastHi, dastLo, llmHi, llmLo, sbomKeyHi, sbomKeyLo, oldest, newest]`;
 - invoca `HONK.verify(proof, inputs)` dentro un `try/catch` *fail-closed* che restituisce `false` su qualunque errore o revert.
 
 ## Adapter `TLSNotaryZKTLSAdapter` (`ZKTLS_MODE=tlsnotary`)
@@ -93,7 +93,7 @@ Input ben formati ma non validi (hash nulli, commitment diverso, firma di altro 
 
 Il deploy su Besu (`chain-net`, `internal: true`) è automatizzato e deterministico:
 
-1. `./deploy/scripts/setup.sh` genera `ADMIN_SIGNER_PRIVATE_KEY` / `ADMIN_ADDRESS` (distinte da oracle, revoker e `zk-notary`), pre-calcola l'indirizzo del registro (`CREATE` a `nonce=1` dell'**admin**) e lo salva in `deploy/.env` (`CERTIFICATE_REGISTRY_ADDRESS`), insieme a `REVOKER_ADDRESS`, `ZK_NOTARY_ADDRESS` e alle tre chiavi pubbliche Ed25519 `ZK_{SAST,DAST,LLM}_PUBLIC_KEY`.
+1. `./deploy/scripts/setup.sh` genera `ADMIN_SIGNER_PRIVATE_KEY` / `ADMIN_ADDRESS` (distinte da oracle, revoker e `zk-notary`), pre-calcola l'indirizzo del registro (`CREATE` a `nonce=1` dell'**admin**) e lo salva in `deploy/.env` (`CERTIFICATE_REGISTRY_ADDRESS`), insieme a `REVOKER_ADDRESS`, `ZK_NOTARY_ADDRESS` e alle quattro chiavi pubbliche Ed25519 `ZK_{SAST,DAST,LLM,SBOM}_PUBLIC_KEY`.
 2. Il job one-shot `contract-deployer` ([Dockerfile](./Dockerfile) + [entrypoint-deploy.sh](./entrypoint-deploy.sh), rootfs `read_only`, build e cache di `forge` su `/tmp`) attende il consenso QBFT, deriva **`ADMIN_ADDR` via `DeployScript.adminAddress()` leggendo la chiave privata solo dall'ambiente — mai passata su riga di comando (`SEC-08`)** — ed esegue [script/Deploy.s.sol](./script/Deploy.s.sol) (`--offline`, gas price 0) con `ADMIN_SIGNER_PRIVATE_KEY` come deployer:
    - a `nonce=0` **esattamente un verifier senza librerie linkate**: `MockZKVerifier` (`mock`), `TLSNotaryZKTLSAdapter(ZK_NOTARY_ADDRESS)` (`tlsnotary`) oppure **`BootstrapVerifier`** *fail-closed* (`noir`, che restituisce sempre `false`);
    - a `nonce=1` `CertificateRegistry`.
@@ -103,7 +103,7 @@ Il deploy su Besu (`chain-net`, `internal: true`) è automatizzato e determinist
 
 ### Nessun fallback a mock
 
-`ZKTLS_MODE` ammette **solo** `mock`, `tlsnotary` e `noir`. Un valore diverso, vuoto o assente fa fallire sia `entrypoint-deploy.sh` (`exit 1`) sia `Deploy.s.sol` (`UnsupportedZKTLSMode`); `tlsnotary` con `ZK_NOTARY_ADDRESS` assente o `0x0` fallisce con `ZeroNotaryAddress`; `noir` senza tutte e tre le chiavi `ZK_{SAST,DAST,LLM}_PUBLIC_KEY` fallisce con `ZeroAnalyzerKey`. `mock` è solo per sviluppo e test e viene segnalato nei log.
+`ZKTLS_MODE` ammette **solo** `mock`, `tlsnotary` e `noir`. Un valore diverso, vuoto o assente fa fallire sia `entrypoint-deploy.sh` (`exit 1`) sia `Deploy.s.sol` (`UnsupportedZKTLSMode`); `tlsnotary` con `ZK_NOTARY_ADDRESS` assente o `0x0` fallisce con `ZeroNotaryAddress`; `noir` senza tutte e quattro le chiavi `ZK_{SAST,DAST,LLM,SBOM}_PUBLIC_KEY` fallisce con `ZeroAnalyzerKey`. `mock` è solo per sviluppo e test e viene segnalato nei log.
 
 ### Rilancio su una chain esistente
 
@@ -111,7 +111,7 @@ Il deploy su Besu (`chain-net`, `internal: true`) è automatizzato e determinist
 
 - `CERTIFICATE_REGISTRY_ADDRESS` impostato, senza bytecode e diverso dall'indirizzo atteso: errore (`.env` obsoleto, rilanciare `setup.sh`);
 - l'admin non ha `DEFAULT_ADMIN_ROLE` sul registro (chain creata con il vecchio deployer): errore con istruzioni, la chain di sviluppo va ricreata con `docker compose down -v` (lo script non cancella nulla; il comando cancella anche i database locali);
-- `verifier_status()` distingue esplicitamente `mock`, `tlsnotary` e `noir` (`SEC-07`, controllando `NOTARY_SIGNER()`, `CIRCUIT_VK_HASH()` rispetto a `DeployNoirScript.expectedCircuitVkHash()`, `BOOTSTRAP_TAG()` e le 3 chiavi `SAST_KEY()`/`DAST_KEY()`/`LLM_KEY()`): se il verifier attivo non corrisponde alla configurazione, invoca `DeployScript.syncVerifier` (`mock`/`tlsnotary`) o `DeployNoirScript.syncVerifier` (`noir`);
+- `verifier_status()` distingue esplicitamente `mock`, `tlsnotary` e `noir` (`SEC-07`, controllando `NOTARY_SIGNER()`, `CIRCUIT_VK_HASH()` rispetto a `DeployNoirScript.expectedCircuitVkHash()`, `BOOTSTRAP_TAG()` e le 4 chiavi `SAST_KEY()`/`DAST_KEY()`/`LLM_KEY()`/`SBOM_KEY()`): se il verifier attivo non corrisponde alla configurazione, invoca `DeployScript.syncVerifier` (`mock`/`tlsnotary`) o `DeployNoirScript.syncVerifier` (`noir`);
 - ogni `cast` fallita per errore di rete interrompe lo script: solo un *revert* di un getter viene interpretato come funzione assente su quel contratto.
 
 ### Variabili d'ambiente
@@ -123,7 +123,7 @@ Il deploy su Besu (`chain-net`, `internal: true`) è automatizzato e determinist
 | `ADMIN_ADDRESS` | no | se impostato deve coincidere con la chiave, altrimenti errore |
 | `ZKTLS_MODE` | sì | `mock`, `tlsnotary` oppure `noir` |
 | `ZK_NOTARY_ADDRESS` | solo `tlsnotary` | indirizzo Ethereum del `zk-notary`, diverso da `0x0` |
-| `ZK_SAST_PUBLIC_KEY`, `ZK_DAST_PUBLIC_KEY`, `ZK_LLM_PUBLIC_KEY` | solo `noir` | chiavi pubbliche Ed25519 grezze (`0x` + 64 hex, diverse da zero) |
+| `ZK_SAST_PUBLIC_KEY`, `ZK_DAST_PUBLIC_KEY`, `ZK_LLM_PUBLIC_KEY`, `ZK_SBOM_PUBLIC_KEY` | solo `noir` | chiavi pubbliche Ed25519 grezze (`0x` + 64 hex, diverse da zero) |
 | `ORACLE_ADDRESS` o `ORACLE_SIGNER_PRIVATE_KEY` | una delle due | `contract-deployer` riceve solo `ORACLE_ADDRESS` |
 | `REVOKER_ADDRESS` o `REVOKER_SIGNER_PRIVATE_KEY` | una delle due | `contract-deployer` riceve solo `REVOKER_ADDRESS` (`SEC-11`); la chiave resta in `monitor` |
 | `CERTIFICATE_REGISTRY_ADDRESS` | no | `0x0` o vuoto = indirizzo calcolato dall'admin a `nonce=1` |

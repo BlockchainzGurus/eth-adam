@@ -869,7 +869,7 @@ mod tests {
     fn attestation_payloads_match_fixture() {
         let bundle: VerificationBundle = serde_json::from_str(BUNDLE).unwrap();
         let expected = expected();
-        assert_eq!(bundle.attestations.len(), 3);
+        assert_eq!(bundle.attestations.len(), 4);
         for attestation in &bundle.attestations {
             assert_eq!(
                 attestation.canonical_payload(),

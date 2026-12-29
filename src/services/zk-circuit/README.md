@@ -1,7 +1,7 @@
 # Circuito Noir (`zk-circuit`)
 
-Workspace Noir che verifica in zero-knowledge tre attestazioni firmate Ed25519
-(`SAST`, `DAST`, `LLM`) e le relative regole di validazione (`rules`) senza esporre
+Workspace Noir che verifica in zero-knowledge quattro attestazioni firmate Ed25519
+(`SAST`, `DAST`, `LLM`, `SBOM`) e le relative regole di validazione (`rules`) senza esporre
 `jobId`, `engineVersion`, `rulesetHash`, `reportHashSha256`, firme né date singole.
 
 ## Struttura
@@ -10,16 +10,19 @@ Workspace Noir che verifica in zero-knowledge tre attestazioni firmate Ed25519
 - `rules/` — libreria pura Noir: costruzione payload canonico (con verdetto fissato a `PASS`),
   divieto di caratteri di controllo (`< 0x20` e `0x7f`), validazione hex minuscolo,
   conversione e validazione date RFC 3339 UTC `YYYY-MM-DDTHH:MM:SS[.frazione]Z` in secondi Unix.
-- `attestation/` — circuito binario principale con i 16 valori pubblici nell'ordine fissato
+- `attestation/` — circuito binario principale con i 18 valori pubblici nell'ordine fissato
   dalla specifica (§4.2):
   - `0`: `chain_id`
   - `1..2`: `cert` (due metà da 128 bit)
   - `3..4`: `sbom` (due metà da 128 bit)
   - `5`: `commit` (singolo campo da 20 byte)
   - `6..7`: `source` (due metà da 128 bit)
-  - `8..13`: `keys` (`SAST`, `DAST`, `LLM`, due metà da 128 bit ciascuna)
-  - `14`: `oldest` (`u64` secondi Unix)
-  - `15`: `newest` (`u64` secondi Unix)
+  - `8..15`: `keys` (`SAST`, `DAST`, `LLM`, `SBOM`, due metà da 128 bit ciascuna)
+  - `16`: `oldest` (`u64` secondi Unix)
+  - `17`: `newest` (`u64` secondi Unix)
+
+  Il report firmato nell'attestazione `SBOM` deve essere uguale a `sbom`: la SBOM ancorata è quella firmata da `sbom-gen`.
+  Il circuito usa 972.927 gate su un massimo di 1.048.576: una quinta firma non ci sta.
 - `scripts/` — script standalone per installazione strumenti, test, verifica negativa e build.
 
 ## Versioni fissate
@@ -65,10 +68,10 @@ export PATH="$TOOLS_DIR/bin:$PATH"
 (cd src/services/zk-circuit && nargo fmt --check && nargo test)
 ```
 
-### Casi di prova end-to-end Ed25519 (`3` accettati + `15` rifiutati)
+### Casi di prova end-to-end Ed25519 (`3` accettati + `18` rifiutati)
 
 Richiede solo `python3` (libreria standard). Legge
-`src/services/testdata/zktls/bundle.json` e `keys/{sast,dast,llm}.pub` in sola
+`src/services/testdata/zktls/bundle.json` e `keys/{sast,dast,llm,sbom}.pub` in sola
 lettura e lavora interamente in una directory temporanea:
 
 ```bash
@@ -117,6 +120,6 @@ bb -c "$BB_CRS_PATH" prove -b "$OUT_DIR/attestation.json" -w "$WITNESS_GZ" \
 ```
 
 Esporta quindi in `src/services/testdata/noir/proof.json` i campi esatti
-`proof`, `cert`, `sbom`, `commit`, `source`, `sast`, `dast`, `llm`, `oldest`, `newest`
+`proof`, `cert`, `sbom`, `commit`, `source`, `sast`, `dast`, `llm`, `sbomSigner`, `oldest`, `newest`
 (tutti gli hash/chiavi/proof come stringhe hex con prefisso `0x`, `commit` di 32 byte
 con padding di zeri a sinistra; nessuna chiave privata).

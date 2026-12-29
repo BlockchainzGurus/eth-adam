@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"os"
@@ -50,7 +51,7 @@ func TestGenerateVerdicts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("case %d: %v", i, err)
 		}
-		if resp.SBOM.SBOMVerdict != tt.want {
+		if resp.SBOM.SBOMVerdict != tt.want || resp.Attestation.Verdict != tt.want {
 			t.Errorf("case %d (%s): verdict %s, want %s", i, tt.fixture, resp.SBOM.SBOMVerdict, tt.want)
 		}
 	}
@@ -67,6 +68,15 @@ func TestGenerateResponseFields(t *testing.T) {
 	}
 	if doc.FormatCycloneDX != "1.6" || doc.CommitSHA != testCommit || doc.EngineVersion != s.engineVersion || doc.RulesetHash != s.rulesetHash {
 		t.Errorf("%+v", doc)
+	}
+	att := resp.Attestation
+	if !crypto.VerifyAttestation(att, testKey.Public().(ed25519.PublicKey)) {
+		t.Error("the attestation is not signed by the key of sbom-gen")
+	}
+	if att.Kind != schema.AnalyzerSBOM || att.JobID != "job-12345678" || att.CommitSHA != testCommit || att.SourceDigest == "" ||
+		att.Verdict != doc.SBOMVerdict || att.ReportHashSHA256 != doc.SBOMHashSHA256 || att.EngineVersion != doc.EngineVersion ||
+		att.RulesetHash != doc.RulesetHash || !att.IssuedAt.Equal(testNow) {
+		t.Errorf("attestation %+v", att)
 	}
 	if len(doc.CVEFindings) != 9 || doc.VendoredCodeDetected {
 		t.Errorf("cves %d, vendored %v", len(doc.CVEFindings), doc.VendoredCodeDetected)
@@ -173,7 +183,7 @@ func TestNewServiceReadsTheImageFiles(t *testing.T) {
 		"index.tsv": strings.Repeat("b", 64) + "\tpypi:six@1.0\n",
 	})
 	env := map[string]string{"TRIVY_CACHE_DIR": filepath.Join(dir, "cache"), "TRIVY_DB_DIGEST_FILE": filepath.Join(dir, "db.sha256"),
-		"SYFT_CONFIG_FILE": filepath.Join(dir, "syft.yaml"), "VENDORED_INDEX": filepath.Join(dir, "index.tsv")}
+		"SYFT_CONFIG_FILE": filepath.Join(dir, "syft.yaml"), "VENDORED_INDEX": filepath.Join(dir, "index.tsv"), "SIGNING_KEY_PATH": writeTestKey(t)}
 	fake := newFake(t, "clean")
 	s, err := newService(context.Background(), func(k string) string { return env[k] }, fake.run)
 	if err != nil {
@@ -197,6 +207,11 @@ func TestNewServiceReadsTheImageFiles(t *testing.T) {
 	env["TRIVY_DB_MAX_AGE"] = "soon"
 	if _, err := newService(context.Background(), func(k string) string { return env[k] }, fake.run); err == nil {
 		t.Error("invalid TRIVY_DB_MAX_AGE accepted")
+	}
+	delete(env, "TRIVY_DB_MAX_AGE")
+	delete(env, "SIGNING_KEY_PATH")
+	if _, err := newService(context.Background(), func(k string) string { return env[k] }, fake.run); err == nil {
+		t.Error("started without a signing key")
 	}
 }
 

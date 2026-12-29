@@ -15,12 +15,14 @@ var requiredAttestationKinds = []schema.AnalyzerKind{
 	schema.AnalyzerSAST,
 	schema.AnalyzerDAST,
 	schema.AnalyzerLLM,
+	schema.AnalyzerSBOM,
 }
 
 var analyzerPublicKeyFiles = map[schema.AnalyzerKind]string{
 	schema.AnalyzerSAST: "sast.pub",
 	schema.AnalyzerDAST: "dast.pub",
 	schema.AnalyzerLLM:  "llm.pub",
+	schema.AnalyzerSBOM: "sbom.pub",
 }
 
 func loadAnalyzerPublicKeys(keysDir string) (map[schema.AnalyzerKind]ed25519.PublicKey, error) {

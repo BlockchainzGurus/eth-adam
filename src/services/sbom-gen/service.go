@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +35,7 @@ const (
 )
 
 type service struct {
+	key           ed25519.PrivateKey
 	snapshotRoot  string
 	workRoot      string
 	syftConfig    string
@@ -87,6 +89,10 @@ func newService(ctx context.Context, getenv func(string) string, run commandRunn
 			return nil, fmt.Errorf("TRIVY_DB_MAX_AGE %q is not a positive duration (for example 168h)", raw)
 		}
 		s.dbMaxAge = age
+	}
+	var err error
+	if s.key, err = crypto.LoadEd25519PrivateKey(getenv("SIGNING_KEY_PATH")); err != nil {
+		return nil, err
 	}
 	dbDigest, err := s.loadDB(envOr(getenv, "TRIVY_DB_DIGEST_FILE", "/opt/sbom/trivy-db.sha256"))
 	if err != nil {
@@ -199,7 +205,7 @@ func (s *service) generate(ctx context.Context, req snapshotRequest) (generateRe
 		log.Printf("[sbom-gen] job=%s %d CVE findings, the response keeps the %d most serious", req.JobID, len(cves), maxCVEFindings)
 		cves = cves[:maxCVEFindings]
 	}
-	return generateResponse{
+	resp := generateResponse{
 		SBOM: schema.SBOMDocument{
 			SBOMHashSHA256:       crypto.SHA256Hex(raw),
 			FormatCycloneDX:      specVersion,
@@ -213,5 +219,23 @@ func (s *service) generate(ctx context.Context, req snapshotRequest) (generateRe
 			RawJSON:              raw,
 		},
 		VendoredMatches: matches,
-	}, nil
+	}
+	resp.Attestation, err = s.attest(req, resp.SBOM)
+	return resp, err
+}
+
+// attest signs the digest and the verdict of the SBOM: the contract only anchors an SBOM signed here.
+func (s *service) attest(req snapshotRequest, doc schema.SBOMDocument) (schema.AnalyzerAttestation, error) {
+	return crypto.SignAttestation(schema.AnalyzerAttestation{
+		JobID:            req.JobID,
+		Kind:             schema.AnalyzerSBOM,
+		EngineVersion:    doc.EngineVersion,
+		RulesetHash:      doc.RulesetHash,
+		CommitSHA:        req.CommitSHA,
+		SourceDigest:     req.SourceDigestSHA256,
+		Verdict:          doc.SBOMVerdict,
+		ReportHashSHA256: doc.SBOMHashSHA256,
+		// UTC with whole seconds: serialised as RFC 3339 ending in "Z", as the Noir circuit requires.
+		IssuedAt: s.now().UTC().Truncate(time.Second),
+	}, s.key)
 }

@@ -453,13 +453,13 @@ done
 rm -f "${CA_DIR}/ca.srl"
 
 # 3. Genera chiavi Ed25519 isolate per la firma delle attestazioni (AC-EXT-CERT-02).
-# Ogni analizzatore monta solo keys/<analyzer>/ (chiave privata propria);
+# Ogni analizzatore e sbom-gen montano solo keys/<nome>/ (chiave privata propria);
 # oracle, monitor e zk-notary montano solo keys/pub/ (sole chiavi pubbliche).
 # La chiave secp256k1 del notary NON è più un file: zk-notary la legge da ZK_NOTARY_PRIVATE_KEY (.env).
-echo "[3/5] Verifica chiavi Ed25519 (SAST / DAST / LLM)..."
+echo "[3/5] Verifica chiavi Ed25519 (SAST / DAST / LLM / SBOM)..."
 mkdir -p "${KEYS_DIR}/pub"
 chmod 755 "${KEYS_DIR}/pub"
-for analyzer in sast dast llm; do
+for analyzer in sast dast llm sbom; do
   ANALYZER_KEY_DIR="${KEYS_DIR}/${analyzer}"
   PRIVATE_KEY="${ANALYZER_KEY_DIR}/${analyzer}.key"
   PUBLIC_KEY="${KEYS_DIR}/pub/${analyzer}.pub"
@@ -481,7 +481,7 @@ for analyzer in sast dast llm; do
 done
 
 # Esporta in deploy/.env i 32 byte grezzi delle chiavi pubbliche Ed25519 (per ZKTLS_MODE=noir).
-# Ogni esecuzione riallinea sempre ZK_{SAST,DAST,LLM}_PUBLIC_KEY alle chiavi in deploy/keys/pub/.
+# Ogni esecuzione riallinea sempre ZK_{SAST,DAST,LLM,SBOM}_PUBLIC_KEY alle chiavi in deploy/keys/pub/.
 python3 - "${ENV_FILE}" "${KEYS_DIR}/pub" <<'PY'
 import pathlib, re, subprocess, sys
 
@@ -490,7 +490,7 @@ env_path = pathlib.Path(sys.argv[1])
 pub_dir = pathlib.Path(sys.argv[2])
 txt = env_path.read_text()
 
-for name in ("sast", "dast", "llm"):
+for name in ("sast", "dast", "llm", "sbom"):
     pub_file = pub_dir / f"{name}.pub"
     der = subprocess.check_output(
         ["openssl", "pkey", "-pubin", "-in", str(pub_file), "-outform", "DER"]
@@ -514,7 +514,7 @@ chmod 600 "${ENV_FILE}"
 # Pulizia dei file orfani di vecchie versioni dello script. Vengono toccati SOLO i file regolari
 # *.key / *.crt / *.pub / *.srl che stanno direttamente in deploy/certs/, deploy/keys/ e
 # deploy/keys/zk-notary/ (la chiave PKCS#8 del vecchio notary-server). Mai deploy/certs-ca/,
-# mai le sottocartelle per-servizio (certs/<svc>/, keys/{sast,dast,llm,pub}/), nessuna ricorsione.
+# mai le sottocartelle per-servizio (certs/<svc>/, keys/{sast,dast,llm,sbom,pub}/), nessuna ricorsione.
 # Viene eseguita dopo la verifica delle chiavi pubbliche, così non può lasciare un servizio senza chiave.
 remove_orphans() {
   local dir file removed=0

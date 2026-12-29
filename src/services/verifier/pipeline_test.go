@@ -80,7 +80,7 @@ func TestPipelineForwardsEverythingUnchanged(t *testing.T) {
 			t.Errorf("attestation altered: %v", att)
 		}
 	}
-	if !slices.Equal(kinds, []string{"SAST", "DAST", "LLM"}) {
+	if !slices.Equal(kinds, []string{"SAST", "DAST", "LLM", "SBOM"}) {
 		t.Errorf("kinds %v", kinds)
 	}
 	if e.oracle.details["injectionDetected"] != false {
@@ -149,16 +149,21 @@ func TestInvalidResultsAreRefused(t *testing.T) {
 	set := func(key string, value any) func(att, _ map[string]any) {
 		return func(att, _ map[string]any) { att[key] = value }
 	}
+	setAtt := func(key string, value any) func(_, resp map[string]any) {
+		return func(_, resp map[string]any) { resp["attestation"].(map[string]any)[key] = value }
+	}
 	digest := strings.Repeat("c", 64)
 	signed := map[string]func(att, resp map[string]any){
 		"job": set("jobId", "job-00000002"), "commit": set("commitSha", strings.Repeat("d", 40)), "digest": set("sourceDigest", digest),
-		"kind": set("kind", "SBOM"), "verdict": set("verdict", "MAYBE"), "report hash": set("reportHashSha256", digest),
+		"kind": set("kind", "OTHER"), "verdict": set("verdict", "MAYBE"), "report hash": set("reportHashSha256", digest),
 		"unknown member": set("extra", 1), "no attestation": func(_, resp map[string]any) { delete(resp, "attestation") },
 		"no report": func(_, resp map[string]any) { delete(resp, "rawReportJson") },
 	}
 	cases := map[string]map[string]func(att, resp map[string]any){pathSAST: signed, pathDAST: signed, pathLLM: signed, pathSBOM: {
 		"commit": set("commitSha", strings.Repeat("d", 40)), "hash": set("sbomHashSha256", digest), "verdict": set("sbomVerdict", ""),
-		"no document": set("rawJson", ""),
+		"no document": set("rawJson", ""), "no attestation": func(_, resp map[string]any) { delete(resp, "attestation") },
+		"attested job": setAtt("jobId", "job-00000002"), "attested digest": setAtt("sourceDigest", digest), "attested kind": setAtt("kind", "SAST"),
+		"attested verdict": setAtt("verdict", "FAIL"), "attested SBOM": setAtt("reportHashSha256", digest),
 	}}
 	for path, edits := range cases {
 		for name, edit := range edits {

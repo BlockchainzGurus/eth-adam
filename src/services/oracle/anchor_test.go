@@ -80,6 +80,7 @@ func (e *anchorEnv) attestBody(jobID string, sast schema.Verdict) []byte {
 		makeSignedRawAtt(e.t, e.ks, jobID, schema.AnalyzerSAST, sast, "semgrep-1.100", ts),
 		makeSignedRawAtt(e.t, e.ks, jobID, schema.AnalyzerDAST, schema.VerdictPass, "zap-2.16.0", ts),
 		makeSignedRawAtt(e.t, e.ks, jobID, schema.AnalyzerLLM, schema.VerdictPass, "gemini-3.5-flash-lite", ts),
+		makeSBOMAtt(e.t, e.ks, jobID, makeTestSBOM(schema.VerdictPass), ts),
 	}))
 	if err != nil {
 		e.t.Fatalf("encode attest request: %v", err)

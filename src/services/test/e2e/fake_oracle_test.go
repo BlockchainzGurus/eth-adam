@@ -66,6 +66,12 @@ var e2eAnalyzers = []analyzerSpec{
 		keyFile:       "llm.key",
 		offset:        2 * time.Second,
 	},
+	{
+		kind:          schema.AnalyzerSBOM,
+		engineVersion: "syft-e2e+trivy-e2e",
+		keyFile:       "sbom.key",
+		offset:        time.Second,
+	},
 }
 
 func newBundle(jobID string, issuedAt time.Time, keys map[schema.AnalyzerKind]ed25519.PrivateKey) (verificationBundle, error) {
@@ -95,6 +101,10 @@ func newBundle(jobID string, issuedAt time.Time, keys map[schema.AnalyzerKind]ed
 			return verificationBundle{}, fmt.Errorf("invalid RFC3339 UTC timestamp for %s: %q", spec.kind, formatted)
 		}
 
+		reportHash := crypto.SHA256Hex([]byte(jobID + ":report:" + string(spec.kind)))
+		if spec.kind == schema.AnalyzerSBOM {
+			reportHash = sbomHash
+		}
 		unsigned := schema.AnalyzerAttestation{
 			JobID:            jobID,
 			Kind:             spec.kind,
@@ -103,7 +113,7 @@ func newBundle(jobID string, issuedAt time.Time, keys map[schema.AnalyzerKind]ed
 			CommitSHA:        commitSHA,
 			SourceDigest:     sourceDigest,
 			Verdict:          schema.VerdictPass,
-			ReportHashSHA256: crypto.SHA256Hex([]byte(jobID + ":report:" + string(spec.kind))),
+			ReportHashSHA256: reportHash,
 			IssuedAt:         ts,
 		}
 		signed, err := crypto.SignAttestation(unsigned, priv)

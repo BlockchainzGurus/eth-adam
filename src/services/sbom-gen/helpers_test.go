@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +16,23 @@ import (
 )
 
 const testCommit = "0123456789012345678901234567890123456789"
+
+// testKey is a throwaway key.
+var testKey = ed25519.NewKeyFromSeed([]byte(strings.Repeat("k", ed25519.SeedSize)))
+
+// writeTestKey writes testKey as the PEM file that SIGNING_KEY_PATH names.
+func writeTestKey(t *testing.T) string {
+	t.Helper()
+	der, err := x509.MarshalPKCS8PrivateKey(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "sbom.key")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 var testNow = time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC)
 
@@ -75,6 +95,7 @@ func newFake(t *testing.T, fixture string) *fakeRunner {
 func newTestService(t *testing.T, run commandRunner) *service {
 	t.Helper()
 	return &service{
+		key:          testKey,
 		snapshotRoot: t.TempDir(), workRoot: t.TempDir(), syftConfig: "/opt/sbom/syft.yaml",
 		trivyConfig: "/opt/sbom/trivy.yaml", trivyIgnore: "/opt/sbom/trivyignore", trivyCache: "/var/cache/trivy",
 		vendored: vendoredIndex{}, limits: defaultLimits, timeout: requestTimeout, minAnalysis: minAnalysisTime,

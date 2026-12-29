@@ -50,10 +50,10 @@
       `--disable-version-check` (all'avvio cercava la rete); il DAST aggiunge un filtro seccomp che lascia a ZAP solo socket TCP e
       UNIX (prima UDP, MPTCP e SCTP sfuggivano a Landlock), con `dast-policy/2`. Corrette e coerenti con il progetto.
 
-- [ ] **SBOM non firmata e non coperta da Noir:** l'esito di `sbom-gen` è protetto solo dall'mTLS e la prova non copre
-      `sbomHash` né `sbomVerdict`. Proposta: quarta attestazione firmata `kind=SBOM` (il tipo esiste già in
-      `pkg/schema`); richiede di estendere il circuito.
-- [ ] **Chiavi di firma leggibili dagli scanner:** in SAST, DAST e LLM gli strumenti girano con lo stesso utente che
+- [x] **Fatto (29/12, `feat/sbom-attestation`): SBOM firmata e coperta da Noir.** `sbom-gen` firma una quarta attestazione
+      `kind=SBOM`; circuito e contratto accettano solo lo `sbomHash` firmato, con verdetto `PASS`. Dopo il merge: rilanciare
+      `setup.sh`, ricostruire le immagini e ricreare `certificate-db` (nuovo valore ammesso in `analyzer_attestations.kind`).
+- [ ] **Chiavi di firma leggibili dagli scanner:** in SAST, DAST, LLM e `sbom-gen` gli strumenti girano con lo stesso utente che
       possiede la chiave Ed25519. Un exploit in un parser permetterebbe di firmare falsi PASS (attaccante
       *Compromised Security Analyzer*). Opzioni: container firmatario separato (tocca il Compose) o confinamento con
       Landlock. Altrimenti: rischio residuo dichiarato in relazione.

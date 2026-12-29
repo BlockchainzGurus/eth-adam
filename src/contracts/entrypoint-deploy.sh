@@ -142,10 +142,12 @@ verifier_status() {
     active_sast="$(contract_getter_or_none "${active}" 'SAST_KEY()(bytes32)' bytes32)" || exit 1
     active_dast="$(contract_getter_or_none "${active}" 'DAST_KEY()(bytes32)' bytes32)" || exit 1
     active_llm="$(contract_getter_or_none "${active}" 'LLM_KEY()(bytes32)' bytes32)" || exit 1
+    active_sbom="$(contract_getter_or_none "${active}" 'SBOM_KEY()(bytes32)' bytes32)" || exit 1
     if [ "${active_vk}" != "none" ] && same_hex "${active_vk}" "${EXPECTED_VK_HASH}" &&
       [ "${active_sast}" != "none" ] && same_hex "${active_sast}" "${ZK_SAST_PUBLIC_KEY}" &&
       [ "${active_dast}" != "none" ] && same_hex "${active_dast}" "${ZK_DAST_PUBLIC_KEY}" &&
-      [ "${active_llm}" != "none" ] && same_hex "${active_llm}" "${ZK_LLM_PUBLIC_KEY}"; then
+      [ "${active_llm}" != "none" ] && same_hex "${active_llm}" "${ZK_LLM_PUBLIC_KEY}" &&
+      [ "${active_sbom}" != "none" ] && same_hex "${active_sbom}" "${ZK_SBOM_PUBLIC_KEY}"; then
       status="match"
     fi
   fi
@@ -168,6 +170,7 @@ ZK_NOTARY_ADDRESS="$(optional_address ZK_NOTARY_ADDRESS "${ZK_NOTARY_ADDRESS:-}"
 ZK_SAST_PUBLIC_KEY="$(optional_bytes32 ZK_SAST_PUBLIC_KEY "${ZK_SAST_PUBLIC_KEY:-}")"
 ZK_DAST_PUBLIC_KEY="$(optional_bytes32 ZK_DAST_PUBLIC_KEY "${ZK_DAST_PUBLIC_KEY:-}")"
 ZK_LLM_PUBLIC_KEY="$(optional_bytes32 ZK_LLM_PUBLIC_KEY "${ZK_LLM_PUBLIC_KEY:-}")"
+ZK_SBOM_PUBLIC_KEY="$(optional_bytes32 ZK_SBOM_PUBLIC_KEY "${ZK_SBOM_PUBLIC_KEY:-}")"
 EXPECTED_VK_HASH=""
 
 if [ "${ZKTLS_MODE}" = "tlsnotary" ]; then
@@ -175,10 +178,12 @@ if [ "${ZKTLS_MODE}" = "tlsnotary" ]; then
   ZK_SAST_PUBLIC_KEY=""
   ZK_DAST_PUBLIC_KEY=""
   ZK_LLM_PUBLIC_KEY=""
+  ZK_SBOM_PUBLIC_KEY=""
 elif [ "${ZKTLS_MODE}" = "noir" ]; then
   [ -n "${ZK_SAST_PUBLIC_KEY}" ] || die "ZKTLS_MODE=noir richiede ZK_SAST_PUBLIC_KEY diversa da zero (esegui ./deploy/scripts/setup.sh)."
   [ -n "${ZK_DAST_PUBLIC_KEY}" ] || die "ZKTLS_MODE=noir richiede ZK_DAST_PUBLIC_KEY diversa da zero (esegui ./deploy/scripts/setup.sh)."
   [ -n "${ZK_LLM_PUBLIC_KEY}" ] || die "ZKTLS_MODE=noir richiede ZK_LLM_PUBLIC_KEY diversa da zero (esegui ./deploy/scripts/setup.sh)."
+  [ -n "${ZK_SBOM_PUBLIC_KEY}" ] || die "ZKTLS_MODE=noir richiede ZK_SBOM_PUBLIC_KEY diversa da zero (esegui ./deploy/scripts/setup.sh)."
   ZK_NOTARY_ADDRESS=""
 else
   log "ATTENZIONE: ZKTLS_MODE=mock usa MockZKVerifier (solo sviluppo/test, nessuna verifica crittografica)."
@@ -186,11 +191,13 @@ else
   ZK_SAST_PUBLIC_KEY=""
   ZK_DAST_PUBLIC_KEY=""
   ZK_LLM_PUBLIC_KEY=""
+  ZK_SBOM_PUBLIC_KEY=""
 fi
 export_or_unset ZK_NOTARY_ADDRESS "${ZK_NOTARY_ADDRESS}"
 export_or_unset ZK_SAST_PUBLIC_KEY "${ZK_SAST_PUBLIC_KEY}"
 export_or_unset ZK_DAST_PUBLIC_KEY "${ZK_DAST_PUBLIC_KEY}"
 export_or_unset ZK_LLM_PUBLIC_KEY "${ZK_LLM_PUBLIC_KEY}"
+export_or_unset ZK_SBOM_PUBLIC_KEY "${ZK_SBOM_PUBLIC_KEY}"
 
 ADMIN_ADDRESS="$(optional_address ADMIN_ADDRESS "${ADMIN_ADDRESS:-}")"
 ORACLE_ADDRESS="$(optional_address ORACLE_ADDRESS "${ORACLE_ADDRESS:-}")"

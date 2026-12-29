@@ -5,11 +5,9 @@
   `pyproject.toml`, `Pipfile` e i lockfile Poetry/uv/PDM. Prima c'era come indiretta alla `v0.3.1`; ora è
   diretta. Serve una PR rapida concordata con il gruppo. YAML non serve (`pnpm-lock.yaml` dà `ERROR`); se un
   giorno servisse, usare `go.yaml.in/yaml/v3` (`gopkg.in/yaml.v3` è archiviato).
-- **La risposta di `sbom-gen` non è firmata e la prova Noir non copre `sbomHash` né `sbomVerdict`**
-  (`architecture.md`, sezione sulla prova Noir): `verifier` e `oracle` si fidano di questi campi, protetti solo
-  dall'mTLS del canale. Proposta per il gruppo: una quarta attestazione firmata `kind=SBOM`
-  (`AnalyzerSBOM` esiste già in `pkg/schema`), con `engineVersion`/`rulesetHash` già prodotti qui. Il contratto
-  non è stato toccato.
+- **Attestazione firmata (`kind=SBOM`)**: `sbom-gen` firma hash e verdetto della SBOM con `sbom.key`; `oracle`,
+  `monitor`, circuito Noir e contratto accettano solo quella SBOM. Rischio residuo, come per la SAST: Syft e Trivy
+  girano con lo stesso utente del servizio, quindi un exploit in un loro parser potrebbe leggere la chiave.
 - **Righe `sboms` e SBOM deterministica**: la SBOM è identica a parità di snapshot e immagine, quindi
   `ON CONFLICT (sbom_hash_sha256) DO NOTHING` conserva la riga della prima verifica (verdetto e metadati
   compresi) anche se una ri-verifica con un DB più recente dà un esito diverso. Nessuna modifica fatta; solo da

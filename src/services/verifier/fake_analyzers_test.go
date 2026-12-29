@@ -93,7 +93,10 @@ func (a *fakeAnalyzers) serve(w http.ResponseWriter, r *http.Request) {
 		doc := []byte(`{"bomFormat":"CycloneDX", "note":"<a&b>"}`)
 		sbom := map[string]any{"sbomHashSha256": crypto.SHA256Hex(doc), "formatCycloneDx": "1.6", "commitSha": req.CommitSHA,
 			"sbomVerdict": verdict, "vendoredCodeDetected": true, "rawJson": doc}
-		resp := map[string]any{"sbom": sbom, "vendoredMatches": []any{map[string]string{"filePath": "a.py", "matchedLibrary": "six", "fileSha256": strings.Repeat("b", 64)}}}
+		att := map[string]any{"jobId": req.JobID, "kind": "SBOM", "engineVersion": "e<&>1", "rulesetHash": strings.Repeat("a", 64),
+			"commitSha": req.CommitSHA, "sourceDigest": req.SourceDigestSHA256, "verdict": verdict,
+			"reportHashSha256": crypto.SHA256Hex(doc), "issuedAt": rawIssuedAt, "signature": []byte(strings.Repeat("\xfb", 64))}
+		resp := map[string]any{"sbom": sbom, "attestation": att, "vendoredMatches": []any{map[string]string{"filePath": "a.py", "matchedLibrary": "six", "fileSha256": strings.Repeat("b", 64)}}}
 		if f := a.edit[path]; f != nil {
 			f(sbom, resp)
 		}

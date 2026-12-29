@@ -19,7 +19,7 @@ info:
        *(gli altri 3 microservizi Go sono `gateway`, `dast-target` su `dast-sandbox-net` e `rpc-proxy` tra `edge-net` e `chain-net`)*
     2. **2 servizi Rust `tlsn` `v0.1.0-beta.1` (`distroless/cc`, `oracle-net` `internal: true`, mTLS TLS 1.3 con `CN` obbligatorio)**:
        - `zk-prover` (`https://zk-prover:8443`, caller CN ammesso: `oracle`; `ZKTLS_MODE=mock|tlsnotary|noir`)
-       - `zk-notary` (`https://zk-notary:8443`, caller CN ammesso: `zk-prover`; Verifier MPC-TLS 2PC che verifica il transcript e le 3 firme Ed25519 e firma con `ZK_NOTARY_PRIVATE_KEY`)
+       - `zk-notary` (`https://zk-notary:8443`, caller CN ammesso: `zk-prover`; Verifier MPC-TLS 2PC che verifica il transcript e le 4 firme Ed25519 e firma con `ZK_NOTARY_PRIVATE_KEY`)
        La prova che arriva on-chain è una **firma di attestazione del notary** verificata da `TLSNotaryZKTLSAdapter.sol`, non una verifica ZK on-chain.
     3. **Sandbox DAST isolata senza `docker.sock`**:
        - `dast-target` (`http://dast-target:8081` su `dast-sandbox-net`, caller ammesso: `dast-analyzer`, mutua esclusione `sandboxSlot`)
@@ -490,7 +490,7 @@ paths:
     post:
       tags: [SBOMInternal]
       operationId: internalGenerateSBOM
-      summary: Genera SBOM CycloneDX 1.6 JSON canonica su snapshot RO ed esegue rilevamento SHA-256 vendored code (`AC-INT-SBOM-01`)
+      summary: Genera SBOM CycloneDX 1.6 JSON canonica su snapshot RO ed esegue rilevamento SHA-256 vendored code (`AC-INT-SBOM-01`), poi firma l'attestazione Ed25519 `kind=SBOM`
       servers:
         - url: https://sbom-gen:8443
       security:
@@ -506,7 +506,7 @@ paths:
               $ref: "#/components/schemas/SnapshotTaskRequest"
       responses:
         "200":
-          description: SBOM CycloneDX canonica e match vendored code
+          description: SBOM CycloneDX canonica, attestazione firmata e match vendored code
           content:
             application/json:
               schema:
@@ -758,10 +758,10 @@ paths:
           `public_inputs_hex = abi.encode(bytes32 transcriptCommitment)`, `data_hash_hex` = digest firmato.
           Risponde `503` se mancano `ZK_NOTARY_URL`, `ZK_NOTARY_ADDRESS` (o è l'indirizzo zero), `ORACLE_BUNDLE_URL` o `CHAIN_ID`.
         - `noir`: scarica il bundle da `oracle:8444` in mTLS TLS 1.2 (limite 30 KiB, `Content-Length` esatto, nessun `Transfer-Encoding`), verifica corrispondenza
-          con `ProofRequest` (inclusi `owner` e `repo`), regole e firme Ed25519 contro `KEYS_DIR/{sast,dast,llm}.pub`, quindi genera e verifica offline una prova
+          con `ProofRequest` (inclusi `owner` e `repo`), regole e firme Ed25519 contro `KEYS_DIR/{sast,dast,llm,sbom}.pub`, quindi genera e verifica offline una prova
           UltraHonk (`noir-execute` + `bb prove --verify` in directory temporanea `0700` poi rimossa, semaforo a 1 slot, timeout 60s).
           `proof_hex` = prova binaria `bb`, `public_inputs_hex` = `abi.encode(uint64 oldest, uint64 newest)` (64 byte),
-          `data_hash_hex` = `keccak256(public_inputs_512_bytes)`, `attestation` contiene `circuit_vk_hash`, `oldest`, `newest`, `job_id`, `commit_sha`, `source_digest`, `chain_id`.
+          `data_hash_hex` = `keccak256(public_inputs_576_bytes)`, `attestation` contiene `circuit_vk_hash`, `oldest`, `newest`, `job_id`, `commit_sha`, `source_digest`, `chain_id`.
           On-chain `NoirVerifierAdapter.sol` rifiuta le prove la cui attestazione più vecchia supera le **24 ore**: oltre tale finestra va rifatta l'analisi.
           Risponde `503` se mancano `ORACLE_BUNDLE_URL`, `CHAIN_ID`, `KEYS_DIR`, una chiave `.pub`, un file in `/opt/noir` oppure se un'altra prova `noir` è già in corso.
       servers:
@@ -811,8 +811,8 @@ paths:
         **Controlli prima di firmare** (gli hash firmati si leggono dal transcript verificato, mai dal prover):
         `server_identity` = `oracle` e transcript interamente rivelato; richiesta esattamente
         `GET /v1/oracle/jobs/{jobId}/verification-bundle`; risposta `200` con `Content-Length` coerente (`Transfer-Encoding` rifiutato)
-        e JSON senza campi sconosciuti; `sbomVerdict`, `overallVerdict` e le 3 attestazioni `PASS` (una `SAST`, una `DAST`, una `LLM`);
-        **3 firme Ed25519 valide** con `sast.pub`, `dast.pub`, `llm.pub`; `jobId`, `commitSha`, `sourceDigest` di ogni attestazione
+        e JSON senza campi sconosciuti; `sbomVerdict`, `overallVerdict` e le 4 attestazioni `PASS` (una `SAST`, una `DAST`, una `LLM`, una `SBOM` con `reportHashSha256` uguale a `sbomHashSha256`);
+        **4 firme Ed25519 valide** con `sast.pub`, `dast.pub`, `llm.pub`, `sbom.pub`; `jobId`, `commitSha`, `sourceDigest` di ogni attestazione
         uguali a quelli del bundle.
 
         **Firma**: `keccak256(abi.encode(DOMAIN_TAG, chainId, certHash, sbomHash, commitHash, sourceDigest, transcriptCommitment))`
@@ -2406,11 +2406,14 @@ components:
 
     SBOMGenerateResponse:
       type: object
-      required: [sbom]
+      required: [sbom, attestation]
       additionalProperties: false
       properties:
         sbom:
           $ref: "#/components/schemas/SBOMDocument"
+        attestation:
+          description: "`kind=SBOM`; `reportHashSha256` è `sbomHashSha256` e `verdict` è `sbomVerdict`"
+          $ref: "#/components/schemas/AnalyzerAttestation"
         vendoredMatches:
           type: array
           items:
@@ -2762,7 +2765,7 @@ components:
           description: In `tlsnotary` è `abi.encode(bytes32 transcriptCommitment)` (32 byte); in `noir` è `abi.encode(uint64 oldest, uint64 newest)` (64 byte, finestra temporale verificata entro 24 ore on-chain; oltre 24 ore va rifatta l'analisi)
         data_hash_hex:
           $ref: "#/components/schemas/EVMHashHex"
-          description: In `tlsnotary` è il digest firmato dal notary; in `noir` è `keccak256` dei 512 byte di `public_inputs` (16 field BE); in `mock` coincide con `proof_hex`
+          description: In `tlsnotary` è il digest firmato dal notary; in `noir` è `keccak256` dei 576 byte di `public_inputs` (18 field BE); in `mock` coincide con `proof_hex`
         valid_locally:
           type: boolean
       example:
@@ -2850,8 +2853,8 @@ components:
           $ref: "#/components/schemas/Verdict"
         attestations:
           type: array
-          minItems: 3
-          maxItems: 3
+          minItems: 4
+          maxItems: 4
           items:
             $ref: "#/components/schemas/AnalyzerAttestation"
 
@@ -2867,8 +2870,8 @@ components:
           $ref: "#/components/schemas/SBOMDocument"
         attestations:
           type: array
-          minItems: 3
-          maxItems: 3
+          minItems: 4
+          maxItems: 4
           items:
             $ref: "#/components/schemas/AnalyzerAttestation"
         vendoredMatches:
@@ -2940,8 +2943,8 @@ components:
           $ref: "#/components/schemas/Verdict"
         analyzers:
           type: array
-          minItems: 3
-          maxItems: 3
+          minItems: 4
+          maxItems: 4
           items:
             $ref: "#/components/schemas/AnalyzerSummary"
         issuedAt:
@@ -3113,8 +3116,8 @@ components:
           description: Byte JSON canonici di `CertificateDocument` su cui `monitor` ricalcola SHA-256
         attestations:
           type: array
-          minItems: 3
-          maxItems: 3
+          minItems: 4
+          maxItems: 4
           items:
             $ref: "#/components/schemas/AnalyzerAttestation"
         proof:

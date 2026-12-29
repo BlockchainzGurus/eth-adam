@@ -33,8 +33,8 @@ type testKeySet struct {
 func newTestKeySet(t *testing.T) testKeySet {
 	t.Helper()
 	ks := testKeySet{
-		pub:  make(map[schema.AnalyzerKind]ed25519.PublicKey, 3),
-		priv: make(map[schema.AnalyzerKind]ed25519.PrivateKey, 3),
+		pub:  make(map[schema.AnalyzerKind]ed25519.PublicKey, 4),
+		priv: make(map[schema.AnalyzerKind]ed25519.PrivateKey, 4),
 	}
 	for _, kind := range requiredAttestationKinds {
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -112,6 +112,42 @@ func makeTestSBOM(verdict schema.Verdict) schema.SBOMDocument {
 		RulesetHash:     crypto.SHA256Hex([]byte("trivy-db")),
 		RawJSON:         raw,
 	}
+}
+
+// makeSBOMAtt signs the attestation of sbom-gen for sbom.
+func makeSBOMAtt(t *testing.T, ks testKeySet, jobID string, sbom schema.SBOMDocument, issuedAtStr string) rawAnalyzerAttestation {
+	t.Helper()
+	ts, err := time.Parse(time.RFC3339Nano, issuedAtStr)
+	if err != nil {
+		t.Fatalf("parse issuedAt %q: %v", issuedAtStr, err)
+	}
+	signed, err := crypto.SignAttestation(schema.AnalyzerAttestation{
+		JobID:            jobID,
+		Kind:             schema.AnalyzerSBOM,
+		EngineVersion:    sbom.EngineVersion,
+		RulesetHash:      sbom.RulesetHash,
+		CommitSHA:        testCommitSHA,
+		SourceDigest:     testSourceHash,
+		Verdict:          sbom.SBOMVerdict,
+		ReportHashSHA256: sbom.SBOMHashSHA256,
+		IssuedAt:         ts.UTC(),
+	}, ks.priv[schema.AnalyzerSBOM])
+	if err != nil {
+		t.Fatalf("sign SBOM: %v", err)
+	}
+	raw := rawAnalyzerAttestation{
+		JobID:            signed.JobID,
+		Kind:             signed.Kind,
+		EngineVersion:    signed.EngineVersion,
+		RulesetHash:      signed.RulesetHash,
+		CommitSHA:        signed.CommitSHA,
+		SourceDigest:     signed.SourceDigest,
+		Verdict:          signed.Verdict,
+		ReportHashSHA256: signed.ReportHashSHA256,
+		IssuedAt:         issuedAtStr,
+		Signature:        signed.Signature,
+	}
+	return raw
 }
 
 func makeTestAttestPayload(jobID string, _ testKeySet, sbom schema.SBOMDocument, atts []rawAnalyzerAttestation) oracleAttestRequest {
@@ -296,6 +332,7 @@ func TestOracleAttestHappyPathAndBundleNanoseconds(t *testing.T) {
 		schema.AnalyzerSAST: "2026-12-26T10:06:30.123456789Z",
 		schema.AnalyzerDAST: "2026-12-26T10:06:45.5Z",
 		schema.AnalyzerLLM:  "2026-12-26T10:07:00Z",
+		schema.AnalyzerSBOM: "2026-12-26T10:06:15Z",
 	}
 	wantTxHash := "0x" + strings.Repeat("ef", 32)
 	wantConfirmedAt := base.Add(6 * time.Minute)
@@ -320,8 +357,8 @@ func TestOracleAttestHappyPathAndBundleNanoseconds(t *testing.T) {
 			}
 
 			rawAtts := rawMap["attestations"].([]any)
-			if len(rawAtts) != 3 {
-				t.Fatalf("expected 3 attestations, got %d", len(rawAtts))
+			if len(rawAtts) != 4 {
+				t.Fatalf("expected 4 attestations, got %d", len(rawAtts))
 			}
 			for _, item := range rawAtts {
 				m := item.(map[string]any)
@@ -387,6 +424,7 @@ func TestOracleAttestHappyPathAndBundleNanoseconds(t *testing.T) {
 		makeSignedRawAtt(t, ks, "job_att_0001", schema.AnalyzerLLM, schema.VerdictPass, "gemini-3.5-flash-lite", expectedIssued[schema.AnalyzerLLM]),
 		makeSignedRawAtt(t, ks, "job_att_0001", schema.AnalyzerSAST, schema.VerdictPass, "semgrep-1.100+bandit-1.8", expectedIssued[schema.AnalyzerSAST]),
 		makeSignedRawAtt(t, ks, "job_att_0001", schema.AnalyzerDAST, schema.VerdictPass, "zap-2.16.0", expectedIssued[schema.AnalyzerDAST]),
+		makeSBOMAtt(t, ks, "job_att_0001", sbom, expectedIssued[schema.AnalyzerSBOM]),
 	}
 
 	rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload("job_att_0001", ks, sbom, atts))
@@ -430,6 +468,7 @@ func TestOracleAttestLegitimateFailReturns200Rejected(t *testing.T) {
 			makeSignedRawAtt(t, ks, "job_fail_sast", schema.AnalyzerSAST, schema.VerdictFail, "semgrep-1.100", "2026-12-26T10:07:00Z"),
 			makeSignedRawAtt(t, ks, "job_fail_sast", schema.AnalyzerDAST, schema.VerdictPass, "zap-2.16.0", "2026-12-26T10:07:00Z"),
 			makeSignedRawAtt(t, ks, "job_fail_sast", schema.AnalyzerLLM, schema.VerdictPass, "gemini-3.5-flash-lite", "2026-12-26T10:07:00Z"),
+			makeSBOMAtt(t, ks, "job_fail_sast", makeTestSBOM(schema.VerdictPass), "2026-12-26T10:07:00Z"),
 		}
 		rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload("job_fail_sast", ks, makeTestSBOM(schema.VerdictPass), atts))
 		if rec.Code != http.StatusOK {
@@ -443,7 +482,7 @@ func TestOracleAttestLegitimateFailReturns200Rejected(t *testing.T) {
 		if prover.calls != 0 || monitor.calls != 0 || len(store.certs) != 0 {
 			t.Fatalf("prover/monitor/certs must stay empty: prover=%d monitor=%d certs=%d", prover.calls, monitor.calls, len(store.certs))
 		}
-		if len(store.attestations["job_fail_sast"]) != 3 {
+		if len(store.attestations["job_fail_sast"]) != 4 {
 			t.Fatal("expected rejected attestations to be persisted")
 		}
 	})
@@ -457,6 +496,7 @@ func TestOracleAttestLegitimateFailReturns200Rejected(t *testing.T) {
 			makeSignedRawAtt(t, ks, "job_fail_sbom", schema.AnalyzerSAST, schema.VerdictPass, "semgrep-1.100", "2026-12-26T10:07:00Z"),
 			makeSignedRawAtt(t, ks, "job_fail_sbom", schema.AnalyzerDAST, schema.VerdictPass, "zap-2.16.0", "2026-12-26T10:07:00Z"),
 			makeSignedRawAtt(t, ks, "job_fail_sbom", schema.AnalyzerLLM, schema.VerdictPass, "gemini-3.5-flash-lite", "2026-12-26T10:07:00Z"),
+			makeSBOMAtt(t, ks, "job_fail_sbom", makeTestSBOM(schema.VerdictFail), "2026-12-26T10:07:00Z"),
 		}
 		rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload("job_fail_sbom", ks, makeTestSBOM(schema.VerdictFail), atts))
 		if rec.Code != http.StatusOK {
@@ -485,6 +525,7 @@ func TestOracleAttestMonitorSafetyViolationLeavesNoOrphanCert(t *testing.T) {
 		makeSignedRawAtt(t, ks, "job_mon_412", schema.AnalyzerSAST, schema.VerdictPass, "semgrep-1.100", "2026-12-26T10:07:00Z"),
 		makeSignedRawAtt(t, ks, "job_mon_412", schema.AnalyzerDAST, schema.VerdictPass, "zap-2.16.0", "2026-12-26T10:07:00Z"),
 		makeSignedRawAtt(t, ks, "job_mon_412", schema.AnalyzerLLM, schema.VerdictPass, "gemini-3.5-flash-lite", "2026-12-26T10:07:00Z"),
+		makeSBOMAtt(t, ks, "job_mon_412", makeTestSBOM(schema.VerdictPass), "2026-12-26T10:07:00Z"),
 	}
 	rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload("job_mon_412", ks, makeTestSBOM(schema.VerdictPass), atts))
 	if rec.Code != http.StatusOK {
@@ -542,6 +583,7 @@ func TestOracleAttestSecurityAttacks(t *testing.T) {
 			makeSignedRawAtt(t, ks, jobID, schema.AnalyzerSAST, schema.VerdictPass, "semgrep-1.100", "2026-12-26T10:07:00Z"),
 			makeSignedRawAtt(t, ks, jobID, schema.AnalyzerDAST, schema.VerdictPass, "zap-2.16.0", "2026-12-26T10:07:00Z"),
 			makeSignedRawAtt(t, ks, jobID, schema.AnalyzerLLM, schema.VerdictPass, "gemini-3.5-flash-lite", "2026-12-26T10:07:00Z"),
+			makeSBOMAtt(t, ks, jobID, makeTestSBOM(schema.VerdictPass), "2026-12-26T10:07:00Z"),
 		}
 	}
 
@@ -587,6 +629,41 @@ func TestOracleAttestSecurityAttacks(t *testing.T) {
 		rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload("job_sec_att", ks, sbom, validAtts("job_sec_att")))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 on tampered sbom rawJson, got %d", rec.Code)
+		}
+	})
+
+	t.Run("sbom replaced after the signature rejected", func(t *testing.T) {
+		sbom := makeTestSBOM(schema.VerdictPass)
+		sbom.RawJSON = append(sbom.RawJSON, ' ')
+		sbom.SBOMHashSHA256 = crypto.SHA256Hex(sbom.RawJSON)
+		rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload("job_sec_att", ks, sbom, validAtts("job_sec_att")))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 on an SBOM that sbom-gen did not sign, got %d", rec.Code)
+		}
+	})
+
+	t.Run("sbom verdict, engine or ruleset other than the signed ones rejected", func(t *testing.T) {
+		for name, change := range map[string]func(*schema.SBOMDocument){
+			"verdict": func(d *schema.SBOMDocument) { d.SBOMVerdict = schema.VerdictPass },
+			"engine":  func(d *schema.SBOMDocument) { d.EngineVersion = "syft-9.9.9" },
+			"ruleset": func(d *schema.SBOMDocument) { d.RulesetHash = crypto.SHA256Hex([]byte("other")) },
+		} {
+			signed := makeTestSBOM(schema.VerdictFail)
+			atts := validAtts("job_sec_att")
+			atts[3] = makeSBOMAtt(t, ks, "job_sec_att", signed, "2026-12-26T10:07:00Z")
+			sent := signed
+			change(&sent)
+			rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload("job_sec_att", ks, sent, atts))
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s: got %d, want 400", name, rec.Code)
+			}
+		}
+	})
+
+	t.Run("missing sbom attestation rejected", func(t *testing.T) {
+		rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload("job_sec_att", ks, makeTestSBOM(schema.VerdictPass), validAtts("job_sec_att")[:3]))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 without the SBOM attestation, got %d", rec.Code)
 		}
 	})
 

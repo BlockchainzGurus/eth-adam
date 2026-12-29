@@ -38,6 +38,7 @@ func TestBundleMatchesContract(t *testing.T) {
 		schema.AnalyzerSAST,
 		schema.AnalyzerDAST,
 		schema.AnalyzerLLM,
+		schema.AnalyzerSBOM,
 	}
 	privKeys := make(map[schema.AnalyzerKind]ed25519.PrivateKey, len(kinds))
 	pubKeys := make(map[schema.AnalyzerKind]ed25519.PublicKey, len(kinds))

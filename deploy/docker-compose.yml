@@ -256,8 +256,10 @@ services:
       - HTTP_WRITE_TIMEOUT=150s
       - TRIVY_CACHE_DIR=/var/cache/trivy
       - TLS_CERT_DIR=/etc/eth-adam/certs
+      - SIGNING_KEY_PATH=/etc/eth-adam/keys/sbom.key
     volumes:
       - ./certs/sbom-gen:/etc/eth-adam/certs:ro
+      - ./keys/sbom:/etc/eth-adam/keys:ro
       - job-snapshots:/work/shared-snapshots:ro
     networks:
       - verifier-net
@@ -392,7 +394,7 @@ services:
   # Oracle, zkTLS, Runtime Monitor & Certificate DB Domain
   # ============================================================================
   # Rust (tlsn v0.1.0-beta.1, distroless/cc): Verifier MPC-TLS 2PC. Riceve ZK_NOTARY_PRIVATE_KEY (solo lui)
-  # e le 3 chiavi pubbliche Ed25519 degli analizzatori per verificare le attestazioni lette dal transcript.
+  # e le 4 chiavi pubbliche Ed25519 (analizzatori e sbom-gen) per verificare le attestazioni lette dal transcript.
   zk-notary:
     build:
       context: ../src/services
@@ -566,6 +568,7 @@ services:
       - ZK_SAST_PUBLIC_KEY=${ZK_SAST_PUBLIC_KEY:-0x0000000000000000000000000000000000000000000000000000000000000000}
       - ZK_DAST_PUBLIC_KEY=${ZK_DAST_PUBLIC_KEY:-0x0000000000000000000000000000000000000000000000000000000000000000}
       - ZK_LLM_PUBLIC_KEY=${ZK_LLM_PUBLIC_KEY:-0x0000000000000000000000000000000000000000000000000000000000000000}
+      - ZK_SBOM_PUBLIC_KEY=${ZK_SBOM_PUBLIC_KEY:-0x0000000000000000000000000000000000000000000000000000000000000000}
       # Unico servizio che riceve ADMIN_SIGNER_PRIVATE_KEY (DEFAULT_ADMIN_ROLE). Di oracle e revoker riceve solo l'indirizzo.
       - ADMIN_SIGNER_PRIVATE_KEY=${ADMIN_SIGNER_PRIVATE_KEY:-CHANGE_ME_ADMIN_ETH_KEY}
       - ADMIN_ADDRESS=${ADMIN_ADDRESS:-0x0000000000000000000000000000000000000000}

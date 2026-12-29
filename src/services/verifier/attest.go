@@ -44,7 +44,7 @@ type attestResponse struct {
 // to be closed from here.
 func (v *verifier) attest(ctx context.Context, s snapshotJob, res results) error {
 	body, err := encodeJSON(attestRequest{Job: s.job, SBOM: res.sbom.raw, VendoredMatches: res.sbom.vendored,
-		Attestations: []json.RawMessage{res.sast.raw, res.dast.raw, res.llm.raw}})
+		Attestations: []json.RawMessage{res.sast.raw, res.dast.raw, res.llm.raw, res.sbom.attRaw}})
 	if err != nil {
 		return err
 	}

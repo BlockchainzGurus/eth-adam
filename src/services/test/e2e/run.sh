@@ -290,13 +290,13 @@ for svc in oracle zk-prover zk-notary; do
 done
 rm -f "${CA_DIR}/ca.srl"
 
-echo "[prep] Generazione 3 chiavi Ed25519 effimere (sast, dast, llm)..."
+echo "[prep] Generazione 4 chiavi Ed25519 effimere (sast, dast, llm, sbom)..."
 mkdir -p "${TMP_DIR}/keys/priv" "${TMP_DIR}/keys/pub" "${TMP_DIR}/out" "${TMP_DIR}/verify"
 chmod 755 "${TMP_DIR}/keys/priv" "${TMP_DIR}/keys/pub" "${TMP_DIR}/out" "${TMP_DIR}/verify"
 if [ "${HOST_UID}" -eq 0 ]; then
   chown "${E2E_UID}:${E2E_GID}" "${TMP_DIR}/out"
 fi
-for analyzer in sast dast llm; do
+for analyzer in sast dast llm sbom; do
   openssl genpkey -algorithm ed25519 -out "${TMP_DIR}/keys/priv/${analyzer}.key"
   openssl pkey -in "${TMP_DIR}/keys/priv/${analyzer}.key" -pubout -out "${TMP_DIR}/keys/pub/${analyzer}.pub"
   chmod 644 "${TMP_DIR}/keys/priv/${analyzer}.key" "${TMP_DIR}/keys/pub/${analyzer}.pub"
@@ -306,7 +306,7 @@ ZK_KEYS_LINES="$(python3 - "${TMP_DIR}/keys/pub" <<'PY'
 import pathlib, subprocess, sys
 SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 pub_dir = pathlib.Path(sys.argv[1])
-for name in ("sast", "dast", "llm"):
+for name in ("sast", "dast", "llm", "sbom"):
     pub_file = pub_dir / f"{name}.pub"
     der = subprocess.check_output(
         ["openssl", "pkey", "-pubin", "-in", str(pub_file), "-outform", "DER"]
@@ -319,6 +319,7 @@ PY
 ZK_SAST_PUBLIC_KEY="$(printf '%s\n' "${ZK_KEYS_LINES}" | awk -F= '$1=="ZK_SAST_PUBLIC_KEY"{print $2}')"
 ZK_DAST_PUBLIC_KEY="$(printf '%s\n' "${ZK_KEYS_LINES}" | awk -F= '$1=="ZK_DAST_PUBLIC_KEY"{print $2}')"
 ZK_LLM_PUBLIC_KEY="$(printf '%s\n' "${ZK_KEYS_LINES}" | awk -F= '$1=="ZK_LLM_PUBLIC_KEY"{print $2}')"
+ZK_SBOM_PUBLIC_KEY="$(printf '%s\n' "${ZK_KEYS_LINES}" | awk -F= '$1=="ZK_SBOM_PUBLIC_KEY"{print $2}')"
 
 echo "[prep] Generazione 4 account Ethereum effimeri e calcolo indirizzo registro (nonce=1)..."
 ADMIN_PK="0x$(openssl rand -hex 32)"
@@ -358,7 +359,7 @@ python3 - "${TMP_DIR}/.env" \
   "${REVOKER_PK}" "${REVOKER_ADDR}" \
   "${NOTARY_PK}" "${NOTARY_ADDR}" \
   "${BOOTNODE_ENODE}" "${EXPECTED_REGISTRY_ADDR}" \
-  "${ZK_SAST_PUBLIC_KEY}" "${ZK_DAST_PUBLIC_KEY}" "${ZK_LLM_PUBLIC_KEY}" <<'PY'
+  "${ZK_SAST_PUBLIC_KEY}" "${ZK_DAST_PUBLIC_KEY}" "${ZK_LLM_PUBLIC_KEY}" "${ZK_SBOM_PUBLIC_KEY}" <<'PY'
 import pathlib, re, sys
 
 (
@@ -368,7 +369,7 @@ import pathlib, re, sys
     revoker_pk, revoker_addr,
     notary_pk, notary_addr,
     bootnode_enode, registry_addr,
-    sast_key, dast_key, llm_key,
+    sast_key, dast_key, llm_key, sbom_key,
 ) = sys.argv[1:]
 
 p = pathlib.Path(env_path)
@@ -389,6 +390,7 @@ updates = {
     "ZK_SAST_PUBLIC_KEY": sast_key,
     "ZK_DAST_PUBLIC_KEY": dast_key,
     "ZK_LLM_PUBLIC_KEY": llm_key,
+    "ZK_SBOM_PUBLIC_KEY": sbom_key,
 }
 
 for key, val in updates.items():
@@ -482,11 +484,13 @@ VERIFIER_ADDR="$(run_cast "${FOUNDRY_IMAGE}" -c "cast call ${REGISTRY_ADDR} 'zkV
 ACTIVE_SAST="$(run_cast "${FOUNDRY_IMAGE}" -c "cast call ${VERIFIER_ADDR} 'SAST_KEY()(bytes32)' --rpc-url ${BESU_RPC}" | tr -d '[:space:]')"
 ACTIVE_DAST="$(run_cast "${FOUNDRY_IMAGE}" -c "cast call ${VERIFIER_ADDR} 'DAST_KEY()(bytes32)' --rpc-url ${BESU_RPC}" | tr -d '[:space:]')"
 ACTIVE_LLM="$(run_cast "${FOUNDRY_IMAGE}" -c "cast call ${VERIFIER_ADDR} 'LLM_KEY()(bytes32)' --rpc-url ${BESU_RPC}" | tr -d '[:space:]')"
+ACTIVE_SBOM="$(run_cast "${FOUNDRY_IMAGE}" -c "cast call ${VERIFIER_ADDR} 'SBOM_KEY()(bytes32)' --rpc-url ${BESU_RPC}" | tr -d '[:space:]')"
 ACTIVE_VK_HASH="$(run_cast "${FOUNDRY_IMAGE}" -c "cast call ${VERIFIER_ADDR} 'CIRCUIT_VK_HASH()(bytes32)' --rpc-url ${BESU_RPC}" | tr -d '[:space:]')"
 
 if [ "$(lower_hex "${ACTIVE_SAST}")" != "$(lower_hex "${ZK_SAST_PUBLIC_KEY}")" ] || \
    [ "$(lower_hex "${ACTIVE_DAST}")" != "$(lower_hex "${ZK_DAST_PUBLIC_KEY}")" ] || \
-   [ "$(lower_hex "${ACTIVE_LLM}")" != "$(lower_hex "${ZK_LLM_PUBLIC_KEY}")" ]; then
+   [ "$(lower_hex "${ACTIVE_LLM}")" != "$(lower_hex "${ZK_LLM_PUBLIC_KEY}")" ] || \
+   [ "$(lower_hex "${ACTIVE_SBOM}")" != "$(lower_hex "${ZK_SBOM_PUBLIC_KEY}")" ]; then
   echo "Errore: chiavi pubbliche Ed25519 su NoirVerifierAdapter non corrispondono alle chiavi temporanee." >&2
   exit 1
 fi
@@ -517,10 +521,10 @@ if [ ! -f "${STALE_JSON}" ]; then
 fi
 
 python3 - "${STALE_JSON}" "${TMP_DIR}/verify" "${BESU_CHAIN_ID}" \
-  "${ZK_SAST_PUBLIC_KEY}" "${ZK_DAST_PUBLIC_KEY}" "${ZK_LLM_PUBLIC_KEY}" <<'PY'
+  "${ZK_SAST_PUBLIC_KEY}" "${ZK_DAST_PUBLIC_KEY}" "${ZK_LLM_PUBLIC_KEY}" "${ZK_SBOM_PUBLIC_KEY}" <<'PY'
 import json, pathlib, sys
 
-out_json, verify_dir, chain_id_s, sast_k, dast_k, llm_k = sys.argv[1:]
+out_json, verify_dir, chain_id_s, sast_k, dast_k, llm_k, sbom_k = sys.argv[1:]
 data = json.loads(pathlib.Path(out_json).read_text(encoding="utf-8"))
 vdir = pathlib.Path(verify_dir)
 vdir.mkdir(parents=True, exist_ok=True)
@@ -536,7 +540,7 @@ cert = hex_bytes(data["certHash"], 32)
 sbom = hex_bytes(data["sbomHash"], 32)
 commit = hex_bytes(data["commitHash"], 32)
 source = hex_bytes(data["sourceDigest"], 32)
-keys = [hex_bytes(sast_k, 32), hex_bytes(dast_k, 32), hex_bytes(llm_k, 32)]
+keys = [hex_bytes(sast_k, 32), hex_bytes(dast_k, 32), hex_bytes(llm_k, 32), hex_bytes(sbom_k, 32)]
 window = hex_bytes(data["publicInputs"], 64)
 oldest = window[0:32]
 newest = window[32:64]
@@ -555,7 +559,7 @@ for k in keys:
     pi.extend(split(k))
 pi.extend(oldest)
 pi.extend(newest)
-if len(pi) != 512:
+if len(pi) != 576:
     raise SystemExit(f"public_inputs errati: {len(pi)} byte")
 
 (vdir / "public_inputs").write_bytes(bytes(pi))

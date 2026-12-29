@@ -27,7 +27,7 @@ contract DeployNoirScript is Script {
     /// @notice Deploya `NoirVerifierAdapter` e aggiorna `zkVerifier` leggendo chiave admin e chiavi Ed25519 da env.
     /// @dev Entry point `forge script --sig 'syncVerifier(address)'`, invocato da `entrypoint-deploy.sh` per
     ///      `ZKTLS_MODE=noir`. Legge `ADMIN_SIGNER_PRIVATE_KEY`, `ADMIN_ADDRESS` (opzionale), `ZK_SAST_PUBLIC_KEY`,
-    ///      `ZK_DAST_PUBLIC_KEY`, `ZK_LLM_PUBLIC_KEY`.
+    ///      `ZK_DAST_PUBLIC_KEY`, `ZK_LLM_PUBLIC_KEY`, `ZK_SBOM_PUBLIC_KEY`.
     /// @param registryAddr Indirizzo del `CertificateRegistry` esistente.
     /// @return verifierAddr Il nuovo `NoirVerifierAdapter` impostato nel registro.
     function syncVerifier(address registryAddr) external returns (address verifierAddr) {
@@ -36,32 +36,37 @@ contract DeployNoirScript is Script {
         address expected = vm.envOr("ADMIN_ADDRESS", address(0));
         if (expected != address(0) && expected != admin) revert AdminAddressMismatch(expected, admin);
 
-        bytes32[3] memory analyzerKeys = [
+        bytes32[4] memory analyzerKeys = [
             vm.envOr("ZK_SAST_PUBLIC_KEY", bytes32(0)),
             vm.envOr("ZK_DAST_PUBLIC_KEY", bytes32(0)),
-            vm.envOr("ZK_LLM_PUBLIC_KEY", bytes32(0))
+            vm.envOr("ZK_LLM_PUBLIC_KEY", bytes32(0)),
+            vm.envOr("ZK_SBOM_PUBLIC_KEY", bytes32(0))
         ];
         return sync(registryAddr, adminKey, analyzerKeys);
     }
 
     /// @notice Deploya `NoirVerifierAdapter` e invoca `setZKVerifier` sul registro indicato.
-    /// @dev Richiede `registryAddr` con bytecode, tutte e 3 le chiavi diverse da zero e `adminKey` con
+    /// @dev Richiede `registryAddr` con bytecode, tutte e 4 le chiavi diverse da zero e `adminKey` con
     ///      `DEFAULT_ADMIN_ROLE` sul registro.
     /// @param registryAddr Indirizzo del `CertificateRegistry` esistente.
     /// @param adminKey Chiave privata di un account con `DEFAULT_ADMIN_ROLE` sul registro.
-    /// @param analyzerKeys Chiavi pubbliche Ed25519 `[SAST, DAST, LLM]`.
+    /// @param analyzerKeys Chiavi pubbliche Ed25519 `[SAST, DAST, LLM, SBOM]`.
     /// @return verifierAddr Il nuovo `NoirVerifierAdapter` impostato nel registro.
-    function sync(address registryAddr, uint256 adminKey, bytes32[3] memory analyzerKeys)
+    function sync(address registryAddr, uint256 adminKey, bytes32[4] memory analyzerKeys)
         public
         returns (address verifierAddr)
     {
         if (registryAddr.code.length == 0) revert RegistryNotDeployed(registryAddr);
-        if (analyzerKeys[0] == bytes32(0) || analyzerKeys[1] == bytes32(0) || analyzerKeys[2] == bytes32(0)) {
+        if (
+            analyzerKeys[0] == bytes32(0) || analyzerKeys[1] == bytes32(0) || analyzerKeys[2] == bytes32(0)
+                || analyzerKeys[3] == bytes32(0)
+        ) {
             revert NoirVerifierAdapter.ZeroAnalyzerKey();
         }
 
         vm.startBroadcast(adminKey);
-        verifierAddr = address(new NoirVerifierAdapter(analyzerKeys[0], analyzerKeys[1], analyzerKeys[2]));
+        verifierAddr =
+            address(new NoirVerifierAdapter(analyzerKeys[0], analyzerKeys[1], analyzerKeys[2], analyzerKeys[3]));
         CertificateRegistry(registryAddr).setZKVerifier(verifierAddr);
         vm.stopBroadcast();
     }

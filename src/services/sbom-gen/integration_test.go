@@ -41,6 +41,7 @@ func analyse(t *testing.T, fixture string, extra map[string]string) generateResp
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("SIGNING_KEY_PATH", writeTestKey(t))
 	s, err := newService(context.Background(), os.Getenv, recording(os.Getenv("RECORD_DIR"), fixture))
 	if err != nil {
 		t.Fatal(err)

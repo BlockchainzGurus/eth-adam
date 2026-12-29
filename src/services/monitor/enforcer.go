@@ -23,10 +23,12 @@ var requiredAnalyzers = []schema.AnalyzerKind{
 	schema.AnalyzerSAST,
 	schema.AnalyzerDAST,
 	schema.AnalyzerLLM,
+	schema.AnalyzerSBOM,
 }
 
 func validateAttestations(
 	job schema.AnalysisJob,
+	sbomHash string,
 	attestations []schema.AnalyzerAttestation,
 	pubKeys map[schema.AnalyzerKind]ed25519.PublicKey,
 ) error {
@@ -40,6 +42,9 @@ func validateAttestations(
 		}
 		if att.Verdict != schema.VerdictPass {
 			return fmt.Errorf("analyzer %s verdict is %s (PASS required)", att.Kind, att.Verdict)
+		}
+		if att.Kind == schema.AnalyzerSBOM && att.ReportHashSHA256 != sbomHash {
+			return errors.New("sbomHash is not the one signed by sbom-gen")
 		}
 		pub, ok := pubKeys[att.Kind]
 		if !ok || !crypto.VerifyAttestation(att, pub) {
@@ -196,8 +201,9 @@ func validateCertificatePayload(req schema.MonitorEnforceRequest, now time.Time)
 }
 
 // EnforceSafety applica la proprietà formale di Safety prima di qualunque ancoraggio su Besu:
-// nessuna certificazione può avvenire senza sbomVerdict PASS, 3 attestazioni firmate PASS (SAST+DAST+LLM),
-// certRawJson/certHash e sbomHash coerenti con i digest del job, metadati repo e summary allineati,
+// nessuna certificazione può avvenire senza sbomVerdict PASS, 4 attestazioni firmate PASS (SAST+DAST+LLM+SBOM),
+// sbomHash uguale a quello firmato da sbom-gen, certRawJson/certHash coerenti con i digest del job, metadati repo e
+// summary allineati,
 // prova ZK valida (con finestra di freschezza 24h/5m in modalità noir) e finestra temporale <= 90 giorni.
 // Invariante non-override (AC-INT-CERT-01): un verdetto PASS dell'LLM non può mai
 // sovrascrivere un FAIL deterministico della SAST o di qualsiasi altro analizzatore.
@@ -222,7 +228,7 @@ func EnforceSafety(
 	if !now.Before(job.ExpiresAt) {
 		return errors.New("certificate expiration timestamp already elapsed")
 	}
-	if err := validateAttestations(job, req.Attestations, pubKeys); err != nil {
+	if err := validateAttestations(job, req.SBOMHashSHA256, req.Attestations, pubKeys); err != nil {
 		return err
 	}
 	if err := validateCertificateHashes(req, now); err != nil {
