@@ -43,11 +43,12 @@ const MAX_BUNDLE_RESPONSE: usize = 30 * 1024;
 const MAX_CONCURRENT_NOIR_PROOFS: usize = 1;
 const PROVE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_CHILD_LOG_BYTES: usize = 2048;
-const PUBLIC_INPUTS_BYTES: usize = 16 * 32;
+const PUBLIC_INPUTS_BYTES: usize = 18 * 32;
 const MAX_FIELD_LEN: usize = 64;
 const MAX_ISSUED_LEN: usize = 30;
 const PASS: &str = "PASS";
-const KINDS: [&str; 3] = ["SAST", "DAST", "LLM"];
+const KINDS: [&str; 4] = ["SAST", "DAST", "LLM", SBOM];
+const SBOM: &str = "SBOM";
 
 /// Percorsi degli artefatti e dei binari Noir usati in modalità `noir`.
 #[derive(Debug, Clone)]
@@ -144,7 +145,7 @@ pub struct Noir {
     oracle: Endpoint,
     oracle_tls: Arc<ClientConfig>,
     chain_id: u64,
-    analyzers: [(&'static str, VerifyingKey); 3],
+    analyzers: [(&'static str, VerifyingKey); 4],
     circuit_vk_hash: String,
     paths: NoirPaths,
     slots: Semaphore,
@@ -167,6 +168,7 @@ impl Noir {
             ("SAST", load_ed25519_pubkey(keys_dir, "sast.pub")?),
             ("DAST", load_ed25519_pubkey(keys_dir, "dast.pub")?),
             ("LLM", load_ed25519_pubkey(keys_dir, "llm.pub")?),
+            (SBOM, load_ed25519_pubkey(keys_dir, "sbom.pub")?),
         ];
         require_file(&paths.noir_execute, "noir-execute")?;
         require_file(&paths.bb, "bb")?;
@@ -278,11 +280,7 @@ impl Noir {
         )
         .await?;
 
-        let raw_keys = [
-            self.analyzers[0].1.to_bytes(),
-            self.analyzers[1].1.to_bytes(),
-            self.analyzers[2].1.to_bytes(),
-        ];
+        let raw_keys = self.analyzers.each_ref().map(|(_, key)| key.to_bytes());
         let expected_pi = compute_expected_public_inputs(
             self.chain_id,
             request,
@@ -382,13 +380,13 @@ impl Noir {
             return Err(NoirError::Bundle("verdetto diverso da PASS"));
         }
         if bundle.attestations.len() != KINDS.len() {
-            return Err(NoirError::Bundle("servono esattamente 3 attestazioni"));
+            return Err(NoirError::Bundle("servono esattamente 4 attestazioni"));
         }
 
-        let mut key_points = Vec::with_capacity(3);
-        let mut keys_json = Vec::with_capacity(3);
-        let mut atts_json = Vec::with_capacity(3);
-        let mut sigs_json = Vec::with_capacity(3);
+        let mut key_points = Vec::with_capacity(KINDS.len());
+        let mut keys_json = Vec::with_capacity(KINDS.len());
+        let mut atts_json = Vec::with_capacity(KINDS.len());
+        let mut sigs_json = Vec::with_capacity(KINDS.len());
         let mut oldest = u64::MAX;
         let mut newest = 0u64;
 
@@ -399,6 +397,9 @@ impl Noir {
                 .find(|a| a.kind == *kind)
                 .ok_or(NoirError::Bundle("attestazione mancante o duplicata"))?;
             let unix_ts = check_attestation(bundle, att)?;
+            if *kind == SBOM && att.report_hash_sha256 != bundle.sbom_hash_sha256 {
+                return Err(NoirError::Bundle("SBOM diversa da quella firmata"));
+            }
             let raw_sig = verify_ed25519_signature(att, key, kind)?;
 
             let key_raw = key.to_bytes();
@@ -703,11 +704,11 @@ fn le_bytes_to_decimal(bytes: &[u8; 32]) -> String {
     BigUint::from_bytes_le(bytes).to_str_radix(10)
 }
 
-/// Calcola i 16 valori pubblici (512 byte big-endian) nell'ordine esatto di `NoirVerifierAdapter`.
+/// Calcola i 18 valori pubblici (576 byte big-endian) nell'ordine esatto di `NoirVerifierAdapter`.
 fn compute_expected_public_inputs(
     chain_id: u64,
     request: &ProofRequest,
-    keys: &[[u8; 32]; 3],
+    keys: &[[u8; 32]; 4],
     oldest: u64,
     newest: u64,
 ) -> Result<[u8; PUBLIC_INPUTS_BYTES], NoirError> {
@@ -742,8 +743,9 @@ fn compute_expected_public_inputs(
     write_split(&mut out, 8, &keys[0]);
     write_split(&mut out, 10, &keys[1]);
     write_split(&mut out, 12, &keys[2]);
-    write_u64(&mut out, 14, oldest);
-    write_u64(&mut out, 15, newest);
+    write_split(&mut out, 14, &keys[3]);
+    write_u64(&mut out, 16, oldest);
+    write_u64(&mut out, 17, newest);
     Ok(out)
 }
 
@@ -811,8 +813,9 @@ mod tests {
     const SAST_PUB: &str = include_str!("../../testdata/zktls/keys/sast.pub");
     const DAST_PUB: &str = include_str!("../../testdata/zktls/keys/dast.pub");
     const LLM_PUB: &str = include_str!("../../testdata/zktls/keys/llm.pub");
+    const SBOM_PUB: &str = include_str!("../../testdata/zktls/keys/sbom.pub");
     const EXPECTED_VK_HASH: &str =
-        "0x0208f5d9931ca5a51a3e83b877074668d08d2ae3324d346f440d1aaeb4992bfa";
+        "0x2e68d968af84b02ed7912cdde1976040411460c99f331dd39fa35e2d82985e43";
     const CHAIN_ID: u64 = 13370;
 
     struct TestDir(PathBuf);
@@ -871,6 +874,7 @@ mod tests {
         fs::write(keys.join("sast.pub"), SAST_PUB).unwrap();
         fs::write(keys.join("dast.pub"), DAST_PUB).unwrap();
         fs::write(keys.join("llm.pub"), LLM_PUB).unwrap();
+        fs::write(keys.join("sbom.pub"), SBOM_PUB).unwrap();
         keys
     }
 
@@ -1087,10 +1091,13 @@ mod tests {
         let llm_key = load_ed25519_pubkey(&keys_dir, "llm.pub")
             .unwrap()
             .to_bytes();
+        let sbom_key = load_ed25519_pubkey(&keys_dir, "sbom.pub")
+            .unwrap()
+            .to_bytes();
         let expected_pi = compute_expected_public_inputs(
             CHAIN_ID,
             &req,
-            &[sast_key, dast_key, llm_key],
+            &[sast_key, dast_key, llm_key, sbom_key],
             oldest,
             newest,
         )
@@ -1501,7 +1508,7 @@ mod tests {
     fn ed25519_decode_handles_fixture_and_rejects_invalid() {
         let dir = TestDir::new("ed25519");
         let keys_dir = write_keys(dir.path());
-        for name in ["sast.pub", "dast.pub", "llm.pub"] {
+        for name in ["sast.pub", "dast.pub", "llm.pub", "sbom.pub"] {
             let key = load_ed25519_pubkey(&keys_dir, name).unwrap();
             let raw = key.to_bytes();
             let decoded = ed25519_decode_point(&raw);

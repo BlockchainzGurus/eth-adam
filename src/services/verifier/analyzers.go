@@ -183,9 +183,10 @@ func (s snapshotJob) request() snapshotRequest {
 		SourceDigestSHA256: s.job.SourceDigestSHA256}
 }
 
-// sbomResult keeps the document as received: its rawJson is hashed and certified.
+// sbomResult keeps the document and its attestation as received: rawJson is hashed and certified.
 type sbomResult struct {
 	raw      json.RawMessage
+	attRaw   json.RawMessage
 	vendored json.RawMessage
 	doc      schema.SBOMDocument
 }
@@ -214,6 +215,7 @@ func (c *analyzerClient) generateSBOM(ctx context.Context, s snapshotJob) (*sbom
 	}
 	var resp struct {
 		SBOM            jsontext.Value `json:"sbom"`
+		Attestation     jsontext.Value `json:"attestation"`
 		VendoredMatches jsontext.Value `json:"vendoredMatches"`
 	}
 	out := &sbomResult{}
@@ -232,12 +234,36 @@ func (c *analyzerClient) generateSBOM(ctx context.Context, s snapshotJob) (*sbom
 	case !knownVerdict(out.doc.SBOMVerdict):
 		return nil, fmt.Errorf("%w: SBOM verdict", errBadAttestation)
 	}
-	out.raw, out.vendored = json.RawMessage(resp.SBOM), json.RawMessage(resp.VendoredMatches)
+	att, err := decodeAttestation(resp.Attestation, c.sbom.kind, s)
+	if err != nil {
+		return nil, err
+	}
+	if att.ReportHashSHA256 != out.doc.SBOMHashSHA256 || att.Verdict != out.doc.SBOMVerdict {
+		return nil, fmt.Errorf("%w: attestation of another SBOM", errBadAttestation)
+	}
+	out.raw, out.attRaw, out.vendored = json.RawMessage(resp.SBOM), json.RawMessage(resp.Attestation), json.RawMessage(resp.VendoredMatches)
 	return out, nil
 }
 
-// analyse calls a signing analyzer and checks that the attestation is bound to this job. The signature is verified by
-// oracle, monitor and zk-prover, which hold the public keys. Nobody else receives the DAST and LLM reports: their digest
+// decodeAttestation checks that the attestation is of this kind and bound to this job. The signature is verified by
+// oracle, monitor and zk-prover, which hold the public keys.
+func decodeAttestation(raw jsontext.Value, kind schema.AnalyzerKind, s snapshotJob) (schema.AnalyzerAttestation, error) {
+	var att schema.AnalyzerAttestation
+	if err := jsonv2.Unmarshal(raw, &att, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return att, fmt.Errorf("%w: attestation: %w", errBadAttestation, err)
+	}
+	switch {
+	case att.Kind != kind:
+		return att, fmt.Errorf("%w: kind %q", errBadAttestation, att.Kind)
+	case att.JobID != s.job.JobID, att.CommitSHA != s.job.CommitSHA, att.SourceDigest != s.job.SourceDigestSHA256:
+		return att, fmt.Errorf("%w: attestation of another job", errBadAttestation)
+	case !knownVerdict(att.Verdict):
+		return att, fmt.Errorf("%w: verdict", errBadAttestation)
+	}
+	return att, nil
+}
+
+// analyse calls a signing analyzer and checks its attestation. Nobody else receives the DAST and LLM reports: their digest
 // is checked only here.
 func (c *analyzerClient) analyse(ctx context.Context, svc analyzerService, s snapshotJob, body []byte) (*signedResult, error) {
 	data, err := c.post(ctx, svc, s.job.JobID, body)
@@ -253,20 +279,13 @@ func (c *analyzerClient) analyse(ctx context.Context, svc analyzerService, s sna
 		return nil, fmt.Errorf("%w: response: %w", errBadAttestation, err)
 	}
 	out := &signedResult{raw: json.RawMessage(resp.Attestation), report: json.RawMessage(resp.RawReportJSON), injection: resp.InjectionDetected}
-	if err := jsonv2.Unmarshal(resp.Attestation, &out.att, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("%w: attestation: %w", errBadAttestation, err)
+	if out.att, err = decodeAttestation(resp.Attestation, svc.kind, s); err != nil {
+		return nil, err
 	}
 	if err := jsonv2.Unmarshal(resp.RawReportJSON, &out.reportDoc); err != nil {
 		return nil, fmt.Errorf("%w: report: %w", errBadAttestation, err)
 	}
-	switch att := out.att; {
-	case att.Kind != svc.kind:
-		return nil, fmt.Errorf("%w: kind %q", errBadAttestation, att.Kind)
-	case att.JobID != s.job.JobID, att.CommitSHA != s.job.CommitSHA, att.SourceDigest != s.job.SourceDigestSHA256:
-		return nil, fmt.Errorf("%w: attestation of another job", errBadAttestation)
-	case !knownVerdict(att.Verdict):
-		return nil, fmt.Errorf("%w: verdict", errBadAttestation)
-	case len(out.reportDoc) == 0, crypto.SHA256Hex(out.reportDoc) != att.ReportHashSHA256:
+	if len(out.reportDoc) == 0 || crypto.SHA256Hex(out.reportDoc) != out.att.ReportHashSHA256 {
 		return nil, fmt.Errorf("%w: report digest", errBadAttestation)
 	}
 	return out, nil

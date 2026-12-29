@@ -19,7 +19,7 @@ contract TLSNotaryZKTLSAdapterTest is Test {
 
     uint256 internal constant SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141;
 
-    // Fixture condivisa con Rust e Go: src/services/testdata/zktls/expected.json (docs/piano_correzione_main.md, 1.3).
+    // Fixture condivisa con Rust e Go: src/services/testdata/zktls/expected.json.
     // `forge` non puo' leggere quel percorso (CI e hook montano solo src/contracts): i valori sono copiati qui.
     uint256 internal constant FIXTURE_CHAIN_ID = 13370;
     bytes32 internal constant FIXTURE_DOMAIN_TAG = 0x675d980cffa05c8ed8bf335c9bfefaaeb4cd022f980f148ca048991d3a52ef14;
@@ -29,17 +29,17 @@ contract TLSNotaryZKTLSAdapterTest is Test {
     bytes32 internal constant FIXTURE_SOURCE_DIGEST =
         0x7e1338a0a9c1c535968286f9392e742b8d5526ebadb3bf93bd6701daebc62e51;
     bytes32 internal constant FIXTURE_TRANSCRIPT_COMMITMENT =
-        0x2bffd6f8929965c7d25bcb2cb22663f0d637c7cdaa8ef5343f65e996b1a713b9;
-    bytes32 internal constant FIXTURE_DIGEST = 0x58957eadc03ff46660a7c7480e98c28c08aaadcdf333a642b4b143b54a44a2d1;
+        0x4b20c85e2a821a2c5fcc8b40ac4d16ef3e3362424c7006843f1dca6ff5d384fe;
+    bytes32 internal constant FIXTURE_DIGEST = 0x5a0c4c7ccdf7bd4a1514e3ee55031d46b6bd49504a46f9f48b8613712bc6268b;
     bytes32 internal constant FIXTURE_ETH_SIGNED_HASH =
-        0x5e98fdb2577a040593a149ca0cd17b08768dae94ad7107e86064558b4407b057;
-    address internal constant FIXTURE_NOTARY = 0xfdaF6389e2960ac94E5F4Cf759CB2E27dA833Fb1;
+        0x487ca2cf8d4622aa89ab036c791c465ca79b636441f747e415620d06f5931153;
+    address internal constant FIXTURE_NOTARY = 0x57C54e7d2c510A1104821A0feC6E00f08cb54F0F;
     bytes internal constant FIXTURE_SIGNATURE =
-        hex"f5eea6c3d61ac69405dd16afd1d38853c117f4fffc289bca8f54f986c079da50633d87d73c0d9d5669bf847c693492806b4642f484799b3d90591a8c382d90861c";
+        hex"4dfe74fe48e9a4f26c295f5506768baa5fdba4afd3af977b908f6faad4a29e6a2d3d7c20d1b35994d9fdd2a266990be0e9c484e1676f350eea0e042267fbbe9c1c";
     bytes internal constant FIXTURE_PROOF =
-        hex"2bffd6f8929965c7d25bcb2cb22663f0d637c7cdaa8ef5343f65e996b1a713b900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000041f5eea6c3d61ac69405dd16afd1d38853c117f4fffc289bca8f54f986c079da50633d87d73c0d9d5669bf847c693492806b4642f484799b3d90591a8c382d90861c00000000000000000000000000000000000000000000000000000000000000";
+        hex"4b20c85e2a821a2c5fcc8b40ac4d16ef3e3362424c7006843f1dca6ff5d384fe000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000414dfe74fe48e9a4f26c295f5506768baa5fdba4afd3af977b908f6faad4a29e6a2d3d7c20d1b35994d9fdd2a266990be0e9c484e1676f350eea0e042267fbbe9c1c00000000000000000000000000000000000000000000000000000000000000";
     bytes internal constant FIXTURE_PUBLIC_INPUTS =
-        hex"2bffd6f8929965c7d25bcb2cb22663f0d637c7cdaa8ef5343f65e996b1a713b9";
+        hex"4b20c85e2a821a2c5fcc8b40ac4d16ef3e3362424c7006843f1dca6ff5d384fe";
 
     function setUp() public {
         notaryAddr = vm.addr(notaryKey);

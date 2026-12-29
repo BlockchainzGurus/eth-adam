@@ -7,13 +7,13 @@ import {HonkVerifier, VK_HASH} from "./HonkVerifier.sol";
 /// @title NoirVerifierAdapter
 /// @author eth-adam
 /// @notice Adapter IZKVerifier per la verifica on-chain su Hyperledger Besu delle prove UltraHonk (Noir)
-///         generate dal circuito locale di aggregazione delle 3 attestazioni Ed25519 degli analizzatori.
-/// @dev Verifica la prova crittografica contro le 3 chiavi pubbliche Ed25519 immutabili (SAST, DAST, LLM),
+///         generate dal circuito locale di aggregazione delle 4 attestazioni Ed25519 di analizzatori e `sbom-gen`.
+/// @dev Verifica la prova crittografica contro le 4 chiavi pubbliche Ed25519 immutabili (SAST, DAST, LLM, SBOM),
 ///      il `block.chainid` corrente, i 4 hash ancorati nel registro e la freschezza temporale (`oldest`, `newest`)
 ///      rispetto a `block.timestamp`. `HonkVerifier` viene deployato dal costruttore cosi' da mantenere
 ///      `CertificateRegistry` a nonce=1 dell'account admin.
 contract NoirVerifierAdapter is IZKVerifier {
-    /// @notice Errore emesso se almeno una delle 3 chiavi pubbliche Ed25519 degli analizzatori e' nulla.
+    /// @notice Errore emesso se almeno una delle 4 chiavi pubbliche Ed25519 degli analizzatori e' nulla.
     error ZeroAnalyzerKey();
 
     /// @notice Eta' massima consentita dell'attestazione piu' vecchia rispetto a `block.timestamp`.
@@ -31,26 +31,30 @@ contract NoirVerifierAdapter is IZKVerifier {
     bytes32 public immutable DAST_KEY;
     /// @notice Chiave pubblica Ed25519 (32 byte) dell'analizzatore LLM.
     bytes32 public immutable LLM_KEY;
+    /// @notice Chiave pubblica Ed25519 (32 byte) di `sbom-gen`, che firma l'hash della SBOM ancorata.
+    bytes32 public immutable SBOM_KEY;
 
-    /// @notice Inizializza l'adapter deployando `HonkVerifier` e fissando le 3 chiavi degli analizzatori.
+    /// @notice Inizializza l'adapter deployando `HonkVerifier` e fissando le 4 chiavi degli analizzatori.
     /// @param sastKey Chiave pubblica Ed25519 (32 byte) dell'analizzatore SAST.
     /// @param dastKey Chiave pubblica Ed25519 (32 byte) dell'analizzatore DAST.
     /// @param llmKey Chiave pubblica Ed25519 (32 byte) dell'analizzatore LLM.
-    constructor(bytes32 sastKey, bytes32 dastKey, bytes32 llmKey) {
-        if (sastKey == bytes32(0) || dastKey == bytes32(0) || llmKey == bytes32(0)) {
+    /// @param sbomKey Chiave pubblica Ed25519 (32 byte) di `sbom-gen`.
+    constructor(bytes32 sastKey, bytes32 dastKey, bytes32 llmKey, bytes32 sbomKey) {
+        if (sastKey == bytes32(0) || dastKey == bytes32(0) || llmKey == bytes32(0) || sbomKey == bytes32(0)) {
             revert ZeroAnalyzerKey();
         }
         HONK = new HonkVerifier();
         SAST_KEY = sastKey;
         DAST_KEY = dastKey;
         LLM_KEY = llmKey;
+        SBOM_KEY = sbomKey;
     }
 
     /// @inheritdoc IZKVerifier
     /// @dev `publicInputs` e' l'envelope ABI prodotto da `CertificateRegistry`:
     ///      `(bytes32 certHash, bytes32 sbomHash, bytes32 commitHash, bytes32 sourceDigest, bytes verifierInputs)`
     ///      dove `verifierInputs` codifica `(uint64 oldest, uint64 newest)` (64 byte).
-    ///      Gli input pubblici passati a `HONK.verify` seguono l'ordine spec §4.2 (16 elementi).
+    ///      Gli input pubblici passati a `HONK.verify` seguono l'ordine spec §4.2 (18 elementi).
     ///      Restituisce `false` per input vuoti, lunghezza di `verifierInputs` diversa da 64 byte,
     ///      timestamp fuori finestra o prova non valida / che provoca revert in `HonkVerifier`.
     /// @param proof Prova binaria UltraHonk generata da Barretenberg.
@@ -72,7 +76,7 @@ contract NoirVerifierAdapter is IZKVerifier {
             return false;
         }
 
-        bytes32[] memory inputs = new bytes32[](16);
+        bytes32[] memory inputs = new bytes32[](18);
         inputs[0] = bytes32(block.chainid);
         (inputs[1], inputs[2]) = _split(cert);
         (inputs[3], inputs[4]) = _split(sbom);
@@ -81,8 +85,9 @@ contract NoirVerifierAdapter is IZKVerifier {
         (inputs[8], inputs[9]) = _split(SAST_KEY);
         (inputs[10], inputs[11]) = _split(DAST_KEY);
         (inputs[12], inputs[13]) = _split(LLM_KEY);
-        inputs[14] = bytes32(uint256(oldest));
-        inputs[15] = bytes32(uint256(newest));
+        (inputs[14], inputs[15]) = _split(SBOM_KEY);
+        inputs[16] = bytes32(uint256(oldest));
+        inputs[17] = bytes32(uint256(newest));
 
         try HONK.verify(proof, inputs) returns (bool ok) {
             return ok;

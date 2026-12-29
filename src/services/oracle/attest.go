@@ -219,6 +219,21 @@ func verifyAttestationsBundle(
 	return out, nil
 }
 
+// checkSBOMAttestation ties the SBOM of the request, which is what gets anchored, to the one signed by sbom-gen.
+func checkSBOMAttestation(sbom schema.SBOMDocument, atts []schema.AnalyzerAttestation) error {
+	for _, att := range atts {
+		if att.Kind != schema.AnalyzerSBOM {
+			continue
+		}
+		if att.ReportHashSHA256 != sbom.SBOMHashSHA256 || att.Verdict != sbom.SBOMVerdict ||
+			att.EngineVersion != sbom.EngineVersion || att.RulesetHash != sbom.RulesetHash {
+			return errors.New("the signed SBOM attestation does not match the SBOM")
+		}
+		return nil
+	}
+	return errors.New("missing SBOM attestation")
+}
+
 func checkOverallVerdict(sbomVerdict schema.Verdict, atts []schema.AnalyzerAttestation) string {
 	if sbomVerdict != schema.VerdictPass {
 		return fmt.Sprintf("SBOM verdict is %s (PASS required)", sbomVerdict)
@@ -441,6 +456,10 @@ func (s *oracleServer) handleAttest(w http.ResponseWriter, r *http.Request) {
 	verified, err := verifyAttestationsBundle(req.Attestations, req.Job, s.pubKeys)
 	if err != nil {
 		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Verifica attestazioni Ed25519 fallita.", err)
+		return
+	}
+	if err := checkSBOMAttestation(req.SBOM, verified.attestations); err != nil {
+		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "SBOM diversa da quella firmata.", err)
 		return
 	}
 

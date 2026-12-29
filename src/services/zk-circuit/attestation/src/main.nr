@@ -34,29 +34,29 @@ fn join(h: [Field; 2]) -> [u8; 32] {
     o
 }
 
-// 16 valori pubblici nell'ordine esatto della specifica (§4.2):
+// 18 valori pubblici nell'ordine esatto della specifica (§4.2):
 //   0     : chain_id
 //   1..2  : cert (due meta' da 128 bit)
 //   3..4  : sbom (due meta' da 128 bit)
 //   5     : commit (singolo campo da 20 byte)
 //   6..7  : source (due meta' da 128 bit)
-//   8..13 : keys (SAST, DAST, LLM: due meta' da 128 bit ciascuna)
-//   14    : oldest (u64 secondi Unix)
-//   15    : newest (u64 secondi Unix)
+//   8..15 : keys (SAST, DAST, LLM, SBOM: due meta' da 128 bit ciascuna)
+//   16    : oldest (u64 secondi Unix)
+//   17    : newest (u64 secondi Unix)
 fn main(
     chain_id: pub Field,
     cert: pub [Field; 2],
     sbom: pub [Field; 2],
     commit: pub Field,
     source: pub [Field; 2],
-    keys: pub [[Field; 2]; 3],
+    keys: pub [[Field; 2]; 4],
     oldest: pub u64,
     newest: pub u64,
     job: [u8; 64],
     job_len: u32,
-    key_points: [Key; 3],
-    atts: [Att; 3],
-    sigs: [Sig; 3],
+    key_points: [Key; 4],
+    atts: [Att; 4],
+    sigs: [Sig; 4],
 ) {
     chain_id.assert_max_bit_size::<64>();
     commit.assert_max_bit_size::<160>();
@@ -65,7 +65,7 @@ fn main(
         sbom[i].assert_max_bit_size::<128>();
         source[i].assert_max_bit_size::<128>();
     }
-    for i in 0..3 {
+    for i in 0..4 {
         keys[i][0].assert_max_bit_size::<128>();
         keys[i][1].assert_max_bit_size::<128>();
     }
@@ -75,8 +75,11 @@ fn main(
         payload("SAST".as_bytes(), job, job_len, c, s, atts[0]),
         payload("DAST".as_bytes(), job, job_len, c, s, atts[1]),
         payload("LLM".as_bytes(), job, job_len, c, s, atts[2]),
+        payload("SBOM".as_bytes(), job, job_len, c, s, atts[3]),
     ];
-    for i in 0..3 {
+    // Il report firmato da sbom-gen e' la SBOM ancorata nel registro.
+    assert(atts[3].report == source_hex(sbom));
+    for i in 0..4 {
         let key = pt(key_points[i].x, key_points[i].y);
         assert(compress(key) == join(keys[i]));
         let t = unix(atts[i].issued, atts[i].issued_len);

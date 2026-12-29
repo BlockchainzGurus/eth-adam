@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Esegue i casi di prova Ed25519 (3 accettati + 15 rifiutati) sul circuito attestation.
+"""Esegue i casi di prova Ed25519 (3 accettati + 18 rifiutati) sul circuito attestation.
 
-Legge `src/services/testdata/zktls/bundle.json` e `keys/{sast,dast,llm}.pub` in sola
+Legge `src/services/testdata/zktls/bundle.json` e `keys/{sast,dast,llm,sbom}.pub` in sola
 lettura, lavora esclusivamente in una directory temporanea e non lascia chiavi o file
 temporanei nel repository.
 """
@@ -26,7 +26,7 @@ P = 2**255 - 19
 L = 2**252 + 27742317777372353535851937790883648493
 D = (-121665 * pow(121666, -1, P)) % P
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
-KINDS = ("SAST", "DAST", "LLM")
+KINDS = ("SAST", "DAST", "LLM", "SBOM")
 
 
 def ed_add(pt1: tuple[int, int], pt2: tuple[int, int]) -> tuple[int, int]:
@@ -242,9 +242,9 @@ def generate_cases(
     alt_seed, alt_pk_raw = ed_keygen()
     alt_pt = ed_decode(alt_pk_raw)
     alt_sast_sig = decode_sig(ed_sign(alt_seed, alt_pk_raw, payload_bytes(bundle["attestations"][0])))
-    sigs_other = [alt_sast_sig, base_sigs[1], base_sigs[2]]
-    keys_other = [alt_pk_raw, base_keys[1], base_keys[2]]
-    kps_other = [alt_pt, base_kps[1], base_kps[2]]
+    sigs_other = [alt_sast_sig, *base_sigs[1:]]
+    keys_other = [alt_pk_raw, *base_keys[1:]]
+    kps_other = [alt_pt, *base_kps[1:]]
     add("ok_otherkey", True, sigs=sigs_other, keys_raw=keys_other, kps=kps_other)
 
     # ok_max: jobId e engineVersion di 64 byte, firmati Ed25519 con chiavi generate al volo
@@ -258,7 +258,7 @@ def generate_cases(
         a["engineVersion"] = "x" * 64
     max_sigs = [
         decode_sig(ed_sign(max_pairs[i][0], max_pairs[i][1], payload_bytes(b_max["attestations"][i])))
-        for i in range(3)
+        for i in range(len(KINDS))
     ]
     add("ok_max", True, b=b_max, sigs=max_sigs, keys_raw=max_keys, kps=max_kps)
 
@@ -296,17 +296,17 @@ def generate_cases(
     b_fail = copy.deepcopy(bundle)
     b_fail["attestations"][2]["verdict"] = "FAIL"
     sigs_fail = [
-        base_sigs[0],
-        base_sigs[1],
+        *base_sigs[:2],
         decode_sig(ed_sign(fail_seed, fail_pk, payload_bytes(b_fail["attestations"][2]))),
+        base_sigs[3],
     ]
     add(
         "bad_fail",
         False,
         b=bundle,
         sigs=sigs_fail,
-        keys_raw=[base_keys[0], base_keys[1], fail_pk],
-        kps=[base_kps[0], base_kps[1], fail_pt],
+        keys_raw=[*base_keys[:2], fail_pk, base_keys[3]],
+        kps=[*base_kps[:2], fail_pt, base_kps[3]],
         expected_constraint="ed25519_verify",
     )
 
@@ -317,16 +317,15 @@ def generate_cases(
     b_nl["attestations"][0]["engineVersion"] = "a\nb"
     sigs_nl = [
         decode_sig(ed_sign(nl_seed, nl_pk, payload_bytes(b_nl["attestations"][0]))),
-        base_sigs[1],
-        base_sigs[2],
+        *base_sigs[1:],
     ]
     add(
         "bad_newline",
         False,
         b=b_nl,
         sigs=sigs_nl,
-        keys_raw=[nl_pk, base_keys[1], base_keys[2]],
-        kps=[nl_pt, base_kps[1], base_kps[2]],
+        keys_raw=[nl_pk, *base_keys[1:]],
+        kps=[nl_pt, *base_kps[1:]],
         expected_constraint="s[i] >= 0x20",
     )
 
@@ -356,9 +355,39 @@ def generate_cases(
     add(
         "bad_keysign",
         False,
-        kps=[(P - x0, y0), base_kps[1], base_kps[2]],
+        kps=[(P - x0, y0), *base_kps[1:]],
         expected_constraint="compress(key)",
     )
+
+    # Attestazione SBOM: firme autentiche di una chiave dichiarata nei valori pubblici
+    sbom_seed, sbom_pk = ed_keygen()
+    sbom_pt = ed_decode(sbom_pk)
+
+    def signed_sbom(name: str, expected_constraint: str, declared: dict | None = None, **fields: str) -> None:
+        c = copy.deepcopy(bundle)
+        c["attestations"][3].update(fields)
+        sig = decode_sig(ed_sign(sbom_seed, sbom_pk, payload_bytes(c["attestations"][3])))
+        add(
+            name,
+            False,
+            b=declared or c,
+            sigs=[*base_sigs[:3], sig],
+            keys_raw=[*base_keys[:3], sbom_pk],
+            kps=[*base_kps[:3], sbom_pt],
+            expected_constraint=expected_constraint,
+        )
+
+    # bad_sbom: sbom-gen ha firmato una SBOM diversa da quella ancorata
+    signed_sbom("bad_sbom", "atts[3].report == source_hex(sbom)", reportHashSha256="0" * 64)
+    # bad_sbomfail: la SBOM e' quella giusta ma il verdetto firmato e' FAIL
+    signed_sbom("bad_sbomfail", "ed25519_verify", declared=bundle, verdict="FAIL")
+
+    # bad_sbomswap: SBOM ancorata e report sostituiti insieme, senza una nuova firma di sbom-gen
+    def swap_sbom(c: dict) -> None:
+        c["sbomHashSha256"] = "0" * 64
+        c["attestations"][3]["reportHashSha256"] = "0" * 64
+
+    mutated_bundle("bad_sbomswap", swap_sbom)
 
     # bad_oldest / bad_newest
     add("bad_oldest", False, old=oldest + 1, expected_constraint="oldest <= t")

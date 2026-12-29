@@ -31,6 +31,7 @@ func issueCertifiedJob(
 		makeSignedRawAtt(t, ks, jobID, schema.AnalyzerSAST, schema.VerdictPass, "semgrep-1.100", ts),
 		makeSignedRawAtt(t, ks, jobID, schema.AnalyzerDAST, schema.VerdictPass, "zap-2.16.0", ts),
 		makeSignedRawAtt(t, ks, jobID, schema.AnalyzerLLM, schema.VerdictPass, "gemini-3.5-flash-lite", ts),
+		makeSBOMAtt(t, ks, jobID, sbom, ts),
 	}
 	rec := doJSON(t, mux, http.MethodPost, "/v1/oracle/attest", makeTestAttestPayload(jobID, ks, sbom, atts))
 	if rec.Code != http.StatusOK {

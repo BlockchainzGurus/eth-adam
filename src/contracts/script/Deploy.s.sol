@@ -41,7 +41,7 @@ contract DeployScript is Script {
     error UnsupportedZKTLSMode(string mode);
     /// @notice `ZKTLS_MODE=tlsnotary` senza `ZK_NOTARY_ADDRESS` valorizzato.
     error ZeroNotaryAddress();
-    /// @notice `ZKTLS_MODE=noir` senza tutte e 3 le chiavi pubbliche Ed25519 (stesso selettore di `NoirVerifierAdapter`).
+    /// @notice `ZKTLS_MODE=noir` senza tutte e 4 le chiavi pubbliche Ed25519 (stesso selettore di `NoirVerifierAdapter`).
     error ZeroAnalyzerKey();
     /// @notice `sync` invocato con `ZKTLS_MODE=noir`: usare `DeployNoirScript` per installare `NoirVerifierAdapter`.
     error UseDeployNoirScript();
@@ -68,14 +68,15 @@ contract DeployScript is Script {
     /// @notice Entry point `forge script`: legge la configurazione dall'ambiente.
     /// @dev `ADMIN_SIGNER_PRIVATE_KEY`, `ADMIN_ADDRESS` (opzionale), `ORACLE_ADDRESS` (o, in alternativa,
     ///      `ORACLE_SIGNER_PRIVATE_KEY`), `REVOKER_ADDRESS` (o `REVOKER_SIGNER_PRIVATE_KEY`), `ZKTLS_MODE`,
-    ///      `ZK_NOTARY_ADDRESS`, `ZK_SAST_PUBLIC_KEY`, `ZK_DAST_PUBLIC_KEY`, `ZK_LLM_PUBLIC_KEY`.
+    ///      `ZK_NOTARY_ADDRESS`, `ZK_SAST_PUBLIC_KEY`, `ZK_DAST_PUBLIC_KEY`, `ZK_LLM_PUBLIC_KEY`,
+    ///      `ZK_SBOM_PUBLIC_KEY`.
     /// @return registry Il `CertificateRegistry` deployato a nonce=1.
     /// @return verifierAddr Il verifier deployato a nonce=0.
     function run() external returns (CertificateRegistry registry, address verifierAddr) {
         (uint256 adminKey,) = _adminFromEnv();
         address oracle = _roleAddress("ORACLE_ADDRESS", "ORACLE_SIGNER_PRIVATE_KEY");
         address revoker = _roleAddress("REVOKER_ADDRESS", "REVOKER_SIGNER_PRIVATE_KEY");
-        (string memory mode, address notary, bytes32[3] memory analyzerKeys) = _modeFromEnv();
+        (string memory mode, address notary, bytes32[4] memory analyzerKeys) = _modeFromEnv();
         return deploy(adminKey, oracle, revoker, mode, notary, analyzerKeys);
     }
 
@@ -91,7 +92,7 @@ contract DeployScript is Script {
         public
         returns (CertificateRegistry registry, address verifierAddr)
     {
-        return deploy(adminKey, oracle, revoker, mode, notary, [bytes32(0), bytes32(0), bytes32(0)]);
+        return deploy(adminKey, oracle, revoker, mode, notary, [bytes32(0), bytes32(0), bytes32(0), bytes32(0)]);
     }
 
     /// @notice Deploy con parametri espliciti e validazione delle chiavi Ed25519 per la modalita' `noir`.
@@ -102,7 +103,7 @@ contract DeployScript is Script {
     /// @param revoker Indirizzo che riceve solo `REVOKER_ROLE`.
     /// @param mode `mock`, `tlsnotary` oppure `noir`.
     /// @param notary Indirizzo del firmatario del Notary (obbligatorio per `tlsnotary`).
-    /// @param analyzerKeys Chiavi pubbliche Ed25519 `[SAST, DAST, LLM]` (obbligatorie per `noir`).
+    /// @param analyzerKeys Chiavi pubbliche Ed25519 `[SAST, DAST, LLM, SBOM]` (obbligatorie per `noir`).
     /// @return registry Il `CertificateRegistry` deployato a nonce=1.
     /// @return verifierAddr Il verifier deployato a nonce=0.
     function deploy(
@@ -111,7 +112,7 @@ contract DeployScript is Script {
         address revoker,
         string memory mode,
         address notary,
-        bytes32[3] memory analyzerKeys
+        bytes32[4] memory analyzerKeys
     ) public returns (CertificateRegistry registry, address verifierAddr) {
         address admin = vm.addr(adminKey);
         if (oracle == address(0)) revert MissingRoleAddress("ORACLE");
@@ -136,7 +137,7 @@ contract DeployScript is Script {
     /// @return verifierAddr Il nuovo verifier impostato nel registro.
     function syncVerifier(address registryAddr) external returns (address verifierAddr) {
         (uint256 adminKey,) = _adminFromEnv();
-        (string memory mode, address notary, bytes32[3] memory analyzerKeys) = _modeFromEnv();
+        (string memory mode, address notary, bytes32[4] memory analyzerKeys) = _modeFromEnv();
         return sync(registryAddr, adminKey, mode, notary, analyzerKeys);
     }
 
@@ -152,7 +153,7 @@ contract DeployScript is Script {
         public
         returns (address verifierAddr)
     {
-        return sync(registryAddr, adminKey, mode, notary, [bytes32(0), bytes32(0), bytes32(0)]);
+        return sync(registryAddr, adminKey, mode, notary, [bytes32(0), bytes32(0), bytes32(0), bytes32(0)]);
     }
 
     /// @notice Sostituzione del verifier per `mock` o `tlsnotary` con firma estesa.
@@ -163,14 +164,14 @@ contract DeployScript is Script {
     /// @param adminKey Chiave di un account con `DEFAULT_ADMIN_ROLE` sul registro.
     /// @param mode `mock` oppure `tlsnotary`.
     /// @param notary Indirizzo del firmatario del Notary (obbligatorio per `tlsnotary`).
-    /// @param analyzerKeys Chiavi pubbliche Ed25519 `[SAST, DAST, LLM]` (ignorate per `mock`/`tlsnotary`).
+    /// @param analyzerKeys Chiavi pubbliche Ed25519 `[SAST, DAST, LLM, SBOM]` (ignorate per `mock`/`tlsnotary`).
     /// @return verifierAddr Il nuovo verifier impostato nel registro.
     function sync(
         address registryAddr,
         uint256 adminKey,
         string memory mode,
         address notary,
-        bytes32[3] memory analyzerKeys
+        bytes32[4] memory analyzerKeys
     ) public returns (address verifierAddr) {
         if (registryAddr.code.length == 0) revert RegistryNotDeployed(registryAddr);
         if (keccak256(bytes(mode)) == keccak256("noir")) revert UseDeployNoirScript();
@@ -199,24 +200,28 @@ contract DeployScript is Script {
         }
     }
 
-    /// @dev Legge `ZKTLS_MODE` (default vuoto, quindi rifiutato), `ZK_NOTARY_ADDRESS` e le 3 chiavi Noir.
-    function _modeFromEnv() internal view returns (string memory mode, address notary, bytes32[3] memory analyzerKeys) {
+    /// @dev Legge `ZKTLS_MODE` (default vuoto, quindi rifiutato), `ZK_NOTARY_ADDRESS` e le 4 chiavi Noir.
+    function _modeFromEnv() internal view returns (string memory mode, address notary, bytes32[4] memory analyzerKeys) {
         mode = vm.envOr("ZKTLS_MODE", string(""));
         notary = vm.envOr("ZK_NOTARY_ADDRESS", address(0));
         analyzerKeys = [
             vm.envOr("ZK_SAST_PUBLIC_KEY", bytes32(0)),
             vm.envOr("ZK_DAST_PUBLIC_KEY", bytes32(0)),
-            vm.envOr("ZK_LLM_PUBLIC_KEY", bytes32(0))
+            vm.envOr("ZK_LLM_PUBLIC_KEY", bytes32(0)),
+            vm.envOr("ZK_SBOM_PUBLIC_KEY", bytes32(0))
         ];
     }
 
     /// @dev Rifiuta ogni `mode` diverso da `mock` / `tlsnotary` / `noir` prima di qualunque broadcast.
-    function _validateMode(string memory mode, address notary, bytes32[3] memory analyzerKeys) internal pure {
+    function _validateMode(string memory mode, address notary, bytes32[4] memory analyzerKeys) internal pure {
         bytes32 modeHash = keccak256(bytes(mode));
         if (modeHash == keccak256("tlsnotary")) {
             if (notary == address(0)) revert ZeroNotaryAddress();
         } else if (modeHash == keccak256("noir")) {
-            if (analyzerKeys[0] == bytes32(0) || analyzerKeys[1] == bytes32(0) || analyzerKeys[2] == bytes32(0)) {
+            if (
+                analyzerKeys[0] == bytes32(0) || analyzerKeys[1] == bytes32(0) || analyzerKeys[2] == bytes32(0)
+                    || analyzerKeys[3] == bytes32(0)
+            ) {
                 revert ZeroAnalyzerKey();
             }
         } else if (modeHash != keccak256("mock")) {

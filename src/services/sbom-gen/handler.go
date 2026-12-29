@@ -38,8 +38,9 @@ type snapshotRequest struct {
 
 // generateResponse is SBOMGenerateResponse of openapi-internal.yaml.
 type generateResponse struct {
-	SBOM            schema.SBOMDocument    `json:"sbom"`
-	VendoredMatches []schema.VendoredMatch `json:"vendoredMatches,omitempty"`
+	SBOM            schema.SBOMDocument        `json:"sbom"`
+	Attestation     schema.AnalyzerAttestation `json:"attestation"`
+	VendoredMatches []schema.VendoredMatch     `json:"vendoredMatches,omitempty"`
 }
 
 type requestError struct{ code, message string }

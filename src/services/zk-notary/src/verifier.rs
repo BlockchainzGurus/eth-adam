@@ -23,6 +23,7 @@ use zk_common::{
 };
 
 const PASS: &str = "PASS";
+const SBOM: &str = "SBOM";
 
 /// Motivo per cui una sessione termina senza firma.
 #[derive(Debug, thiserror::Error)]
@@ -51,7 +52,7 @@ pub enum NotaryError {
 pub struct Notary {
     key: SigningKey,
     chain_id: u64,
-    analyzers: [(&'static str, VerifyingKey); 3],
+    analyzers: [(&'static str, VerifyingKey); 4],
     config: VerifierConfig,
 }
 
@@ -91,6 +92,7 @@ impl Notary {
                 ("SAST", load_public_key(keys_dir, "sast.pub")?),
                 ("DAST", load_public_key(keys_dir, "dast.pub")?),
                 ("LLM", load_public_key(keys_dir, "llm.pub")?),
+                (SBOM, load_public_key(keys_dir, "sbom.pub")?),
             ],
             config,
         })
@@ -197,9 +199,9 @@ impl Notary {
         if bundle.sbom_verdict != PASS || bundle.overall_verdict != PASS {
             return Err(NotaryError::Bundle("verdetto diverso da PASS"));
         }
-        // Tre elementi e ogni tipo presente: esattamente un SAST, un DAST e un LLM.
+        // Quattro elementi e ogni tipo presente: esattamente un SAST, un DAST, un LLM e una SBOM.
         if bundle.attestations.len() != self.analyzers.len() {
-            return Err(NotaryError::Bundle("servono esattamente 3 attestazioni"));
+            return Err(NotaryError::Bundle("servono esattamente 4 attestazioni"));
         }
         for (kind, key) in &self.analyzers {
             let attestation = bundle
@@ -208,6 +210,9 @@ impl Notary {
                 .find(|attestation| attestation.kind == *kind)
                 .ok_or(NotaryError::Bundle("attestazione mancante o duplicata"))?;
             check_attestation(bundle, attestation)?;
+            if *kind == SBOM && attestation.report_hash_sha256 != bundle.sbom_hash_sha256 {
+                return Err(NotaryError::Bundle("SBOM diversa da quella firmata"));
+            }
             if !verify_signature(attestation, key) {
                 return Err(NotaryError::Attestation(kind));
             }
@@ -358,6 +363,7 @@ mod tests {
     const SAST: &str = include_str!("../../testdata/zktls/keys/sast.pub");
     const DAST: &str = include_str!("../../testdata/zktls/keys/dast.pub");
     const LLM: &str = include_str!("../../testdata/zktls/keys/llm.pub");
+    const SBOM_PUB: &str = include_str!("../../testdata/zktls/keys/sbom.pub");
     const PRIVATE_KEY: &str = "0x0101010101010101010101010101010101010101010101010101010101010101";
 
     /// Notary con le chiavi pubbliche della fixture.
@@ -366,7 +372,12 @@ mod tests {
         Notary {
             key: parse_private_key(PRIVATE_KEY).unwrap(),
             chain_id: 13370,
-            analyzers: [("SAST", key(SAST)), ("DAST", key(DAST)), ("LLM", key(LLM))],
+            analyzers: [
+                ("SAST", key(SAST)),
+                ("DAST", key(DAST)),
+                ("LLM", key(LLM)),
+                (SBOM, key(SBOM_PUB)),
+            ],
             config: VerifierConfig::builder()
                 .root_store(RootCertStore::empty())
                 .build()
@@ -540,7 +551,7 @@ mod tests {
         assert!(edit(|_| {}).is_ok());
         assert!(edit(|b| b.attestations.reverse()).is_ok());
 
-        let rejected: [Change; 18] = [
+        let rejected: [Change; 20] = [
             ("sbom FAIL", &|b| b.sbom_verdict = "FAIL".into()),
             ("overall ERROR", &|b| b.overall_verdict = "ERROR".into()),
             ("verdetto minuscolo", &|b| b.overall_verdict = "pass".into()),
@@ -558,8 +569,12 @@ mod tests {
                 b.attestations[2] = b.attestations[0].clone()
             }),
             ("tipo sconosciuto", &|b| {
-                b.attestations[0].kind = "SBOM".into()
+                b.attestations[0].kind = "ALTRO".into()
             }),
+            ("SBOM diversa da quella firmata", &|b| {
+                b.sbom_hash_sha256 = "0".repeat(64)
+            }),
+            ("SBOM FAIL", &|b| b.attestations[3].verdict = "FAIL".into()),
             ("altro job", &|b| b.attestations[0].job_id = "altro".into()),
             ("altro commit", &|b| {
                 b.attestations[0].commit_sha = "0".repeat(40)
@@ -588,7 +603,7 @@ mod tests {
 
     #[test]
     fn every_signed_field_is_authenticated() {
-        let altered: [Change; 8] = [
+        let altered: [Change; 9] = [
             ("engineVersion", &|b| {
                 b.attestations[0].engine_version = "altro".into()
             }),
@@ -597,6 +612,10 @@ mod tests {
             }),
             ("reportHash", &|b| {
                 b.attestations[2].report_hash_sha256 = "0".repeat(64)
+            }),
+            ("SBOM e report sostituiti insieme", &|b| {
+                b.sbom_hash_sha256 = "0".repeat(64);
+                b.attestations[3].report_hash_sha256 = "0".repeat(64);
             }),
             ("issuedAt", &|b| {
                 b.attestations[0].issued_at = "2026-12-20T10:00:00Z".into()

@@ -17,7 +17,7 @@ contract NoirVerifierAdapterTest is Test {
     bytes32 internal sourceDigest;
     uint64 internal oldest;
     uint64 internal newest;
-    bytes32[3] internal keys;
+    bytes32[4] internal keys;
 
     function setUp() public {
         vm.chainId(13370);
@@ -27,18 +27,22 @@ contract NoirVerifierAdapterTest is Test {
         sbomHash = vm.parseJsonBytes32(json, ".sbom");
         commitHash = vm.parseJsonBytes32(json, ".commit");
         sourceDigest = vm.parseJsonBytes32(json, ".source");
-        keys =
-            [vm.parseJsonBytes32(json, ".sast"), vm.parseJsonBytes32(json, ".dast"), vm.parseJsonBytes32(json, ".llm")];
+        keys = [
+            vm.parseJsonBytes32(json, ".sast"),
+            vm.parseJsonBytes32(json, ".dast"),
+            vm.parseJsonBytes32(json, ".llm"),
+            vm.parseJsonBytes32(json, ".sbomSigner")
+        ];
         oldest = uint64(vm.parseJsonUint(json, ".oldest"));
         newest = uint64(vm.parseJsonUint(json, ".newest"));
         vm.warp(newest);
 
-        adapter = _deployAdapter(keys[0], keys[1], keys[2]);
+        adapter = _deployAdapter(keys);
         registry = _deployRegistry(adapter);
     }
 
-    function _deployAdapter(bytes32 sastKey, bytes32 dastKey, bytes32 llmKey) internal returns (NoirVerifierAdapter) {
-        return new NoirVerifierAdapter(sastKey, dastKey, llmKey);
+    function _deployAdapter(bytes32[4] memory k) internal returns (NoirVerifierAdapter) {
+        return new NoirVerifierAdapter(k[0], k[1], k[2], k[3]);
     }
 
     function _deployRegistry(NoirVerifierAdapter verifier) internal returns (CertificateRegistry) {
@@ -80,6 +84,7 @@ contract NoirVerifierAdapterTest is Test {
         assertEq(adapter.SAST_KEY(), keys[0]);
         assertEq(adapter.DAST_KEY(), keys[1]);
         assertEq(adapter.LLM_KEY(), keys[2]);
+        assertEq(adapter.SBOM_KEY(), keys[3]);
 
         _send(registry, certHash, sbomHash, commitHash, sourceDigest, oldest, newest, proof);
         assertTrue(registry.isValid(certHash));
@@ -127,14 +132,12 @@ contract NoirVerifierAdapterTest is Test {
         vm.chainId(13370);
         bytes32 flip = bytes32(uint256(1));
 
-        registry = _deployRegistry(_deployAdapter(keys[0] ^ flip, keys[1], keys[2]));
-        _expectInvalidProof(certHash, sbomHash, commitHash, sourceDigest, oldest, newest, proof);
-
-        registry = _deployRegistry(_deployAdapter(keys[0], keys[1] ^ flip, keys[2]));
-        _expectInvalidProof(certHash, sbomHash, commitHash, sourceDigest, oldest, newest, proof);
-
-        registry = _deployRegistry(_deployAdapter(keys[0], keys[1], keys[2] ^ flip));
-        _expectInvalidProof(certHash, sbomHash, commitHash, sourceDigest, oldest, newest, proof);
+        for (uint256 i = 0; i < keys.length; ++i) {
+            bytes32[4] memory otherKeys = keys;
+            otherKeys[i] ^= flip;
+            registry = _deployRegistry(_deployAdapter(otherKeys));
+            _expectInvalidProof(certHash, sbomHash, commitHash, sourceDigest, oldest, newest, proof);
+        }
     }
 
     function testAlteredProofIsRejected() public {
@@ -171,13 +174,11 @@ contract NoirVerifierAdapterTest is Test {
     }
 
     function testConstructorRejectsZeroKey() public {
-        vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
-        _deployAdapter(bytes32(0), keys[1], keys[2]);
-
-        vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
-        _deployAdapter(keys[0], bytes32(0), keys[2]);
-
-        vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
-        _deployAdapter(keys[0], keys[1], bytes32(0));
+        for (uint256 i = 0; i < keys.length; ++i) {
+            bytes32[4] memory missingKey = keys;
+            missingKey[i] = bytes32(0);
+            vm.expectRevert(NoirVerifierAdapter.ZeroAnalyzerKey.selector);
+            _deployAdapter(missingKey);
+        }
     }
 }

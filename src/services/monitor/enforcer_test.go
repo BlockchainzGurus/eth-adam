@@ -30,17 +30,20 @@ func setupMonitorFixture(t *testing.T) (schema.MonitorEnforceRequest, map[schema
 		ExpiresAt:          now.Add(24 * time.Hour),
 	}
 
-	pubKeys := make(map[schema.AnalyzerKind]ed25519.PublicKey, 3)
-	atts := make([]schema.AnalyzerAttestation, 0, 3)
-	summaries := make([]schema.AnalyzerSummary, 0, 3)
+	pubKeys := make(map[schema.AnalyzerKind]ed25519.PublicKey, 4)
+	atts := make([]schema.AnalyzerAttestation, 0, 4)
+	summaries := make([]schema.AnalyzerSummary, 0, 4)
 
-	for _, kind := range []schema.AnalyzerKind{schema.AnalyzerSAST, schema.AnalyzerDAST, schema.AnalyzerLLM} {
+	for _, kind := range requiredAnalyzers {
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			t.Fatalf("keygen %s: %v", kind, err)
 		}
 		pubKeys[kind] = pub
 		reportHash := crypto.SHA256Hex([]byte(kind))
+		if kind == schema.AnalyzerSBOM {
+			reportHash = sbomHash
+		}
 		engineVersion := "1.0.0"
 		rulesetHash := crypto.SHA256Hex([]byte("ruleset-" + kind))
 		signed, err := crypto.SignAttestation(schema.AnalyzerAttestation{
@@ -154,7 +157,7 @@ func TestEnforceSafetyAcceptsValidBundle(t *testing.T) {
 func TestEnforceSafetyBlocksViolations(t *testing.T) {
 	t.Run("missing analyzer", func(t *testing.T) {
 		req, pubKeys, now := setupMonitorFixture(t)
-		req.Attestations = req.Attestations[:2]
+		req.Attestations = req.Attestations[:3]
 		if err := EnforceSafety(req, pubKeys, now); err == nil {
 			t.Fatal("expected safety violation on missing analyzer")
 		}
@@ -208,6 +211,20 @@ func TestEnforceSafetyBlocksViolations(t *testing.T) {
 		req.SBOMHashSHA256 = crypto.SHA256Hex([]byte("different-sbom"))
 		if err := EnforceSafety(req, pubKeys, now); err == nil {
 			t.Fatal("expected safety violation on sbomHash mismatch")
+		}
+	})
+
+	t.Run("sbom replaced everywhere but in the signed attestation", func(t *testing.T) {
+		req, pubKeys, now := setupMonitorFixture(t)
+		req.SBOMHashSHA256 = crypto.SHA256Hex([]byte("different-sbom"))
+		var doc schema.CertificateDocument
+		if err := json.Unmarshal(req.CertRawJSON, &doc); err != nil {
+			t.Fatalf("unmarshal certDoc: %v", err)
+		}
+		doc.SBOMHashSHA256 = req.SBOMHashSHA256
+		resignCertDoc(t, &req, doc)
+		if err := EnforceSafety(req, pubKeys, now); err == nil {
+			t.Fatal("expected safety violation on an SBOM that sbom-gen did not sign")
 		}
 	})
 
@@ -363,7 +380,7 @@ func TestEnforceSafetyBlocksViolations(t *testing.T) {
 		if err := json.Unmarshal(req.CertRawJSON, &doc); err != nil {
 			t.Fatalf("unmarshal certDoc: %v", err)
 		}
-		doc.Analyzers = doc.Analyzers[:2]
+		doc.Analyzers = doc.Analyzers[:3]
 		resignCertDoc(t, &req, doc)
 		if err := EnforceSafety(req, pubKeys, now); err == nil {
 			t.Fatal("expected safety violation on missing analyzer summary")

@@ -63,11 +63,11 @@ CREATE INDEX idx_jobs_user_state_created ON jobs (user_id, state, created_at DES
 CREATE INDEX idx_jobs_commit_sha ON jobs (commit_sha);
 CREATE INDEX idx_jobs_state ON jobs (state);
 
--- Attestazioni Ed25519 degli analizzatori (strettamente append-only)
+-- Attestazioni Ed25519 di analizzatori e sbom-gen (strettamente append-only)
 CREATE TABLE analyzer_attestations (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     job_id VARCHAR(64) NOT NULL REFERENCES jobs(job_id) ON DELETE RESTRICT,
-    kind TEXT NOT NULL CHECK (kind IN ('SAST', 'DAST', 'LLM')),
+    kind TEXT NOT NULL CHECK (kind IN ('SAST', 'DAST', 'LLM', 'SBOM')),
     engine_version VARCHAR(128) NOT NULL CHECK (char_length(engine_version) >= 1),
     ruleset_hash CHAR(64) NOT NULL CHECK (ruleset_hash ~ '^[0-9a-f]{64}$'),
     commit_sha CHAR(40) NOT NULL CHECK (commit_sha ~ '^[0-9a-f]{40}$'),
