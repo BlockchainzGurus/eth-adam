@@ -15,7 +15,9 @@
     type PrepareJobResult,
     type UserProfile
   } from '../lib/api/client';
+  import { errorText } from '../lib/api/errors';
   import DeveloperDashboard from '../lib/components/DeveloperDashboard.svelte';
+  import JobsPanel from '../lib/components/JobsPanel.svelte';
   import RequesterView from '../lib/components/RequesterView.svelte';
 
   let user = $state<UserProfile | null>(null);
@@ -37,9 +39,26 @@
   let githubToken = $state('');
   let dastEntrypoint = $state('');
   let prepared = $state<PrepareJobResult | null>(null);
+  let jobsPanel = $state<ReturnType<typeof JobsPanel>>();
+  let dashboard = $state<ReturnType<typeof DeveloperDashboard>>();
+  let confirmationExpired = $state(false);
 
-  function errorText(err: unknown): string {
-    return err instanceof Error ? err.message : 'Errore imprevisto';
+  $effect(() => {
+    if (!prepared) return;
+    const remaining = Date.parse(prepared.confirmationExpiresAt) - Date.now();
+    confirmationExpired = remaining <= 0;
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => (confirmationExpired = true), remaining);
+    return () => clearTimeout(timer);
+  });
+
+  // Uno step-up concluso dopo il logout non deve riaprire la sessione a video.
+  function updateUser(updated: UserProfile): void {
+    if (user?.userId === updated.userId) user = updated;
+  }
+
+  function timeText(value: string): string {
+    return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   }
 
   async function perform(action: () => Promise<void>): Promise<void> {
@@ -137,6 +156,7 @@
         dastEntrypoint
       );
       message = `Analisi avviata per il job ${result.jobId} (${result.state}).`;
+      jobsPanel?.track(result);
       prepared = null;
       // Il PAT non viene mantenuto dopo il dispatch: per un nuovo job va
       // reinserito deliberatamente dall'utente.
@@ -150,6 +170,7 @@
       if (!prepared) return;
       const result = await cancelJob(prepared.jobId);
       message = `Job ${result.jobId} annullato (${result.state}).`;
+      jobsPanel?.track(result);
       prepared = null;
       githubToken = '';
       dastEntrypoint = '';
@@ -249,7 +270,6 @@
   </section>
 
   {#if user.role === 'DEVELOPER'}
-    <DeveloperDashboard />
     <section aria-labelledby="submit-heading">
       <h2 id="submit-heading">Sottomissione Repository &amp; Conferma Pre-Analisi</h2>
       <form onsubmit={handlePrepare} aria-labelledby="submit-heading">
@@ -294,22 +314,42 @@
           <p><strong>Owner:</strong> {prepared.owner} — <strong>Repo:</strong> {prepared.repo}</p>
           <p><strong>URL canonico:</strong> {prepared.canonicalRepoUrl}</p>
           <p><strong>Commit SHA:</strong> {prepared.commitSha || 'HEAD'}</p>
+          <p><strong>Messaggio:</strong></p>
+          <p class="commit-message">{prepared.commitMessage}</p>
+          <p>
+            <strong>Data commit:</strong> {new Date(prepared.committedAt).toLocaleString('it-IT')} ·
+            Conferma entro le {timeText(prepared.confirmationExpiresAt)}
+          </p>
           <div class="field">
             <label for="dast-entrypoint">Entrypoint DAST (opzionale)</label>
             <input
               id="dast-entrypoint"
               bind:value={dastEntrypoint}
               maxlength="256"
-              placeholder="es. uvicorn app:app --port 8000"
+              placeholder="es. app.py:app"
+              aria-describedby="dast-entrypoint-help"
             />
+            <small id="dast-entrypoint-help">File .py del repository, con oggetto facoltativo.</small>
           </div>
+          <p id="confirm-expired" class="error" aria-live="polite">
+            {#if confirmationExpired}Il termine per la conferma è scaduto: ripeti la verifica dei metadati.{/if}
+          </p>
           <div class="actions">
-            <button type="button" onclick={handleConfirm} disabled={busy}>Conferma e avvia analisi</button>
+            <button
+              type="button"
+              onclick={handleConfirm}
+              disabled={busy || confirmationExpired}
+              aria-describedby="confirm-expired"
+            >
+              Conferma e avvia analisi
+            </button>
             <button type="button" class="secondary" onclick={handleCancel} disabled={busy}>Annulla job</button>
           </div>
         </div>
       {/if}
     </section>
+    <JobsPanel bind:this={jobsPanel} onCertified={() => dashboard?.load()} />
+    <DeveloperDashboard bind:this={dashboard} {user} onUserChange={updateUser} />
   {:else}
     <RequesterView />
   {/if}
@@ -397,5 +437,10 @@
     background: #f0fdf4;
     border: 1px solid #86efac;
     border-radius: 0.375rem;
+    overflow-wrap: anywhere;
+  }
+
+  .commit-message {
+    white-space: pre-wrap;
   }
 </style>

@@ -49,27 +49,100 @@ export interface JobSummary {
   expiresAt?: string;
 }
 
+export interface AnalyzerSummary {
+  kind: 'SBOM' | 'SAST' | 'DAST' | 'LLM';
+  engineVersion: string;
+  rulesetHash: string;
+  verdict: 'PASS' | 'FAIL' | 'ERROR';
+  reportHashSha256: string;
+  issuedAt: string;
+}
+
+export interface VendoredMatch {
+  filePath: string;
+  matchedLibrary: string;
+  fileSha256: string;
+}
+
+export interface UnpinnedDependency {
+  manifestPath: string;
+  package: string;
+  specifier: string;
+}
+
+export interface CVEFinding {
+  vulnerabilityId: string;
+  packageName: string;
+  installedVersion: string;
+  fixedVersion?: string;
+  severity: string;
+  title?: string;
+}
+
+export interface JobDetail extends JobSummary {
+  commitMessage?: string;
+  committedAt?: string;
+  confirmationExpiresAt?: string;
+  updatedAt?: string;
+  txHash?: string;
+  vendoredCodeDetected?: boolean;
+  vendoredMatches?: VendoredMatch[];
+  sbomVerdict?: 'PASS' | 'FAIL' | 'ERROR';
+  unpinnedDependencies?: UnpinnedDependency[];
+  cveFindings?: CVEFinding[];
+  injectionDetected?: boolean;
+  analyzers?: AnalyzerSummary[];
+  rejectionReason?: string;
+}
+
+export interface JobListResponse {
+  items: JobSummary[];
+  nextCursor?: string;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
-    public readonly status: number
+    public readonly status: number,
+    public readonly code?: string,
+    public readonly retryAfter?: number
   ) {
     super(message);
     this.name = 'ApiError';
   }
 }
 
-function errorMessage(payload: unknown, fallback: string): string {
-  if (payload !== null && typeof payload === 'object' && 'error' in payload) {
-    const message = (payload as { error?: unknown }).error;
-    if (typeof message === 'string' && message.length > 0) {
-      return message;
-    }
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
-  return fallback;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+function textField(payload: unknown, field: 'error' | 'code'): string | undefined {
+  if (payload === null || typeof payload !== 'object') return undefined;
+  const value = (payload as Record<string, unknown>)[field];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+// Solo secondi interi positivi: la forma data HTTP non è emessa dalle nostre API.
+function retryAfterSeconds(response: Response): number | undefined {
+  const value = response.headers.get('Retry-After') ?? '';
+  return /^[1-9][0-9]*$/.test(value) ? Number(value) : undefined;
+}
+
+function apiError(response: Response, text: string): ApiError {
+  const payload = parseJson(text);
+  return new ApiError(
+    textField(payload, 'error') ?? `Errore HTTP ${response.status}`,
+    response.status,
+    textField(payload, 'code'),
+    retryAfterSeconds(response)
+  );
+}
+
+async function send<T>(path: string, init: RequestInit = {}): Promise<{ payload: T; response: Response }> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -80,18 +153,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers
   });
   const text = await response.text();
-  let payload: unknown = undefined;
-  if (text.length > 0) {
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = undefined;
-    }
-  }
   if (!response.ok) {
-    throw new ApiError(errorMessage(payload, `Errore HTTP ${response.status}`), response.status);
+    throw apiError(response, text);
   }
-  return payload as T;
+  return { payload: parseJson(text) as T, response };
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return (await send<T>(path, init)).payload;
 }
 
 export function registerUser(input: RegisterRequest): Promise<UserProfile> {
@@ -224,6 +293,16 @@ export function cancelJob(jobId: string): Promise<JobSummary> {
   });
 }
 
+export function listJobs(cursor?: string): Promise<JobListResponse> {
+  const query = cursor ? `?${new URLSearchParams({ cursor }).toString()}` : '';
+  return request<JobListResponse>(`/api/v1/jobs${query}`);
+}
+
+export async function getJob(jobId: string): Promise<{ job: JobDetail; retryAfter?: number }> {
+  const { payload, response } = await send<JobDetail>(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
+  return { job: payload, retryAfter: retryAfterSeconds(response) };
+}
+
 export interface DeveloperNotification {
   id: string;
   userId: string;
@@ -258,6 +337,15 @@ export interface CertificateSummary {
   reverificationReason?: string;
 }
 
+export interface RevokeResult {
+  certHashSha256: string;
+  revoked: boolean;
+  revokedAt: string;
+  revocationReason: string;
+  txHash: string;
+  revocationTxHash: string;
+}
+
 export interface NotificationListResponse {
   items: DeveloperNotification[];
 }
@@ -279,7 +367,7 @@ export async function listNotifications(onlyUnread = false): Promise<DeveloperNo
 }
 
 export function markNotificationRead(notificationId: string): Promise<DeveloperNotification> {
-  return request<DeveloperNotification>(`/api/v1/notifications/${notificationId}/read`, {
+  return request<DeveloperNotification>(`/api/v1/notifications/${encodeURIComponent(notificationId)}/read`, {
     method: 'POST',
     body: '{}'
   });
@@ -296,20 +384,20 @@ export function lookupCertificate(repoUrl: string, commitSha: string): Promise<C
 }
 
 export function getCertificateMetadata(certHash: string): Promise<CertificateSummary> {
-  return request<CertificateSummary>(`/api/v1/certificates/${certHash}/metadata`);
+  return request<CertificateSummary>(`/api/v1/certificates/${encodeURIComponent(certHash)}/metadata`);
+}
+
+export function revokeCertificate(certHash: string, reason: string): Promise<RevokeResult> {
+  return request<RevokeResult>(`/api/v1/certificates/${encodeURIComponent(certHash)}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({ reason })
+  });
 }
 
 async function downloadArtifact(path: string): Promise<ArtifactDownload> {
   const response = await fetch(path, { credentials: 'include' });
   if (!response.ok) {
-    const text = await response.text();
-    let payload: unknown;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = undefined;
-    }
-    throw new ApiError(errorMessage(payload, `Errore HTTP ${response.status}`), response.status);
+    throw apiError(response, await response.text());
   }
   return {
     bytes: new Uint8Array(await response.arrayBuffer()),
@@ -318,9 +406,9 @@ async function downloadArtifact(path: string): Promise<ArtifactDownload> {
 }
 
 export function downloadCertificate(certHash: string): Promise<ArtifactDownload> {
-  return downloadArtifact(`/api/v1/certificates/${certHash}`);
+  return downloadArtifact(`/api/v1/certificates/${encodeURIComponent(certHash)}`);
 }
 
 export function downloadCertificateSBOM(certHash: string): Promise<ArtifactDownload> {
-  return downloadArtifact(`/api/v1/certificates/${certHash}/sbom`);
+  return downloadArtifact(`/api/v1/certificates/${encodeURIComponent(certHash)}/sbom`);
 }

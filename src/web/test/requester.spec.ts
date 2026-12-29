@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import {
   encodeFunctionResult,
   parseAbi,
@@ -179,4 +180,142 @@ test('Requester verifica un certificate con viem tramite RPC mockato', async ({ 
 
   await page.getByRole('button', { name: 'Verifica on-chain obbligatoria' }).click();
   await expect(page.getByText('CERTIFICATO VALIDO', { exact: true })).toBeVisible();
+});
+
+const certHashButton = (page: Page) => page.getByRole('button', { name: 'Cerca per certHash' });
+const verifyButton = (page: Page) => page.getByRole('button', { name: 'Verifica on-chain obbligatoria' });
+const certificateDownload = (page: Page) => page.getByRole('button', { name: 'Scarica certificato' });
+const sbomDownload = (page: Page) => page.getByRole('button', { name: 'Scarica SBOM' });
+
+function mockMetadata(page: Page, fixture: Fixture, metadata: CertificateSummary = fixture.summary) {
+  return page.route(`**/api/v1/certificates/*/metadata`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(metadata) })
+  );
+}
+
+async function searchByHash(page: Page, certHash: string): Promise<void> {
+  await page.getByLabel('certHash del certificato').fill(certHash);
+  await certHashButton(page).click();
+}
+
+async function savedFile(page: Page, button: ReturnType<typeof certificateDownload>) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.press('Enter')]);
+  return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
+}
+
+test('ricerca per certHash, verifica e download dei byte verificati', async ({ page }) => {
+  const fixture = createFixture();
+  await mockRequesterApi(page, fixture);
+  await mockMetadata(page, fixture);
+  await page.addInitScript(() => {
+    const urls = { created: 0, revoked: 0 };
+    Object.assign(window, { urls });
+    const create = URL.createObjectURL.bind(URL);
+    const revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => (urls.created++, create(blob));
+    URL.revokeObjectURL = (url) => (urls.revoked++, revoke(url));
+  });
+  const fetched: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith(`/api/v1/certificates/${fixture.certHash}`)) fetched.push(path);
+  });
+  await page.goto('/');
+
+  await searchByHash(page, ` ${fixture.certHash.toUpperCase()} `);
+  await expect(page.getByText('Metadati ricevuti')).toBeVisible();
+  await expect(certificateDownload(page)).toHaveCount(0);
+  await verifyButton(page).click();
+  await expect(page.getByText('CERTIFICATO VALIDO', { exact: true })).toBeVisible();
+  const afterVerification = fetched.length;
+
+  const certificate = await savedFile(page, certificateDownload(page));
+  expect(certificate.name).toBe(`certificate-${fixture.certHash}.json`);
+  expect(certificate.bytes.equals(Buffer.from(fixture.certificateBytes))).toBe(true);
+  const sbom = await savedFile(page, sbomDownload(page));
+  expect(sbom.name).toBe(`sbom-${fixture.sbomHash}.json`);
+  expect(sbom.bytes.equals(Buffer.from(fixture.sbomBytes))).toBe(true);
+
+  expect(fetched).toHaveLength(afterVerification);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { urls: unknown }).urls))
+    .toEqual({ created: 2, revoked: 2 });
+
+  // Modificare la ricerca elimina esito e download.
+  await page.getByLabel('certHash del certificato').fill('a');
+  await expect(page.getByText('CERTIFICATO VALIDO', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Metadati ricevuti')).toHaveCount(0);
+  await expect(certificateDownload(page)).toHaveCount(0);
+  await expect(sbomDownload(page)).toHaveCount(0);
+});
+
+test('una verifica fallita non offre download', async ({ page }) => {
+  const fixture = createFixture();
+  fixture.certificateTuple[7] = true;
+  await mockRequesterApi(page, fixture);
+  await mockMetadata(page, fixture);
+  await page.goto('/');
+
+  await searchByHash(page, fixture.certHash);
+  await verifyButton(page).click();
+  await expect(page.getByText('CERTIFICATO NON VALIDO', { exact: true })).toBeVisible();
+  await expect(certificateDownload(page)).toHaveCount(0);
+  await expect(sbomDownload(page)).toHaveCount(0);
+});
+
+test('i metadati di un altro certHash sono rifiutati', async ({ page }) => {
+  const fixture = createFixture();
+  await mockRequesterApi(page, fixture);
+  await mockMetadata(page, fixture);
+  await page.goto('/');
+
+  await searchByHash(page, 'b'.repeat(64));
+  await expect(page.getByRole('alert')).toHaveText('I metadati ricevuti non corrispondono al certHash richiesto.');
+  await expect(page.getByText('Metadati ricevuti', { exact: true })).toHaveCount(0);
+});
+
+test('una risposta arrivata dopo una nuova ricerca viene scartata', async ({ page }) => {
+  const fixture = createFixture();
+  await mockRequesterApi(page, fixture);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/v1/certificates/${fixture.certHash}`, async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  await mockMetadata(page, fixture);
+  await page.goto('/');
+
+  await searchByHash(page, fixture.certHash);
+  await verifyButton(page).click();
+  await page.getByLabel('certHash del certificato').fill('a');
+  await expect(certHashButton(page)).toBeEnabled();
+  const finished = page.waitForResponse((response) => response.url().endsWith('/rpc') && response.request().postData()!.includes(toFunctionSelector('getCertificate(bytes32)')));
+  release();
+  await finished;
+  await page.waitForTimeout(300);
+  await expect(page.getByText('CERTIFICATO VALIDO', { exact: true })).toHaveCount(0);
+  await expect(certificateDownload(page)).toHaveCount(0);
+});
+
+test('con il registro a indirizzo zero non parte nessuna chiamata alla chain', async ({ page }) => {
+  const fixture = createFixture();
+  await mockRequesterApi(page, fixture);
+  await mockMetadata(page, fixture);
+  // L'indirizzo pubblico è incorporato nell'HTML: lo si azzera solo per questo test.
+  await page.route('http://localhost:4173/', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(`0x${'0'.repeat(39)}1`, `0x${'0'.repeat(40)}`);
+    await route.fulfill({ response, body });
+  });
+  const chainCalls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/rpc')) chainCalls.push(request.url());
+  });
+  await page.goto('/');
+
+  await searchByHash(page, fixture.certHash);
+  await verifyButton(page).click();
+  await expect(page.getByRole('alert')).toHaveText('Registro dei certificati non configurato.');
+  expect(chainCalls).toEqual([]);
 });
