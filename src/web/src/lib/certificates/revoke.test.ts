@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPasskey } from '../api/webauthn';
-import { revokeWithStepUp } from './revoke';
+import { revokeWithStepUp, StepUpError } from './revoke';
 
 vi.mock('../api/webauthn', () => ({ createPasskey: vi.fn(), getPasskey: vi.fn() }));
 
@@ -87,6 +87,41 @@ describe('revokeWithStepUp', () => {
       'Verifica con passkey annullata: il certificato non è stato revocato.'
     );
     expect(paths(fetchMock)).toEqual([revokePath, '/api/v1/auth/webauthn/login/begin']);
+  });
+
+  it.each([
+    [
+      '503 su login/begin',
+      '/login/begin',
+      () => json({ error: 'Non disponibile.', code: 'SERVICE_UNAVAILABLE' }, 503),
+      { name: 'ApiError', status: 503 }
+    ],
+    [
+      'rete caduta su login/finish',
+      '/login/finish',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+      { name: 'TypeError' }
+    ]
+  ])('step-up fallito (%s): revoca non inviata, causa conservata', async (_name, suffix, fail, cause) => {
+    vi.mocked(getPasskey).mockResolvedValue({ id: 'cred' });
+    const fetchMock = stubApi(stepUpRequired);
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (path: string) => (path.endsWith(suffix) ? fail() : respond(path)));
+
+    const err = await revokeWithStepUp(certHash, 'motivo').catch((reason: unknown) => reason);
+
+    expect(err).toBeInstanceOf(StepUpError);
+    expect(err).toMatchObject({ message: 'Verifica con passkey non riuscita: il certificato non è stato revocato.', cause });
+    expect(paths(fetchMock).filter((path) => path === revokePath)).toHaveLength(1);
+  });
+
+  it('un errore sul secondo tentativo resta quello del server', async () => {
+    vi.mocked(getPasskey).mockResolvedValue({ id: 'cred' });
+    stubApi(stepUpRequired, () => json({ error: 'Non disponibile.', code: 'SERVICE_UNAVAILABLE' }, 503));
+
+    await expect(revokeWithStepUp(certHash, 'motivo')).rejects.toMatchObject({ name: 'ApiError', status: 503 });
   });
 
   it('non fa step-up per gli altri errori', async () => {

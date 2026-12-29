@@ -665,6 +665,42 @@ test('sessione scaduta alla revoca: torna al login', async ({ page }) => {
   await expect(revokeButton(page)).toBeVisible();
 });
 
+const stepUpFailed = 'Verifica con passkey non riuscita: il certificato non è stato revocato.';
+
+for (const [name, url, status] of [
+  ['503 su login/begin', '**/webauthn/login/begin', 503],
+  ['rete caduta su login/finish', '**/webauthn/login/finish', 0]
+] as const) {
+  test(`step-up della revoca fallito (${name}): la revoca non risulta inviata`, async ({ page }) => {
+    const certificates: CertificateMock = { items: [certificate()], revocations: [stepUpRequired] };
+    await stubPasskey(page);
+    await mockDeveloperApi(page, {}, false, {}, {}, certificates);
+    await page.route(url, (route) =>
+      status ? route.fulfill({ status, json: { error: 'Errore.', code: 'SERVICE_UNAVAILABLE' } }) : route.abort('failed')
+    );
+    await openRevokeForm(page, 'chiave compromessa');
+    await confirmRevoke(page).click();
+
+    await expect(certificatesPanel(page).getByRole('alert')).toHaveText(stepUpFailed);
+    await expect(confirmRevoke(page)).toBeEnabled();
+    expect(certificates.revokeBodies).toHaveLength(1);
+  });
+}
+
+test('503 sul secondo tentativo dopo lo step-up: esito sconosciuto', async ({ page }) => {
+  const certificates: CertificateMock = {
+    items: [certificate()],
+    revocations: [stepUpRequired, () => ({ status: 503, body: { error: 'Errore.', code: 'SERVICE_UNAVAILABLE' } })]
+  };
+  await stubPasskey(page);
+  await mockDeveloperApi(page, {}, false, {}, {}, certificates);
+  await openRevokeForm(page, 'chiave compromessa');
+  await confirmRevoke(page).click();
+
+  await expect(certificatesPanel(page).getByRole('alert')).toHaveText(unknownOutcome);
+  expect(certificates.revokeBodies).toHaveLength(2);
+});
+
 const passkeyRejected = { error: 'Autenticazione richiesta.', code: 'UNAUTHORIZED' };
 
 test('passkey rifiutata nello step-up della revoca: la sessione resta', async ({ page }) => {
@@ -677,7 +713,7 @@ test('passkey rifiutata nello step-up della revoca: la sessione resta', async ({
   await confirmRevoke(page).click();
 
   await probe;
-  await expect(certificatesPanel(page).getByRole('alert')).toHaveText('Autenticazione richiesta.');
+  await expect(certificatesPanel(page).getByRole('alert')).toHaveText(stepUpFailed);
   await expect(page.getByText('Sessione attiva')).toBeVisible();
   await expect(page.getByText(sessionExpired)).toHaveCount(0);
 });
