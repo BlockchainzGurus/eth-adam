@@ -19,15 +19,24 @@ if [[ -n "${IT_GPU:-}" ]]; then FILES+=(-f "${DEPLOY}/docker-compose.cuda.yml");
 FILES+=(-f "${ROOT}/src/services/verifier/integration/override.yml")
 
 compose() { docker compose --env-file "${DEPLOY}/.env" -p "${PROJECT}" "${FILES[@]}" "$@"; }
+# Removes the volumes of the project except the weights of Shieldstral (several GB). Every run makes new passwords and
+# keys, so a database or chain left by an earlier run must never be reused.
+drop_volumes() {
+  docker volume ls -q --filter "label=com.docker.compose.project=${PROJECT}" | grep -v '_hf-cache$' | xargs -r docker volume rm >/dev/null
+}
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 cleanup() {
   if [[ -n "${IT_KEEP:-}" ]]; then echo "Stack left running: docker compose -p ${PROJECT} down -v"; return; fi
   # The weights of Shieldstral are several GB: keep their volume.
-  if [[ -n "${IT_GPU:-}" ]]; then compose down --remove-orphans >/dev/null 2>&1 || true
-  else compose down -v --remove-orphans >/dev/null 2>&1 || true; fi
+  compose down --remove-orphans >/dev/null 2>&1 || true
+  drop_volumes || true
   rm -rf "${IT_DIR}"
 }
 trap cleanup EXIT
+
+# A run stopped before its cleanup leaves containers and volumes: start from scratch.
+docker compose -p "${PROJECT}" down --remove-orphans >/dev/null 2>&1 || true
+drop_volumes || true
 
 mkdir -p "${DEPLOY}/besu"
 cp -R "${ROOT}/deploy/"{docker-compose.yml,docker-compose.cuda.yml,.env.example,postgres,proxy,scripts} "${DEPLOY}/"

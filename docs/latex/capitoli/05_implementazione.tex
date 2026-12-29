@@ -530,8 +530,12 @@ Test unitari con analizzatori e \codice{oracle} finti (esiti positivi e negativi
 metà, byte inoltrati identici, PAT mai nei log né verso gli analizzatori) e un giro completo in Compose con tutti i
 servizi reali e un GitHub finto. Senza GPU un repository pulito termina in \codice{REJECTED} per l'LLM in
 \codice{ERROR} (22~s), uno vulnerabile per la SAST (46~s). Con GitHub reale, su un repository pubblico, il
-\codice{sourceDigest} coincide con quello calcolato da un clone. Il caso \codice{CERTIFIED}, che richiede la GPU per il
-guardrail, la prova Noir e l'ancoraggio, resta da provare.
+\codice{sourceDigest} coincide con quello calcolato da un clone. Con la GPU (Shieldstral in fp8) e Gemini come modello,
+il giro completo ha emesso i primi certificati: SBOM, SAST, DAST e LLM \codice{PASS}, prova Noir e ancoraggio su Besu,
+job \codice{CERTIFIED} in circa 55~s. Il giro ha fatto emergere due correzioni nell'analizzatore LLM: Gemini rifiuta
+uno schema di risposta con vincoli su lunghezza degli array e valori minimi, che ora sono controllati solo nel
+codice, e una risposta \codice{503} del modello sovraccarico è trattata come errore temporaneo, da ritentare, invece che
+come \codice{ERROR} firmato.
 
 \subsection{Rischi residui}
 Restano come rischi accettati: copie del PAT nei buffer di \codice{net/http} fino al garbage collector; la fiducia in
