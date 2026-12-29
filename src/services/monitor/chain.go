@@ -223,11 +223,12 @@ func newBesuChainClient(ctx context.Context, cfg besuConfig) (*besuChainClient, 
 	}
 
 	return &besuChainClient{
-		primary:         primary,
-		fallback:        fallback,
-		registry:        registry,
-		registryABI:     parsedABI,
-		oracle:          signerAccount{key: oracleKey, addr: oracleAddr},
+		primary:     primary,
+		fallback:    fallback,
+		registry:    registry,
+		registryABI: parsedABI,
+		// What an earlier run sent is unknown: it counts as possibly out.
+		oracle:          signerAccount{key: oracleKey, addr: oracleAddr, uncertainAt: time.Now()},
 		revoker:         signerAccount{key: revokerKey, addr: revokerAddr},
 		rpcTimeout:      rpcTimeout,
 		pollInterval:    pollInterval,

@@ -693,3 +693,29 @@ func TestCertificateStatusNonceReadFailureIsNotAbsent(t *testing.T) {
 		t.Fatalf("got %s, want PENDING", got.Status)
 	}
 }
+
+// A monitor that restarts cannot know what it sent before.
+func TestCertificateStatusAfterRestartIsNotAbsent(t *testing.T) {
+	_, srv := newMockBesuNode()
+	t.Cleanup(srv.Close)
+	oracleKey, _ := generateTestAccount(t)
+	revokerKey, _ := generateTestAccount(t)
+	client, err := newBesuChainClient(context.Background(), besuConfig{
+		PrimaryURL:    srv.URL,
+		RegistryAddr:  "0x1111111111111111111111111111111111111111",
+		OraclePrivKey: oracleKey,
+		RevokerKey:    revokerKey,
+	})
+	if err != nil {
+		t.Fatalf("newBesuChainClient: %v", err)
+	}
+	t.Cleanup(client.Close)
+
+	if got := mustStatus(t, client); got.Status != schema.AnchorPending {
+		t.Fatalf("just started: got %s, want PENDING", got.Status)
+	}
+	client.now = func() time.Time { return time.Now().Add(uncertainWindow) }
+	if got := mustStatus(t, client); got.Status != schema.AnchorAbsent {
+		t.Fatalf("after the window: got %s, want ABSENT", got.Status)
+	}
+}

@@ -254,6 +254,7 @@ func newTestBesuClient(
 		t.Fatalf("newBesuChainClient: %v", err)
 	}
 	t.Cleanup(client.Close)
+	client.oracle.uncertainAt = time.Time{} // not a restart
 	return client, oracleAddr, revokerAddr
 }
 
