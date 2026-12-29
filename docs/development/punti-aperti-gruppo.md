@@ -41,7 +41,7 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 
 ## 2. Serena (Track 4: oracle, monitor, PRISM)
 
-- [x] **Fatto (29/12):** `FinalizeCertification` passa a `CERTIFIED` solo da `MONITOR_CHECK` e il watchdog non tocca più quello stato. **⚠ PRIMO PUNTO: un job rifiutato dal watchdog può diventare `CERTIFIED`.** `FinalizeCertification` (`oracle/store.go`) fa
+- [x] **Fatto (29/12):** `FinalizeCertification` passa a `CERTIFIED` solo da `MONITOR_CHECK` e il watchdog non tocca più quello stato. Problema originale: **⚠ PRIMO PUNTO: un job rifiutato dal watchdog può diventare `CERTIFIED`.** `FinalizeCertification` (`oracle/store.go`) fa
       `UPDATE jobs SET state = 'CERTIFIED' … WHERE job_id = $3` senza ricontrollare lo stato. Se il watchdog porta il job a `REJECTED`
       mentre `attest` è fermo su prova o ancoraggio, la finalizzazione lo riporta a `CERTIFIED`: la garanzia del monitor
       (`EnforceGuarantee`) si aggira. Serve `AND state = 'MONITOR_CHECK'` (o lo stato atteso) con controllo delle righe aggiornate, e una
@@ -70,7 +70,7 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 - [x] **`CONFIRMATION_TTL` (29/12):** ora arriva anche al verifier nel Compose, insieme a `MONITOR_ANALYSIS_TIMEOUT` (stessi default).
 - [ ] **`reportHashSha256`:** nella SAST ora copre anche i finding normalizzati (JSON canonico). Oracle e monitor lo
       verificano? Va allineato il testo dei contratti.
-- [x] **Fatto (29/12):** la tabella resta immutabile; le versioni del motore SBOM sono in `certificates.metadata` e il verdetto mostrato per un job viene da `jobs.details`. **Tabella `sboms`:** `ON CONFLICT (sbom_hash_sha256) DO NOTHING` conserva l'esito della prima verifica; poiché la
+- [x] **Fatto (29/12):** la tabella resta immutabile; le versioni del motore SBOM sono in `certificates.metadata` e il verdetto mostrato per un job viene da `jobs.details`. Problema originale: **Tabella `sboms`:** `ON CONFLICT (sbom_hash_sha256) DO NOTHING` conserva l'esito della prima verifica; poiché la
       SBOM è deterministica, una riverifica con un database CVE più recente non aggiorna verdetto e metadati.
 
 - [x] **Versione del modello LLM (29/12):** il verifier legge `/healthz` (all'avvio e ogni 10 minuti); `llm-analyzer` omette
@@ -174,6 +174,7 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 - [x] **Verifier parte 2 (29/12):** pipeline completa fino a `POST /v1/oracle/attest`, sync delle versioni, visibilità del repo letta da
       GitHub. Provata in Compose con i servizi veri (`src/services/verifier/integration/run.sh`): senza GPU il job finisce in
       `REJECTED` perché l'LLM dà `ERROR`, come previsto.
-- [ ] **Giro `CERTIFIED`, da provare con la GPU accesa:** è l'unico che esercita prova Noir, ancoraggio e `FinalizeCertification`.
-      Comandi in `src/services/verifier/NOTES-track3.md`.
+- [x] **Giro `CERTIFIED` (29/12):** provato con analizzatori, `oracle`, prover Noir, `monitor` e Besu a 4 nodi veri, Shieldstral e
+      un modello di giudizio locale su GPU e un GitHub finto (`src/services/verifier/integration`): due job `CERTIFIED` in 35 s e
+      43 s, poi un certificato revocato on-chain tramite l'oracle. Comandi in `src/services/verifier/NOTES-track3.md`.
 - [ ] **Relazione:** aggiornare la parte sul verifier in `05_implementazione.tex`. **Repository demo** su GitHub ancora da creare.

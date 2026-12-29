@@ -40,8 +40,8 @@ analisi, con 300 s ne restano 210.
 **Misure del 29/12** (giro in Compose, esempi di un solo file, LLM senza modello, quindi subito `ERROR`): `clean` 22 s, `vulnerable`
 46 s, due job insieme 24 e 45 s. SBOM 0,6 s, SAST 22 s, DAST da 12 a 47 s. Un repository piccolo sta quindi nei 300 s; il valore
 serve per i casi lunghi. Somma dei limiti nel caso peggiore, senza code: DAST 330 s, oppure SAST 200 + LLM 150 = 350 s, più
-download (fino a 90 s) e attest (fino a 120 s): circa 560 s. Con un secondo job in coda si supera: da qui la **proposta di 900 s** a
-Serena. Mancano le misure con Shieldstral, con un modello vero e con prova Noir e ancoraggio.
+download (fino a 90 s) e attest (fino a 190 s): circa 630 s. Il default in Compose è 900 s. Con Shieldstral e un modello di
+giudizio locale su GPU, prova Noir e ancoraggio (stesso giorno), due job sono arrivati a `CERTIFIED` in 35 s e 43 s.
 
 ### Controlli prima dell'inoltro
 - JSON letto con `encoding/json/v2`, che rifiuta le chiavi doppie; risposta al massimo 32 MiB.
@@ -156,7 +156,10 @@ senza virgolette, e un nome con un "a capo" poteva creare righe di log false (`T
   quello calcolato da un clone, `REJECTED` per la SBOM in 22 s.
 
 
-### Provare il caso `CERTIFIED` (GPU accesa) — **non ancora provato**
+### Provare il caso `CERTIFIED` (GPU accesa) — **provato il 29/12**
+Servizi veri (analizzatori, `oracle`, prova Noir, `monitor`, Besu a 4 nodi), Shieldstral e un modello di giudizio locale su GPU,
+GitHub finto: due job `CERTIFIED` in 35 s e 43 s, poi un certificato revocato on-chain tramite `oracle`. Gemini non è ancora provato.
+
 Shieldstral occupa quasi tutta una GPU da 8 GB: chiudere prima gli altri programmi che la usano (`nvidia-smi`). Il modello che
 rivede il codice va quindi altrove. Il primo avvio scarica i pesi (circa 7 GB).
 

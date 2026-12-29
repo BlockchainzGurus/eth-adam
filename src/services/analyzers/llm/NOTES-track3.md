@@ -72,8 +72,8 @@ ostili 0,85–0,89. In bf16 il modello non entra in 8 GB con il contesto da 32k.
 --limit-mm-per-prompt '{"image":0}' --kv-cache-memory 2147483648 --gpu-memory-utilization 0.83`.
 
 - **Su CPU** in 55 s passano circa 12 KiB: va bene solo per prove su repository minimi, oltre si ottiene `ERROR`.
-- **Un payload di 512 KiB** sono 20 finestre e circa 180.000 token: servono almeno 3.300 token/s. È **da misurare sulla GPU**; se non ci
-  sta, si abbassa `maxPayloadBytes` (`payload.go`), mai la copertura delle finestre. Fino ad allora l'eccesso dà `ERROR`, non un `PASS`.
+- **Un payload di 512 KiB** sono 20 finestre e circa 180.000 token: servono almeno 3.300 token/s. La misura su GPU qui sopra li supera; se su
+  un'altra scheda non ci sta, si abbassa `maxPayloadBytes` (`payload.go`), mai la copertura delle finestre. L'eccesso dà `ERROR`, non un `PASS`.
 
 Comandi per la misura, con la GPU attiva (`nvidia-smi` deve funzionare in WSL), dalla root del repo; `CORPUS` è un file Python da
 almeno 1 MiB (basta concatenare file della libreria standard):
@@ -109,5 +109,6 @@ SHIELDSTRAL_URL=http://host:8000/v1 LOCAL_LLM_URL=http://host:8001/v1 LOCAL_LLM_
   CORPUS=/percorso/file.py PAYLOAD_KIB=500 go test -tags integration -v ./analyzers/llm
 ```
 Provati il 28/12 con `llama.cpp` su CPU (Shieldstral Q4_K_M, Qwen2.5-Coder-3B) e con l'immagine reale, `read_only` e mTLS.
-**Non provati**: Gemini vero (manca una chiave; il campo `responseJsonSchema` va confermato con una chiamata reale), vLLM su GPU, giro
-completo dal `verifier`.
+Il 29/12, su GPU (vLLM per Shieldstral e un modello di giudizio locale), il giro completo dal `verifier` con GitHub finto ha portato
+due job a `CERTIFIED` in 35 s e 43 s.
+**Non provato**: Gemini vero (manca una chiave; il campo `responseJsonSchema` va confermato con una chiamata reale).
