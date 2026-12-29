@@ -572,3 +572,48 @@ func TestMonitorHandlersEnforceAndRevoke(t *testing.T) {
 		}
 	})
 }
+
+func TestMonitorDecoderIsStrict(t *testing.T) {
+	reqObj, pubKeys, now := setupMonitorFixture(t)
+	enforce, err := json.Marshal(reqObj)
+	if err != nil {
+		t.Fatalf("encode enforce request: %v", err)
+	}
+	revoke, err := json.Marshal(map[string]string{
+		"certHash":  reqObj.CertHashSHA256,
+		"reason":    "Vulnerabilita critica",
+		"revokedBy": "00000000-0000-0000-0000-000000000001",
+	})
+	if err != nil {
+		t.Fatalf("encode revoke request: %v", err)
+	}
+
+	for path, valid := range map[string]string{
+		"/v1/monitor/enforce": string(enforce),
+		"/v1/monitor/revoke":  string(revoke),
+	} {
+		for name, body := range map[string]string{
+			"unknown field":   `{"extra":1,` + valid[1:],
+			"trailing value":  valid + `{}`,
+			"trailing symbol": valid + `}`,
+		} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				fake := &fakeChainSubmitter{}
+				srv := &monitorServer{
+					pubKeys:         pubKeys,
+					analysisTimeout: 5 * time.Minute,
+					chain:           fake,
+					nowFn:           func() time.Time { return now },
+				}
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+				newMonitorMux(false, srv).ServeHTTP(w, r)
+
+				if w.Code != http.StatusBadRequest || fake.registerCall+fake.revokeCall != 0 {
+					t.Fatalf("got status=%d calls=%d, want 400 and 0",
+						w.Code, fake.registerCall+fake.revokeCall)
+				}
+			})
+		}
+	}
+}

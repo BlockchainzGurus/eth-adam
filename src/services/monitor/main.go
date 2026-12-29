@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -106,6 +107,19 @@ func guardOracleCaller(useMTLS bool, next http.HandlerFunc) http.Handler {
 	return next
 }
 
+// decodeStrict accepts exactly one JSON value with no unknown fields.
+func decodeStrict(r io.Reader, v any) error {
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("unexpected data after the JSON value")
+	}
+	return nil
+}
+
 func (s *monitorServer) now() time.Time {
 	if s.nowFn != nil {
 		return s.nowFn()
@@ -116,7 +130,7 @@ func (s *monitorServer) now() time.Time {
 func (s *monitorServer) handleEnforce(w http.ResponseWriter, r *http.Request) {
 	var req schema.MonitorEnforceRequest
 	limited := http.MaxBytesReader(w, r.Body, 512<<10)
-	if err := json.NewDecoder(limited).Decode(&req); err != nil {
+	if err := decodeStrict(limited, &req); err != nil {
 		apierr.WritePublic(
 			w, http.StatusBadRequest, "BAD_REQUEST",
 			"Payload non valido.", err,
@@ -165,7 +179,7 @@ func (s *monitorServer) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		RevokedBy string `json:"revokedBy"`
 	}
 	limited := http.MaxBytesReader(w, r.Body, 32<<10)
-	if err := json.NewDecoder(limited).Decode(&req); err != nil {
+	if err := decodeStrict(limited, &req); err != nil {
 		apierr.WritePublic(
 			w, http.StatusBadRequest, "BAD_REQUEST",
 			"Payload non valido.", err,
