@@ -45,11 +45,14 @@ type memoryStore struct {
 	sboms        map[string]schema.SBOMDocument
 	// certs sono le righe di certificates, anche quelle senza tx_hash; certRecords solo quelle leggibili.
 	certs            map[string]attestArtifactsParams
+	certCreatedAt    map[string]time.Time
 	certRecords      map[string]*memoryCertRecord
 	analyzerVersions map[schema.AnalyzerKind]schema.AnalyzerVersionInfo
 	notifications    []schema.DeveloperNotification
 	// nowFn sta al posto di NOW() del database.
 	nowFn func() time.Time
+	// writeHook gira prima di ogni scrittura dell'attestazione o della revoca: può farla fallire.
+	writeHook func(ctx context.Context, op string) error
 }
 
 func newMemoryStore() *memoryStore {
@@ -58,6 +61,7 @@ func newMemoryStore() *memoryStore {
 		attestations:     make(map[string][]schema.AnalyzerAttestation),
 		sboms:            make(map[string]schema.SBOMDocument),
 		certs:            make(map[string]attestArtifactsParams),
+		certCreatedAt:    make(map[string]time.Time),
 		certRecords:      make(map[string]*memoryCertRecord),
 		analyzerVersions: make(map[schema.AnalyzerKind]schema.AnalyzerVersionInfo),
 		nowFn:            time.Now,
@@ -71,6 +75,16 @@ func (m *memoryStore) touch(rec *memoryJobRecord) {
 }
 
 func (m *memoryStore) Close() {}
+
+// begin rispecchia PostgreSQL, dove un contesto già chiuso fa fallire l'operazione.
+func (m *memoryStore) begin(ctx context.Context, op string) error {
+	if m.writeHook != nil {
+		if err := m.writeHook(ctx, op); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
 
 func (m *memoryStore) CreateJob(_ context.Context, req createJobRequest, expiresAt, now time.Time) (schema.AnalysisJob, error) {
 	m.mu.Lock()
@@ -250,7 +264,10 @@ func (m *memoryStore) GetJobConfirmedAt(_ context.Context, jobID string) (*time.
 	return extractConfirmedAt(rec.details), nil
 }
 
-func (m *memoryStore) GetJobForAttest(_ context.Context, jobID string) (storedJobMeta, error) {
+func (m *memoryStore) GetJobForAttest(ctx context.Context, jobID string) (storedJobMeta, error) {
+	if err := ctx.Err(); err != nil {
+		return storedJobMeta{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.records[jobID]
@@ -261,12 +278,15 @@ func (m *memoryStore) GetJobForAttest(_ context.Context, jobID string) (storedJo
 }
 
 func (m *memoryStore) TransitionJobInternal(
-	_ context.Context,
+	ctx context.Context,
 	jobID string,
 	allowedFrom []schema.JobState,
 	next schema.JobState,
 	rejectionReason string,
 ) error {
+	if err := m.begin(ctx, "TransitionJobInternal"); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.records[jobID]
@@ -284,14 +304,17 @@ func (m *memoryStore) TransitionJobInternal(
 	return nil
 }
 
-func (m *memoryStore) PersistRejectedAttestation(_ context.Context, params rejectAttestParams) error {
+func (m *memoryStore) PersistRejectedAttestation(ctx context.Context, params rejectAttestParams) error {
+	if err := m.begin(ctx, "PersistRejectedAttestation"); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.records[params.JobID]
 	if !ok {
 		return errNotFound
 	}
-	if isTerminalJobState(rec.job.State) {
+	if isTerminalJobState(rec.job.State) || isBeingCertified(rec.job.State) {
 		return errStateConflict
 	}
 	rawExisting, err := json.Marshal(rec.details)
@@ -320,7 +343,10 @@ func (m *memoryStore) PersistRejectedAttestation(_ context.Context, params rejec
 	return nil
 }
 
-func (m *memoryStore) SaveAttestationArtifacts(_ context.Context, params attestArtifactsParams) error {
+func (m *memoryStore) SaveAttestationArtifacts(ctx context.Context, params attestArtifactsParams) error {
+	if err := m.begin(ctx, "SaveAttestationArtifacts"); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.records[params.JobID]
@@ -352,6 +378,7 @@ func (m *memoryStore) SaveAttestationArtifacts(_ context.Context, params attestA
 		}
 	}
 	m.certs[params.CertHash] = params
+	m.certCreatedAt[params.CertHash] = m.nowFn().UTC()
 	m.attestations[params.JobID] = slices.Clone(params.Attestations)
 	m.insertSBOM(params.SBOM)
 	m.touch(rec)
@@ -369,7 +396,10 @@ func (m *memoryStore) insertSBOM(sbom schema.SBOMDocument) {
 	}
 }
 
-func (m *memoryStore) FinalizeCertification(_ context.Context, params finalizeCertParams) error {
+func (m *memoryStore) FinalizeCertification(ctx context.Context, params finalizeCertParams) error {
+	if err := m.begin(ctx, "FinalizeCertification"); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.records[params.JobID]
@@ -406,10 +436,18 @@ func (m *memoryStore) FinalizeCertification(_ context.Context, params finalizeCe
 	rec.job.RejectionReason = ""
 	rec.job.ExpiresAt = row.Doc.ExpiresAt.UTC()
 	m.touch(rec)
+	for _, v := range m.analyzerVersions {
+		if v.UpdatedAt.After(m.certCreatedAt[params.CertHash]) {
+			m.flagForReverification(m.certRecords[params.CertHash], v, params.Now)
+		}
+	}
 	return nil
 }
 
-func (m *memoryStore) ListStaleAnchors(_ context.Context, staleBefore time.Time) ([]pendingAnchor, error) {
+func (m *memoryStore) ListStaleAnchors(ctx context.Context, staleBefore time.Time) ([]pendingAnchor, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var stale []*memoryJobRecord
@@ -446,6 +484,34 @@ func (m *memoryStore) certMatchesAnalyzerUpdate(cr *memoryCertRecord, v schema.A
 	return false
 }
 
+// flagForReverification dice se ha creato una nuova notifica.
+func (m *memoryStore) flagForReverification(cr *memoryCertRecord, v schema.AnalyzerVersionInfo, now time.Time) bool {
+	if cr.summary.Revoked || !cr.summary.ExpiresAt.After(now) || !m.certMatchesAnalyzerUpdate(cr, v) {
+		return false
+	}
+	reason := formatReverificationReason(v)
+	cr.summary.NeedsReverification = true
+	cr.summary.ReverificationReason = reason
+	userID := m.records[cr.params.JobID].job.UserID
+	for _, n := range m.notifications {
+		if !n.Read && n.UserID == userID && n.CertHashSHA256 == cr.summary.CertHashSHA256 && n.Reason == reason {
+			return false
+		}
+	}
+	m.seq++
+	m.notifications = append(m.notifications, schema.DeveloperNotification{
+		ID:             fmt.Sprintf("00000000-0000-7000-a000-%012d", m.seq),
+		UserID:         userID,
+		CertHashSHA256: cr.summary.CertHashSHA256,
+		Owner:          cr.summary.Owner,
+		Repo:           cr.summary.Repo,
+		CommitSHA:      cr.summary.CommitSHA,
+		Reason:         reason,
+		CreatedAt:      now.UTC(),
+	})
+	return true
+}
+
 func (m *memoryStore) SyncAnalyzerVersions(_ context.Context, versions []schema.AnalyzerVersionInfo, now time.Time) (int, int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -465,36 +531,8 @@ func (m *memoryStore) SyncAnalyzerVersions(_ context.Context, versions []schema.
 		v.UpdatedAt = now.UTC()
 		m.analyzerVersions[v.Kind] = v
 		updated++
-		reason := formatReverificationReason(v)
 		for _, cr := range m.certRecords {
-			if cr.summary.Revoked || !cr.summary.ExpiresAt.After(now) {
-				continue
-			}
-			if !m.certMatchesAnalyzerUpdate(cr, v) {
-				continue
-			}
-			cr.summary.NeedsReverification = true
-			cr.summary.ReverificationReason = reason
-			jobRec := m.records[cr.params.JobID]
-			dup := false
-			for _, n := range m.notifications {
-				if !n.Read && n.UserID == jobRec.job.UserID && n.CertHashSHA256 == cr.summary.CertHashSHA256 && n.Reason == reason {
-					dup = true
-					break
-				}
-			}
-			if !dup {
-				m.seq++
-				m.notifications = append(m.notifications, schema.DeveloperNotification{
-					ID:             fmt.Sprintf("00000000-0000-7000-a000-%012d", m.seq),
-					UserID:         jobRec.job.UserID,
-					CertHashSHA256: cr.summary.CertHashSHA256,
-					Owner:          cr.summary.Owner,
-					Repo:           cr.summary.Repo,
-					CommitSHA:      cr.summary.CommitSHA,
-					Reason:         reason,
-					CreatedAt:      now.UTC(),
-				})
+			if m.flagForReverification(cr, v, now) {
 				created++
 			}
 		}
@@ -621,7 +659,10 @@ func (m *memoryStore) GetCertificateRaw(_ context.Context, certHash string) ([]b
 	return slices.Clone(cr.params.CertRawJSON), nil
 }
 
-func (m *memoryStore) GetCertificateMetadata(_ context.Context, certHash string) (schema.CertificateSummary, error) {
+func (m *memoryStore) GetCertificateMetadata(ctx context.Context, certHash string) (schema.CertificateSummary, error) {
+	if err := ctx.Err(); err != nil {
+		return schema.CertificateSummary{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cr, ok := m.certRecords[certHash]
@@ -645,7 +686,10 @@ func (m *memoryStore) GetCertificateSBOMRaw(_ context.Context, certHash string) 
 	return sbom.SBOMHashSHA256, slices.Clone(sbom.RawJSON), nil
 }
 
-func (m *memoryStore) GetCertificateForRevoke(_ context.Context, certHash string) (revokeTarget, error) {
+func (m *memoryStore) GetCertificateForRevoke(ctx context.Context, certHash string) (revokeTarget, error) {
+	if err := ctx.Err(); err != nil {
+		return revokeTarget{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cr, ok := m.certRecords[certHash]
@@ -661,7 +705,10 @@ func (m *memoryStore) GetCertificateForRevoke(_ context.Context, certHash string
 	}, nil
 }
 
-func (m *memoryStore) MarkCertificateRevoked(_ context.Context, params markRevokedParams) (revokeCertResponse, error) {
+func (m *memoryStore) MarkCertificateRevoked(ctx context.Context, params markRevokedParams) (revokeCertResponse, error) {
+	if err := m.begin(ctx, "MarkCertificateRevoked"); err != nil {
+		return revokeCertResponse{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cr, ok := m.certRecords[params.CertHash]

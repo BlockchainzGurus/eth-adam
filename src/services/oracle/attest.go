@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -52,6 +54,12 @@ type oracleAttestResponse struct {
 	SBOMHashSHA256  string `json:"sbomHashSha256,omitempty"`
 	TxHash          string `json:"txHash,omitempty"`
 	RejectionReason string `json:"rejectionReason,omitempty"`
+}
+
+var statesBeforeProving = []schema.JobState{
+	schema.StateSubmitted, schema.StateAwaitingConfirmation,
+	schema.StateFetching, schema.StateAnalyzing,
+	schema.StateAggregating,
 }
 
 type verifiedAttestSet struct {
@@ -234,7 +242,8 @@ func jobMatchesStored(reqJob, storedJob schema.AnalysisJob) bool {
 	return reqJob.CanonicalRepoURL == storedJob.CanonicalRepoURL &&
 		reqJob.Owner == storedJob.Owner &&
 		reqJob.Repo == storedJob.Repo &&
-		reqJob.CommitSHA == storedJob.CommitSHA
+		reqJob.CommitSHA == storedJob.CommitSHA &&
+		(storedJob.SourceDigestSHA256 == "" || reqJob.SourceDigestSHA256 == storedJob.SourceDigestSHA256)
 }
 
 func (s *oracleServer) handleAttestFailure(
@@ -264,6 +273,47 @@ func (s *oracleServer) handleAttestFailure(
 	})
 }
 
+// prove keeps the bundle available to zk-prover only while the proof is running.
+func (s *oracleServer) prove(ctx context.Context, bundle verificationBundleResponse) (schema.ProofArtifact, error) {
+	s.bundles.Put(bundle.JobID, bundle)
+	defer s.bundles.Delete(bundle.JobID)
+	ctx, cancel := context.WithTimeout(ctx, proofTimeout)
+	defer cancel()
+	return s.prover.Prove(ctx, schema.ProofRequest{
+		JobID:        bundle.JobID,
+		Owner:        bundle.Owner,
+		Repo:         bundle.Repo,
+		CommitSHA:    bundle.CommitSHA,
+		SourceDigest: bundle.SourceDigestSHA256,
+		CertHash:     bundle.CertHashSHA256,
+		SBOMHash:     bundle.SBOMHashSHA256,
+	})
+}
+
+// releaseJob gives the job back before a 503: the verifier may then try again or reject it.
+func (s *oracleServer) releaseJob(ctx context.Context, jobID string) error {
+	return s.transition(ctx, jobID, []schema.JobState{schema.StateProving}, schema.StateAggregating, "")
+}
+
+func (s *oracleServer) answerProofFailure(ctx context.Context, w http.ResponseWriter, jobID, certHash string, proofErr error) {
+	proofErr = fmt.Errorf("job=%s proof: %w", jobID, proofErr)
+	if errors.Is(proofErr, errProverBusy) {
+		if err := s.releaseJob(ctx, jobID); err != nil {
+			writeStoreError(w, errors.Join(err, proofErr), "Impossibile riportare il job ad AGGREGATING.")
+			return
+		}
+		apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio di proving ZK temporaneamente occupato.", proofErr)
+		return
+	}
+	log.Printf("[oracle] %v", proofErr)
+	outcome, err := s.rejectJob(ctx, jobID, certHash, schema.StateProving, reasonProofFailed)
+	if err != nil {
+		writeStoreError(w, fmt.Errorf("job=%s: %w", jobID, err), "Impossibile registrare lo stato REJECTED su Certificate DB.")
+		return
+	}
+	writeJSON(w, http.StatusOK, oracleAttestResponse{JobID: jobID, State: string(outcome.State), RejectionReason: outcome.Reason})
+}
+
 func (s *oracleServer) anchorAndFinalize(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -271,11 +321,14 @@ func (s *oracleServer) anchorAndFinalize(
 	stored storedJobMeta,
 	verified verifiedAttestSet,
 ) {
+	// From here on the outcome must reach the database even if the caller is gone.
+	ctx := context.WithoutCancel(r.Context())
+	jobID := req.Job.JobID
 	issuedAt := s.now().Truncate(time.Second)
 	expiresAt := computeCertExpiresAt(issuedAt, s.cfg.CertValidity)
 	certDoc := schema.CertificateDocument{
 		SchemaVersion:        certificateSchemaVersion,
-		JobID:                req.Job.JobID,
+		JobID:                jobID,
 		CanonicalRepoURL:     stored.Job.CanonicalRepoURL,
 		Owner:                stored.Job.Owner,
 		Repo:                 stored.Job.Repo,
@@ -296,8 +349,13 @@ func (s *oracleServer) anchorAndFinalize(
 	}
 	certHash := crypto.SHA256Hex(certRawBytes)
 
-	s.bundles.Put(req.Job.JobID, verificationBundleResponse{
-		JobID:              req.Job.JobID,
+	if err := s.transition(ctx, jobID, statesBeforeProving, schema.StateProving, ""); err != nil {
+		writeStoreError(w, fmt.Errorf("job=%s: %w", jobID, err), "Impossibile aggiornare lo stato a PROVING.")
+		return
+	}
+
+	proofArtifact, err := s.prove(ctx, verificationBundleResponse{
+		JobID:              jobID,
 		CanonicalRepoURL:   stored.Job.CanonicalRepoURL,
 		Owner:              stored.Job.Owner,
 		Repo:               stored.Job.Repo,
@@ -309,38 +367,14 @@ func (s *oracleServer) anchorAndFinalize(
 		OverallVerdict:     schema.VerdictPass,
 		Attestations:       verified.bundleAtts,
 	})
-	defer s.bundles.Delete(req.Job.JobID)
-
-	allowedBeforeProving := []schema.JobState{
-		schema.StateSubmitted, schema.StateAwaitingConfirmation,
-		schema.StateFetching, schema.StateAnalyzing,
-		schema.StateAggregating, schema.StateProving,
-	}
-	if err := s.store.TransitionJobInternal(r.Context(), req.Job.JobID, allowedBeforeProving, schema.StateProving, ""); err != nil {
-		writeStoreError(w, err, "Impossibile aggiornare lo stato a PROVING.")
-		return
-	}
-
-	proofArtifact, err := s.prover.Prove(r.Context(), schema.ProofRequest{
-		JobID:        req.Job.JobID,
-		Owner:        stored.Job.Owner,
-		Repo:         stored.Job.Repo,
-		CommitSHA:    stored.Job.CommitSHA,
-		SourceDigest: req.Job.SourceDigestSHA256,
-		CertHash:     certHash,
-		SBOMHash:     req.SBOM.SBOMHashSHA256,
-	})
 	if err != nil {
-		if errors.Is(err, errProverBusy) {
-			apierr.WritePublic(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Servizio di proving ZK temporaneamente occupato.", err)
-			return
-		}
-		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Generazione della prova ZK fallita.", err)
+		s.answerProofFailure(ctx, w, jobID, certHash, err)
 		return
 	}
 
-	if err := s.store.SaveAttestationArtifacts(r.Context(), attestArtifactsParams{
-		JobID:           req.Job.JobID,
+	saveCtx, cancel := context.WithTimeout(ctx, dbWriteTimeout)
+	err = s.store.SaveAttestationArtifacts(saveCtx, attestArtifactsParams{
+		JobID:           jobID,
 		SourceDigest:    req.Job.SourceDigestSHA256,
 		ExpiresAt:       expiresAt,
 		SBOM:            req.SBOM,
@@ -351,8 +385,15 @@ func (s *oracleServer) anchorAndFinalize(
 		Doc:             certDoc,
 		CertRawJSON:     certRawBytes,
 		ZKProofPayload:  proofArtifact.ProofBytes,
-	}); err != nil {
-		writeStoreError(w, err, "Impossibile salvare gli artefatti di attestazione.")
+	})
+	cancel()
+	if err != nil {
+		// If the write went through and only its answer was lost, the job is in MONITOR_CHECK: the release is refused
+		// and the reconciler takes over.
+		if releaseErr := s.releaseJob(ctx, jobID); releaseErr != nil {
+			err = errors.Join(err, releaseErr)
+		}
+		writeStoreError(w, fmt.Errorf("job=%s: %w", jobID, err), "Impossibile salvare gli artefatti di attestazione.")
 		return
 	}
 
@@ -360,10 +401,8 @@ func (s *oracleServer) anchorAndFinalize(
 	monitorJob.SourceDigestSHA256 = req.Job.SourceDigestSHA256
 	monitorJob.State = schema.StateMonitorCheck
 	monitorJob.ExpiresAt = expiresAt
-	monitorJob = jobForMonitorGuarantee(monitorJob, stored.ConfirmedAt)
-
-	txHash, err := s.monitor.Enforce(r.Context(), schema.MonitorEnforceRequest{
-		Job:            monitorJob,
+	outcome, err := s.anchorCertificate(ctx, schema.MonitorEnforceRequest{
+		Job:            jobForMonitorGuarantee(monitorJob, stored.ConfirmedAt),
 		CertHashSHA256: certHash,
 		SBOMHashSHA256: req.SBOM.SBOMHashSHA256,
 		SBOMVerdict:    req.SBOM.SBOMVerdict,
@@ -372,36 +411,17 @@ func (s *oracleServer) anchorAndFinalize(
 		Proof:          proofArtifact,
 	})
 	if err != nil {
-		if errors.Is(err, errMonitorSafetyViolation) {
-			reason := err.Error()
-			_ = s.store.TransitionJobInternal(r.Context(), req.Job.JobID, []schema.JobState{schema.StateMonitorCheck}, schema.StateRejected, reason)
-			writeJSON(w, http.StatusOK, oracleAttestResponse{
-				JobID:           req.Job.JobID,
-				State:           string(schema.StateRejected),
-				RejectionReason: reason,
-			})
-			return
-		}
-		apierr.WritePublic(w, http.StatusBadGateway, "UPSTREAM_ERROR", "Ancoraggio tramite Runtime Monitor fallito.", err)
+		apierr.WritePublic(
+			w, http.StatusBadGateway, "UPSTREAM_ERROR", "Ancoraggio tramite Runtime Monitor fallito.",
+			fmt.Errorf("job=%s left to the reconciler: %w", jobID, err),
+		)
 		return
 	}
-
-	if err := s.store.FinalizeCertification(r.Context(), finalizeCertParams{
-		JobID:    req.Job.JobID,
-		CertHash: certHash,
-		TxHash:   txHash,
-	}); err != nil {
-		writeStoreError(w, err, "Impossibile finalizzare il certificato su Certificate DB.")
-		return
+	resp := oracleAttestResponse{JobID: jobID, State: string(outcome.State), RejectionReason: outcome.Reason}
+	if outcome.State != schema.StateRejected {
+		resp.CertHashSHA256, resp.SBOMHashSHA256, resp.TxHash = certHash, req.SBOM.SBOMHashSHA256, outcome.TxHash
 	}
-
-	writeJSON(w, http.StatusOK, oracleAttestResponse{
-		JobID:          req.Job.JobID,
-		State:          string(schema.StateCertified),
-		CertHashSHA256: certHash,
-		SBOMHashSHA256: req.SBOM.SBOMHashSHA256,
-		TxHash:         txHash,
-	})
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *oracleServer) handleAttest(w http.ResponseWriter, r *http.Request) {
@@ -431,6 +451,10 @@ func (s *oracleServer) handleAttest(w http.ResponseWriter, r *http.Request) {
 	}
 	if isTerminalJobState(stored.Job.State) {
 		apierr.WritePublic(w, http.StatusConflict, "JOB_STATE_CONFLICT", "Il job è già in stato terminale.", errStateConflict)
+		return
+	}
+	if isBeingCertified(stored.Job.State) {
+		apierr.WritePublic(w, http.StatusConflict, "JOB_STATE_CONFLICT", "Attestazione già in corso per questo job.", errStateConflict)
 		return
 	}
 	if !jobMatchesStored(req.Job, stored.Job) {

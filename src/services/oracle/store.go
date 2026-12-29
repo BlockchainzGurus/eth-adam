@@ -202,7 +202,12 @@ type rejectAttestParams struct {
 	VendoredMatches []schema.VendoredMatch
 }
 
-type finalizeCertParams struct{ JobID, CertHash, TxHash string }
+type finalizeCertParams struct {
+	JobID    string
+	CertHash string
+	TxHash   string
+	Now      time.Time
+}
 
 // pendingAnchor is a job whose on-chain outcome is still to be read. CertHash is empty when there is no certificate row.
 type pendingAnchor struct{ JobID, CertHash string }
@@ -212,6 +217,11 @@ func isTerminalJobState(state schema.JobState) bool {
 		state == schema.StateRejected ||
 		state == schema.StateExpired ||
 		state == schema.StateRevoked
+}
+
+// isBeingCertified tells whether the job belongs to an attestation that is running.
+func isBeingCertified(state schema.JobState) bool {
+	return state == schema.StateProving || state == schema.StateMonitorCheck
 }
 
 var allowedPatchTransitions = map[schema.JobState]map[schema.JobState]bool{
@@ -677,6 +687,10 @@ func computeUpdatedJobFields(
 	req updateJobRequest,
 	now time.Time,
 ) (nextState schema.JobState, nextDig, nextRej *string, nextDetails []byte, err error) {
+	// The certificate may already be on chain: only its status there decides, and a write would postpone the reconciler.
+	if currentState == schema.StateMonitorCheck {
+		return "", nil, nil, nil, errStateConflict
+	}
 	nextState = currentState
 	if req.State != nil {
 		if !canTransitionJobState(currentState, *req.State) {
@@ -1253,7 +1267,7 @@ func (s *pgStore) PersistRejectedAttestation(ctx context.Context, params rejectA
 		broken = conn.IsClosed()
 		return err
 	}
-	if isTerminalJobState(currentState) {
+	if isTerminalJobState(currentState) || isBeingCertified(currentState) {
 		return errStateConflict
 	}
 	if err := insertAttestationsAndSBOM(ctx, tx, params.JobID, params.SBOM, params.Attestations, params.VendoredMatches); err != nil {
@@ -1413,14 +1427,14 @@ func (s *pgStore) FinalizeCertification(ctx context.Context, params finalizeCert
 	if currentState != schema.StateMonitorCheck {
 		return errStateConflict
 	}
-	var expiresAt time.Time
+	var createdAt, expiresAt time.Time
 	err = tx.QueryRow(
 		ctx,
 		`UPDATE certificates SET tx_hash = $1
 WHERE cert_hash_sha256 = $2 AND job_id = $3 AND tx_hash IS NULL
-RETURNING expires_at`,
+RETURNING created_at, expires_at`,
 		params.TxHash, params.CertHash, params.JobID,
-	).Scan(&expiresAt)
+	).Scan(&createdAt, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errConflict
 	}
@@ -1433,6 +1447,10 @@ RETURNING expires_at`,
 		`UPDATE jobs SET state = $1, expires_at = $2, rejection_reason = NULL WHERE job_id = $3`,
 		schema.StateCertified, expiresAt, params.JobID,
 	); err != nil {
+		broken = conn.IsClosed()
+		return err
+	}
+	if err := applyMissedSyncs(ctx, tx, params.CertHash, createdAt, params.Now); err != nil {
 		broken = conn.IsClosed()
 		return err
 	}

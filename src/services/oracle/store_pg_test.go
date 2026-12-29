@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -167,7 +168,7 @@ func certifyPGJob(t *testing.T, store *pgStore, job pgTestJob, sbom schema.SBOMD
 	t.Helper()
 	params := savePGArtifacts(t, store, job, sbom)
 	if err := store.FinalizeCertification(t.Context(), finalizeCertParams{
-		JobID: job.id, CertHash: params.CertHash, TxHash: randomTxHash(t),
+		JobID: job.id, CertHash: params.CertHash, TxHash: randomTxHash(t), Now: time.Now(),
 	}); err != nil {
 		t.Fatalf("finalize: %v", err)
 	}
@@ -190,9 +191,12 @@ func pgCertRow(t *testing.T, jobID string) (rows int, txHash string, revoked boo
 
 func syncPGSBOM(t *testing.T, store *pgStore, ruleset string) {
 	t.Helper()
-	if _, _, err := store.SyncAnalyzerVersions(t.Context(), []schema.AnalyzerVersionInfo{
-		{Kind: schema.AnalyzerSBOM, EngineVersion: "syft-1.20.0", RulesetHash: ruleset},
-	}, time.Now()); err != nil {
+	syncPG(t, store, schema.AnalyzerVersionInfo{Kind: schema.AnalyzerSBOM, EngineVersion: "syft-1.20.0", RulesetHash: ruleset})
+}
+
+func syncPG(t *testing.T, store *pgStore, versions ...schema.AnalyzerVersionInfo) {
+	t.Helper()
+	if _, _, err := store.SyncAnalyzerVersions(t.Context(), versions, time.Now()); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 }
@@ -636,4 +640,180 @@ func pgAttestation(t *testing.T, job pgTestJob, kind schema.AnalyzerKind, engine
 		IssuedAt:         time.Now().UTC(),
 		Signature:        []byte{0x01},
 	}
+}
+
+func TestPGMonitorCheckIsProtected(t *testing.T) {
+	store := newPGTestStore(t)
+	for _, state := range []schema.JobState{schema.StateProving, schema.StateMonitorCheck} {
+		t.Run(string(state), func(t *testing.T) {
+			job := createPGJob(t, store)
+			movePGJob(t, store, job.id, state, "")
+			before := pgJobDetail(t, store, job.id)
+
+			if err := store.TransitionJobInternal(t.Context(), job.id, statesBeforeProving, schema.StateProving, ""); !errors.Is(err, errStateConflict) {
+				t.Errorf("second attestation, PASS: expected errStateConflict, got %v", err)
+			}
+			if err := store.PersistRejectedAttestation(t.Context(), rejectAttestParams{
+				JobID: job.id, SourceDigest: testSourceHash, RejectionReason: "Analyzer SAST verdict is FAIL",
+				SBOM: makePGSBOM(t, randomHex(t, 32), schema.VerdictPass),
+			}); !errors.Is(err, errStateConflict) {
+				t.Errorf("second attestation, FAIL: expected errStateConflict, got %v", err)
+			}
+			if state == schema.StateMonitorCheck {
+				reason, digest, rejected := "annullato", randomHex(t, 32), schema.StateRejected
+				for name, req := range map[string]updateJobRequest{
+					"empty":   {},
+					"details": {Details: map[string]any{"injectionDetected": true}},
+					"reason":  {RejectionReason: &reason},
+					"digest":  {SourceDigestSHA256: &digest},
+					"state":   {State: &rejected},
+				} {
+					if _, err := store.UpdateJob(t.Context(), job.id, req, time.Now()); !errors.Is(err, errStateConflict) {
+						t.Errorf("patch with %s: expected errStateConflict, got %v", name, err)
+					}
+				}
+			}
+			if after := pgJobDetail(t, store, job.id); !reflect.DeepEqual(after, before) {
+				t.Errorf("job changed from %+v to %+v", before, after)
+			}
+		})
+	}
+}
+
+func wantPGReverification(t *testing.T, store *pgStore, job pgTestJob, certHash, reason string, notifications int) {
+	t.Helper()
+	meta, err := store.GetCertificateMetadata(t.Context(), certHash)
+	if err != nil {
+		t.Fatalf("metadata: %v", err)
+	}
+	if meta.NeedsReverification != (reason != "") || meta.ReverificationReason != reason {
+		t.Errorf("needsReverification = %v (%q), want reason %q", meta.NeedsReverification, meta.ReverificationReason, reason)
+	}
+	items, err := store.ListNotifications(t.Context(), job.userID, false, 10)
+	if err != nil || len(items) != notifications {
+		t.Fatalf("notifications = %+v, %v, want %d", items, err, notifications)
+	}
+	for _, n := range items {
+		if n.CertHashSHA256 != certHash || n.Reason != reason || time.Since(n.CreatedAt).Abs() > time.Minute {
+			t.Errorf("unexpected notification %+v", n)
+		}
+	}
+}
+
+func TestPGFinalizeAfterMissedSync(t *testing.T) {
+	store := newPGTestStore(t)
+	finalize := func(t *testing.T, params attestArtifactsParams) {
+		t.Helper()
+		if err := store.FinalizeCertification(t.Context(), finalizeCertParams{
+			JobID: params.JobID, CertHash: params.CertHash, TxHash: randomTxHash(t), Now: time.Now(),
+		}); err != nil {
+			t.Fatalf("finalize: %v", err)
+		}
+	}
+	version := func(kind schema.AnalyzerKind, engine string) schema.AnalyzerVersionInfo {
+		return schema.AnalyzerVersionInfo{Kind: kind, EngineVersion: engine, RulesetHash: randomHex(t, 32)}
+	}
+
+	t.Run("sbom", func(t *testing.T) {
+		r1, r2 := version(schema.AnalyzerSBOM, "syft-1.20.0"), version(schema.AnalyzerSBOM, "syft-1.20.0")
+		syncPG(t, store, r1)
+		// Già ancorato e già avvisato, con la notifica letta: la finalizzazione di un altro non lo riguarda.
+		oldJob := createPGJob(t, store)
+		old := certifyPGJob(t, store, oldJob, makePGSBOM(t, r1.RulesetHash, schema.VerdictPass))
+		job := createPGJob(t, store)
+		params := savePGArtifacts(t, store, job, makePGSBOM(t, r1.RulesetHash, schema.VerdictPass))
+		syncPG(t, store, r2)
+		sent, err := store.ListNotifications(t.Context(), oldJob.userID, true, 10)
+		if err != nil || len(sent) != 1 {
+			t.Fatalf("notifications of the anchored certificate = %+v, %v", sent, err)
+		}
+		if _, err := store.MarkNotificationRead(t.Context(), sent[0].ID, oldJob.userID, time.Now()); err != nil {
+			t.Fatalf("mark read: %v", err)
+		}
+
+		finalize(t, params)
+		syncPG(t, store, r2)
+
+		wantPGReverification(t, store, job, params.CertHash, formatReverificationReason(r2), 1)
+		wantPGReverification(t, store, oldJob, old.CertHash, formatReverificationReason(r2), 1)
+	})
+
+	t.Run("analyzer", func(t *testing.T) {
+		v1, v2 := version(schema.AnalyzerSAST, "semgrep-1.100"), version(schema.AnalyzerSAST, "semgrep-1.101")
+		syncPG(t, store, v1)
+		job := createPGJob(t, store)
+		movePGJob(t, store, job.id, schema.StateProving, "")
+		params := pgArtifacts(t, job, makePGSBOM(t, randomHex(t, 32), schema.VerdictPass))
+		params.Attestations = []schema.AnalyzerAttestation{pgAttestation(t, job, schema.AnalyzerSAST, v1.EngineVersion, v1.RulesetHash)}
+		if err := store.SaveAttestationArtifacts(t.Context(), params); err != nil {
+			t.Fatalf("save: %v", err)
+		}
+		syncPG(t, store, v2)
+		finalize(t, params)
+		wantPGReverification(t, store, job, params.CertHash, formatReverificationReason(v2), 1)
+	})
+
+	t.Run("version older than the certificate", func(t *testing.T) {
+		r1, r2 := version(schema.AnalyzerSBOM, "syft-1.20.0"), version(schema.AnalyzerSBOM, "syft-1.20.0")
+		syncPG(t, store, r2)
+		job := createPGJob(t, store)
+		params := savePGArtifacts(t, store, job, makePGSBOM(t, r1.RulesetHash, schema.VerdictPass))
+		finalize(t, params)
+		wantPGReverification(t, store, job, params.CertHash, "", 0)
+	})
+
+	t.Run("same version after a round trip", func(t *testing.T) {
+		r1, r2 := version(schema.AnalyzerSBOM, "syft-1.20.0"), version(schema.AnalyzerSBOM, "syft-1.20.0")
+		syncPG(t, store, r1)
+		job := createPGJob(t, store)
+		params := savePGArtifacts(t, store, job, makePGSBOM(t, r1.RulesetHash, schema.VerdictPass))
+		syncPG(t, store, r2)
+		syncPG(t, store, r1)
+		finalize(t, params)
+		wantPGReverification(t, store, job, params.CertHash, "", 0)
+	})
+}
+
+// La sincronizzazione non vede il certificato e la finalizzazione non vede la nuova versione, se nessuna aspetta l'altra.
+func TestPGFinalizeWaitsForRunningSync(t *testing.T) {
+	store := newPGTestStore(t)
+	r1 := randomHex(t, 32)
+	syncPGSBOM(t, store, r1)
+	job := createPGJob(t, store)
+	params := savePGArtifacts(t, store, job, makePGSBOM(t, r1, schema.VerdictPass))
+
+	next := schema.AnalyzerVersionInfo{Kind: schema.AnalyzerSBOM, EngineVersion: "syft-1.20.0", RulesetHash: randomHex(t, 32)}
+	conn := pgTestConn(t)
+	tx, err := conn.Begin(t.Context())
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, _, err := syncSingleAnalyzerVersion(t.Context(), tx, next, time.Now()); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- store.FinalizeCertification(t.Context(), finalizeCertParams{JobID: job.id, CertHash: params.CertHash, TxHash: randomTxHash(t), Now: time.Now()})
+	}()
+	watcher, pid := pgTestConn(t), conn.PgConn().PID()
+	for blocked := false; !blocked; {
+		select {
+		case err := <-done:
+			t.Fatalf("finalized without waiting for the running sync: %v", err)
+		default:
+		}
+		if err := watcher.QueryRow(t.Context(),
+			`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid)))`, pid,
+		).Scan(&blocked); err != nil {
+			t.Fatalf("pg_blocking_pids: %v", err)
+		}
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatalf("commit sync: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("finalize: %v", err)
+	}
+	wantPGReverification(t, store, job, params.CertHash, formatReverificationReason(next), 1)
 }
