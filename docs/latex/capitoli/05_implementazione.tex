@@ -497,3 +497,20 @@ PAT, condiviso da tutti gli utenti, che dipende dal rate limiting del \codice{ga
 non terminale se l'\codice{oracle} cade durante un aggiornamento, che spetta al watchdog dell'\codice{oracle}
 chiudere.
 \fussy
+
+\section{Autenticazione, gateway e interfaccia web (Track 2)}
+
+\subsection{Autenticazione AAL1 e AAL2}
+Il servizio di identità implementa la registrazione e il login con password usando Argon2id e il controllo HIBP in modalità k-anonymity. Le sessioni contengono un token opaco casuale, conservato nel database solo tramite il suo digest HMAC, con livello di assurance \texttt{AAL1} o \texttt{AAL2}. Il logout invalida la sessione e il controllo della sessione verifica anche scadenza e stato attivo dell'utente.
+
+Per \texttt{AAL2} sono implementate le cerimonie WebAuthn/FIDO2 di registrazione e login. La relying party richiede \texttt{userVerification=required}, le challenge sono monouso e hanno una scadenza, le credenziali sono persistite con contatore e flag di backup. La registrazione di una passkey e il successivo step-up elevano la sessione esistente a \texttt{AAL2}; gli eventi di autenticazione sono registrati su un audit log append-only.
+
+\subsection{Gateway, RBAC e protezione perimetrale}
+Il gateway adapta il cookie pubblico \texttt{\_\_Host-session} al token opaco usato dall'API interna e verifica la sessione tramite il servizio di identità. La matrice RBAC limita i job e le notifiche ai \texttt{DEVELOPER}, consente ai \texttt{REQUESTER} il lookup ristretto e la consultazione dei singoli certificati, e richiede \texttt{AAL2} per la revoca. L'identificativo utente inoltrato agli upstream deriva esclusivamente dalla sessione verificata, mai da un campo fornito dal browser.
+
+Le richieste mutanti sono protette tramite Fetch Metadata, ad eccezione di login e registrazione, e gli endpoint sensibili applicano rate limiting per IP e sessione. Le comunicazioni interne usano mTLS; gli errori restituiti al client sono mascherati per non rivelare dettagli di database o infrastruttura.
+
+\subsection{Interfaccia Svelte 5}
+L'interfaccia implementa login con password, registrazione, logout, registrazione di una passkey, login passwordless e step-up \texttt{AAL2}. La dashboard \texttt{DEVELOPER} mostra i certificati e un banner per le notifiche di ri-verifica, con possibilità di segnarle come lette.
+
+La vista \texttt{REQUESTER} esegue il lookup fuori banda tramite URL del repository e commit SHA, scarica il certificato e la SBOM e richiede una verifica \texttt{viem} obbligatoria. La verifica controlla i quattro binding on-chain, i digest \texttt{X-Content-SHA256}, la corrispondenza dei metadati, lo stato di revoca e la scadenza; il lookup da solo non costituisce una prova di validità.

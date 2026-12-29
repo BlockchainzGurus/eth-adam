@@ -1,0 +1,3 @@
+# Artefatti generati dai test browser Playwright
+test-results/
+playwright-report/

@@ -1,27 +1,159 @@
 <script lang="ts">
-  import { prepareJob, type PrepareJobResult } from '../lib/api/client';
+  import { onMount } from 'svelte';
+  import {
+    ApiError,
+    cancelJob,
+    confirmJob,
+    getCurrentUser,
+    loginUser,
+    loginWithPasskey,
+    logoutUser,
+    prepareJob,
+    registerPasskey,
+    registerUser,
+    stepUpWithPasskey,
+    type PrepareJobResult,
+    type UserProfile
+  } from '../lib/api/client';
+  import DeveloperDashboard from '../lib/components/DeveloperDashboard.svelte';
+  import RequesterView from '../lib/components/RequesterView.svelte';
 
-  let username = $state('');
+  let user = $state<UserProfile | null>(null);
+  let authChecked = $state(false);
+  let busy = $state(false);
+  let message = $state('');
+  let error = $state('');
+  let mode = $state<'login' | 'register'>('login');
+
+  let identifier = $state('');
   let password = $state('');
+  let username = $state('');
+  let email = $state('');
+  let role = $state<UserProfile['role']>('DEVELOPER');
+  let passkeyLabel = $state('Il mio Passkey');
+
   let repoUrl = $state('');
   let commitSha = $state('');
+  let githubToken = $state('');
+  let dastEntrypoint = $state('');
   let prepared = $state<PrepareJobResult | null>(null);
-  let statusMessage = $state('');
-  let submitting = $state(false);
 
-  async function handlePrepare(e: SubmitEvent) {
-    e.preventDefault();
-    submitting = true;
-    statusMessage = '';
-    prepared = null;
+  function errorText(err: unknown): string {
+    return err instanceof Error ? err.message : 'Errore imprevisto';
+  }
+
+  async function perform(action: () => Promise<void>): Promise<void> {
+    busy = true;
+    error = '';
+    message = '';
     try {
-      prepared = await prepareJob(repoUrl, commitSha);
-      statusMessage = `URL canonico pronto per conferma: ${prepared.canonicalRepoUrl}`;
+      await action();
     } catch (err) {
-      statusMessage = err instanceof Error ? err.message : 'Errore imprevisto';
+      error = errorText(err);
     } finally {
-      submitting = false;
+      busy = false;
     }
+  }
+
+  onMount(async () => {
+    try {
+      user = await getCurrentUser();
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        error = errorText(err);
+      }
+    } finally {
+      authChecked = true;
+    }
+  });
+
+  async function handleLogin(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    await perform(async () => {
+      user = await loginUser(identifier, password);
+      password = '';
+      message = `Accesso effettuato come ${user.username}.`;
+    });
+  }
+
+  async function handleRegister(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    await perform(async () => {
+      await registerUser({ username, email, password, role });
+      identifier = username;
+      password = '';
+      mode = 'login';
+      message = 'Registrazione completata. Ora puoi accedere.';
+    });
+  }
+
+  async function handleLogout(): Promise<void> {
+    await perform(async () => {
+      await logoutUser();
+      user = null;
+      prepared = null;
+      githubToken = '';
+      dastEntrypoint = '';
+      message = 'Sessione terminata.';
+    });
+  }
+
+  async function handleRegisterPasskey(): Promise<void> {
+    await perform(async () => {
+      user = await registerPasskey(passkeyLabel);
+      message = 'Passkey registrata: la sessione ora è AAL2.';
+    });
+  }
+
+  async function handleLoginPasskey(): Promise<void> {
+    await perform(async () => {
+      user = await loginWithPasskey();
+      message = `Accesso Passkey effettuato come ${user.username}.`;
+    });
+  }
+
+  async function handleStepUp(): Promise<void> {
+    await perform(async () => {
+      user = await stepUpWithPasskey();
+      message = 'Step-up completato: la sessione ora è AAL2.';
+    });
+  }
+
+  async function handlePrepare(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    await perform(async () => {
+      prepared = await prepareJob(repoUrl, commitSha, githubToken);
+      message = `URL canonico pronto per conferma: ${prepared.canonicalRepoUrl}`;
+    });
+  }
+
+  async function handleConfirm(): Promise<void> {
+    await perform(async () => {
+      if (!prepared) return;
+      const result = await confirmJob(
+        prepared.jobId,
+        prepared.commitSha || commitSha,
+        githubToken,
+        dastEntrypoint
+      );
+      message = `Analisi avviata per il job ${result.jobId} (${result.state}).`;
+      prepared = null;
+      // Il PAT non viene mantenuto dopo il dispatch: per un nuovo job va
+      // reinserito deliberatamente dall'utente.
+      githubToken = '';
+      dastEntrypoint = '';
+    });
+  }
+
+  async function handleCancel(): Promise<void> {
+    await perform(async () => {
+      if (!prepared) return;
+      const result = await cancelJob(prepared.jobId);
+      message = `Job ${result.jobId} annullato (${result.state}).`;
+      prepared = null;
+      githubToken = '';
+      dastEntrypoint = '';
+    });
   }
 </script>
 
@@ -30,92 +162,158 @@
   <p>Oracoli per SBOM e certificati di sicurezza su Hyperledger Besu.</p>
 </header>
 
-<div class="status" role="status" aria-live="polite">
-  {#if statusMessage}
-    <p>{statusMessage}</p>
-  {/if}
+<div class="status" aria-live="polite">
+  {#if message}<p class="success">{message}</p>{/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
 </div>
 
-<section aria-labelledby="login-heading">
-  <h2 id="login-heading">Accesso Utente</h2>
-  <form method="POST" action="/api/v1/auth/login" aria-labelledby="login-heading">
-    <div class="field">
-      <label for="login-username">Username</label>
-      <input
-        id="login-username"
-        name="username"
-        type="text"
-        autocomplete="username"
-        autocorrect="off"
-        autocapitalize="none"
-        spellcheck="false"
-        required
-        bind:value={username}
-      />
+{#if !authChecked}
+  <p>Verifica della sessione…</p>
+{:else if !user}
+  <section aria-labelledby="auth-heading">
+    <h2 id="auth-heading">{mode === 'login' ? 'Accesso' : 'Registrazione'}</h2>
+    <div class="tabs" role="group" aria-label="Scelta accesso">
+      <button type="button" onclick={() => (mode = 'login')} disabled={mode === 'login'}>Accedi</button>
+      <button type="button" onclick={() => (mode = 'register')} disabled={mode === 'register'}>Registrati</button>
     </div>
-    <div class="field">
-      <label for="login-password">Password</label>
-      <input
-        id="login-password"
-        name="password"
-        type="password"
-        autocomplete="current-password"
-        minlength="8"
-        required
-        bind:value={password}
-      />
-    </div>
-    <button type="submit">Accedi</button>
-  </form>
-</section>
 
-<section aria-labelledby="submit-heading">
-  <h2 id="submit-heading">Sottomissione Repository &amp; Conferma Pre-Analisi</h2>
-  <form onsubmit={handlePrepare} aria-labelledby="submit-heading">
-    <div class="field">
-      <label for="repo-url">URL Repository GitHub (HTTPS)</label>
-      <input
-        id="repo-url"
-        name="repoUrl"
-        type="url"
-        placeholder="https://github.com/owner/repo"
-        autocorrect="off"
-        autocapitalize="none"
-        spellcheck="false"
-        required
-        bind:value={repoUrl}
-      />
-    </div>
-    <div class="field">
-      <label for="commit-sha">Commit SHA (40 hex esadecimali)</label>
-      <input
-        id="commit-sha"
-        name="commitSha"
-        type="text"
-        pattern="[0-9a-fA-F]{40}"
-        minlength="40"
-        maxlength="40"
-        autocorrect="off"
-        autocapitalize="none"
-        spellcheck="false"
-        bind:value={commitSha}
-      />
-    </div>
-    <button type="submit" disabled={submitting}>Verifica Metadati Pre-Analisi</button>
-  </form>
-
-  {#if prepared}
-    <div class="confirm-box">
-      <p><strong>Job ID:</strong> {prepared.jobId} — <strong>Stato:</strong> {prepared.state}</p>
-      <p><strong>Owner:</strong> {prepared.owner} — <strong>Repo:</strong> {prepared.repo}</p>
-      <p><strong>URL Canonico:</strong> {prepared.canonicalRepoUrl}</p>
-      <p><strong>Commit SHA:</strong> {prepared.commitSha || 'HEAD'}</p>
-      <button type="button" onclick={() => (statusMessage = 'Conferma inviata al Verifier.')}>
-        Conferma e Avvia Analisi
+    {#if mode === 'login'}
+      <form onsubmit={handleLogin} aria-labelledby="auth-heading">
+        <div class="field">
+          <label for="login-identifier">Username o email</label>
+          <input id="login-identifier" bind:value={identifier} autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input
+            id="login-password"
+            type="password"
+            bind:value={password}
+            autocomplete="current-password"
+            required
+          />
+        </div>
+        <button type="submit" disabled={busy}>Accedi con password</button>
+      </form>
+      <button type="button" class="secondary" onclick={handleLoginPasskey} disabled={busy}>
+        Accedi con Passkey
       </button>
+    {:else}
+      <form onsubmit={handleRegister} aria-labelledby="auth-heading">
+        <div class="field">
+          <label for="register-username">Username</label>
+          <input id="register-username" bind:value={username} autocomplete="username" minlength="3" required />
+        </div>
+        <div class="field">
+          <label for="register-email">Email</label>
+          <input id="register-email" type="email" bind:value={email} autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label for="register-password">Password</label>
+          <input
+            id="register-password"
+            type="password"
+            bind:value={password}
+            autocomplete="new-password"
+            minlength="12"
+            maxlength="128"
+            required
+          />
+        </div>
+        <div class="field">
+          <label for="register-role">Ruolo</label>
+          <select id="register-role" bind:value={role}>
+            <option value="DEVELOPER">DEVELOPER</option>
+            <option value="REQUESTER">REQUESTER</option>
+          </select>
+        </div>
+        <button type="submit" disabled={busy}>Crea account</button>
+      </form>
+    {/if}
+  </section>
+{:else}
+  <section aria-labelledby="profile-heading">
+    <h2 id="profile-heading">Sessione attiva</h2>
+    <p><strong>{user.username}</strong> · {user.role} · <span class="badge">{user.aal}</span></p>
+    <p>Passkey: {user.hasPasskey ? 'registrata' : 'non registrata'}</p>
+    <div class="actions">
+      {#if !user.hasPasskey}
+        <label for="passkey-label">Nome Passkey</label>
+        <input id="passkey-label" bind:value={passkeyLabel} maxlength="100" />
+        <button type="button" onclick={handleRegisterPasskey} disabled={busy}>Registra Passkey</button>
+      {:else if user.aal === 'AAL1'}
+        <button type="button" onclick={handleStepUp} disabled={busy}>Esegui step-up AAL2</button>
+      {/if}
+      <button type="button" class="secondary" onclick={handleLogout} disabled={busy}>Esci</button>
     </div>
+  </section>
+
+  {#if user.role === 'DEVELOPER'}
+    <DeveloperDashboard />
+    <section aria-labelledby="submit-heading">
+      <h2 id="submit-heading">Sottomissione Repository &amp; Conferma Pre-Analisi</h2>
+      <form onsubmit={handlePrepare} aria-labelledby="submit-heading">
+        <div class="field">
+          <label for="repo-url">URL Repository GitHub (HTTPS)</label>
+          <input
+            id="repo-url"
+            type="url"
+            placeholder="https://github.com/owner/repo"
+            bind:value={repoUrl}
+            required
+          />
+        </div>
+        <div class="field">
+          <label for="commit-sha">Commit SHA (40 hex esadecimali)</label>
+          <!-- Il pattern è una stringa Svelte: il quantificatore resta letterale nell'HTML. -->
+          <input
+            id="commit-sha"
+            type="text"
+            pattern={'[0-9a-fA-F]{40}'}
+            minlength="40"
+            maxlength="40"
+            bind:value={commitSha}
+          />
+        </div>
+        <div class="field">
+          <label for="github-token">Token GitHub (opzionale, repository privati)</label>
+          <input
+            id="github-token"
+            type="password"
+            bind:value={githubToken}
+            autocomplete="off"
+            maxlength="256"
+          />
+          <small>Il token viene usato solo in RAM e va ripassato alla conferma.</small>
+        </div>
+        <button type="submit" disabled={busy}>Verifica Metadati Pre-Analisi</button>
+      </form>
+      {#if prepared}
+        <div class="confirm-box">
+          <p><strong>Job ID:</strong> {prepared.jobId} — <strong>Stato:</strong> {prepared.state}</p>
+          <p><strong>Owner:</strong> {prepared.owner} — <strong>Repo:</strong> {prepared.repo}</p>
+          <p><strong>URL canonico:</strong> {prepared.canonicalRepoUrl}</p>
+          <p><strong>Commit SHA:</strong> {prepared.commitSha || 'HEAD'}</p>
+          <div class="field">
+            <label for="dast-entrypoint">Entrypoint DAST (opzionale)</label>
+            <input
+              id="dast-entrypoint"
+              bind:value={dastEntrypoint}
+              maxlength="256"
+              placeholder="es. uvicorn app:app --port 8000"
+            />
+          </div>
+          <div class="actions">
+            <button type="button" onclick={handleConfirm} disabled={busy}>Conferma e avvia analisi</button>
+            <button type="button" class="secondary" onclick={handleCancel} disabled={busy}>Annulla job</button>
+          </div>
+        </div>
+      {/if}
+    </section>
+  {:else}
+    <RequesterView />
   {/if}
-</section>
+{/if}
 
 <style>
   section {
@@ -129,42 +327,68 @@
   .field {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.375rem;
     margin-block-end: 1rem;
   }
 
   input,
+  select,
   button {
     font: inherit;
-    font-size: max(1rem, 1em);
     min-height: 48px;
     padding: 0.625rem 0.75rem;
     box-sizing: border-box;
   }
 
-  input {
+  input,
+  select {
     border: 1px solid #767676;
     border-radius: 0.375rem;
   }
 
-  input:user-invalid {
-    border-color: #d93025;
-    background-color: #fce8e6;
-  }
-
-  input:focus-visible,
-  button:focus-visible {
-    outline: 3px solid #0b57d0;
-    outline-offset: 2px;
-  }
-
   button {
     cursor: pointer;
-    border-radius: 0.375rem;
     border: 1px solid #1d4ed8;
+    border-radius: 0.375rem;
     background: #1d4ed8;
     color: #ffffff;
     font-weight: 600;
+    margin-block-end: 0.75rem;
+  }
+
+  button.secondary {
+    background: #ffffff;
+    color: #1d4ed8;
+  }
+
+  button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+
+  .tabs,
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+  }
+
+  .badge {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 0.125rem 0.5rem;
+    background: #dbeafe;
+    color: #1e40af;
+    font-weight: 700;
+  }
+
+  .success {
+    color: #166534;
+  }
+
+  .error {
+    color: #b91c1c;
   }
 
   .confirm-box {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"eth-adam/services/pkg/mtls"
@@ -31,6 +32,7 @@ type rpcEnvelope struct {
 	JSONRPC string          `json:"jsonrpc"`
 	Method  string          `json:"method"`
 	ID      json.RawMessage `json:"id"`
+	Params  json.RawMessage `json:"params,omitempty"`
 }
 
 func validateUpstreamURL(name, raw string) (string, error) {
@@ -62,6 +64,25 @@ func writeJSONRPCError(w http.ResponseWriter, status, code int, msg string, id j
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
+// validRPCID implementa il tipo id previsto dal contratto: stringa, intero
+// o null. Gli altri tipi JSON non sono identificativi JSON-RPC validi.
+func validRPCID(raw json.RawMessage) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var id any
+	if err := decoder.Decode(&id); err != nil {
+		return false
+	}
+	switch value := id.(type) {
+	case nil, string:
+		return true
+	case json.Number:
+		return !strings.ContainsAny(value.String(), ".eE")
+	default:
+		return false
+	}
+}
+
 func readAndValidateRPC(w http.ResponseWriter, r *http.Request) ([]byte, *rpcEnvelope, bool) {
 	limited := http.MaxBytesReader(w, r.Body, maxRPCBodyBytes)
 	body, err := io.ReadAll(limited)
@@ -76,10 +97,30 @@ func readAndValidateRPC(w http.ResponseWriter, r *http.Request) ([]byte, *rpcEnv
 		return nil, nil, false
 	}
 
+	// Il contratto ammette un solo oggetto JSON-RPC 2.0, senza campi
+	// sconosciuti: id è obbligatorio (null è ammesso), params, se presente,
+	// deve essere un array.
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.DisallowUnknownFields()
 	var env rpcEnvelope
-	if err := json.Unmarshal(trimmed, &env); err != nil || env.Method == "" {
+	if err := decoder.Decode(&env); err != nil {
 		writeJSONRPCError(w, http.StatusBadRequest, -32600, "Malformed JSON-RPC request", nil)
 		return nil, nil, false
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeJSONRPCError(w, http.StatusBadRequest, -32600, "Malformed JSON-RPC request", nil)
+		return nil, nil, false
+	}
+	if env.JSONRPC != "2.0" || env.Method == "" || !validRPCID(env.ID) {
+		writeJSONRPCError(w, http.StatusBadRequest, -32600, "Malformed JSON-RPC request", nil)
+		return nil, nil, false
+	}
+	if len(env.Params) > 0 {
+		params := bytes.TrimSpace(env.Params)
+		if len(params) == 0 || params[0] != '[' {
+			writeJSONRPCError(w, http.StatusBadRequest, -32600, "Malformed JSON-RPC request", nil)
+			return nil, nil, false
+		}
 	}
 
 	if !allowedRPCMethods[env.Method] {
@@ -96,6 +137,43 @@ const maxRPCResponseBytes = 1 << 20
 type upstreamResult struct {
 	status int
 	body   []byte
+}
+
+// validRPCResponse verifica che la risposta sia un envelope JSON-RPC 2.0
+// completo. Una risposta malformata o troncata non deve essere considerata
+// valida e deve attivare il failover invece di essere relayed al client.
+func validRPCResponse(body []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	var envelope struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Result  json.RawMessage `json:"result"`
+		Error   json.RawMessage `json:"error"`
+	}
+	if err := decoder.Decode(&envelope); err != nil || envelope.JSONRPC != "2.0" || !validRPCID(envelope.ID) {
+		return false
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return false
+	}
+	if len(envelope.Result) == 0 && len(envelope.Error) == 0 {
+		return false
+	}
+	if len(envelope.Error) > 0 {
+		rawError := bytes.TrimSpace(envelope.Error)
+		if len(rawError) == 0 || rawError[0] != '{' {
+			return false
+		}
+		var rpcError struct {
+			Code    *int    `json:"code"`
+			Message *string `json:"message"`
+		}
+		if json.Unmarshal(rawError, &rpcError) != nil || rpcError.Code == nil || rpcError.Message == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // callUpstream sends payload to one upstream. The body is rebuilt from the same bytes at every attempt, so a
@@ -116,9 +194,18 @@ func callUpstream(ctx context.Context, client *http.Client, upstreamURL string, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRPCResponseBytes))
+	// Leggo un byte oltre il limite: una risposta oversize o troncata è un
+	// errore di trasporto e deve attivare il failover, non essere relayed
+	// parcialmente al browser.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRPCResponseBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > maxRPCResponseBytes {
+		return nil, errors.New("upstream RPC response exceeds size limit")
+	}
+	if !validRPCResponse(body) {
+		return nil, errors.New("invalid upstream JSON-RPC response")
 	}
 	return &upstreamResult{status: resp.StatusCode, body: body}, nil
 }
