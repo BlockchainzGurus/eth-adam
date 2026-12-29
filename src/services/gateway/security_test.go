@@ -145,3 +145,27 @@ func TestOptionalSessionAllowsPasswordlessLoginWithExpiredCookie(t *testing.T) {
 		t.Fatalf("expired cookie was not cleared: %+v", cookies)
 	}
 }
+
+// Login e registrazione seguono la stessa policy Fetch Metadata delle altre mutazioni.
+func TestLoginAndRegisterRequireSameOriginFetchMetadata(t *testing.T) {
+	sites := map[string]bool{"": false, "cross-site": false, "same-site": false, "same-origin": true, "none": true}
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/register"} {
+		for site, allowed := range sites {
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			if site != "" {
+				req.Header.Set("Sec-Fetch-Site", site)
+			}
+			if got := csrfAllowed(req); got != allowed {
+				t.Errorf("%s Sec-Fetch-Site=%q allowed=%v, want %v", path, site, got, allowed)
+			}
+			if allowed {
+				continue
+			}
+			recorder := httptest.NewRecorder()
+			(&gatewayServer{}).routes().ServeHTTP(recorder, req)
+			if recorder.Code != http.StatusForbidden {
+				t.Errorf("%s Sec-Fetch-Site=%q status=%d, want 403", path, site, recorder.Code)
+			}
+		}
+	}
+}

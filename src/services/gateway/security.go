@@ -122,7 +122,7 @@ func (s *gatewayServer) checkRateLimit(w http.ResponseWriter, r *http.Request, s
 }
 
 // csrfAllowed implements the Fetch Metadata policy from api-contracts.md.
-// Login and registration are the only public mutations exempt from the check.
+// No mutation is exempt: a cross-site login or registration is login CSRF.
 func csrfAllowed(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -130,9 +130,6 @@ func csrfAllowed(r *http.Request) bool {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 	default:
 		return false
-	}
-	if r.URL.Path == "/api/v1/auth/login" || r.URL.Path == "/api/v1/auth/register" {
-		return true
 	}
 	site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 	return site == "same-origin" || site == "none"
