@@ -19,7 +19,7 @@ Nella fase di analisi, `SBOM`, `DAST` e `SAST` partono in parallelo sullo snapsh
 | **Distributed & Redundant** | Rete privata **Hyperledger Besu QBFT a 4 nodi validatori** ($3f+1$, tollera fino a 1 nodo guasto o bizantino); worker di analisi e gateway containerizzati e replicabili senza stato locale persistente tra job. |
 | **Diverse** | **Diversity degli analizzatori** (SAST deterministico Semgrep + Bandit, DAST black-box OWASP ZAP su webapp Python in `dast-target`, analisi semantica ibrida SAST-guided + audit indipendente LLM con Gemini + guardrail Shieldstral senza potere di override sulla SAST) e **diversity tecnologica** (*polyglot stack*: **11 microservizi Go 1.27** + **2 servizi Rust** `zk-prover` e `zk-notary` (crate `tlsn` `v0.1.0-beta.1`), Solidity per on-chain, TypeScript/Svelte 5 per frontend; zero Python nel control plane). |
 | **Isolation** | Segmentazione in **8 reti Docker**: **6 reti `internal: true`** (`auth-net`, `verifier-net`, `dast-sandbox-net`, `oracle-net`, `cert-net`, `chain-net`), più `edge-net` e `egress-net`; **2 istanze PostgreSQL 19 fisicamente separate** (accessibili solo ad `auth` e `oracle`); chiavi e certificati mTLS montati per singolo servizio (`./certs/<svc>/`, mai `ca.key`; `./keys/{sast,dast,llm}` separati da `./keys/pub`; `ADMIN_SIGNER_PRIVATE_KEY` solo nel job one-shot `contract-deployer`, `ZK_NOTARY_PRIVATE_KEY` solo in `zk-notary`); `oracle` isolato da `verifier-net`; container non-root `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`. |
-| **Monitoring** | **Runtime Enforcement Monitor** in Go interposto come checkpoint obbligatorio tra Off-Chain Oracle e Besu (`registerCertificate` con `ORACLE_ROLE` e `revokeCertificate` con `REVOKER_ROLE`); **watchdog/reaper** periodico in `oracle` per timeout e scadenze; **audit log append-only** su Identity DB e `analyzer_attestations` append-only + `UPDATE` a livello di colonna su `certificates` in Certificate DB. |
+| **Monitoring** | **Runtime Enforcement Monitor** in Go interposto come checkpoint obbligatorio tra Off-Chain Oracle e Besu (`registerCertificate` con `ORACLE_ROLE` e `revokeCertificate` con `REVOKER_ROLE`); **watchdog/reaper** periodico in `oracle` per timeout e scadenze e **riconciliatore** che chiude i job in `MONITOR_CHECK` leggendo la blockchain; **audit log append-only** su Identity DB e `analyzer_attestations` append-only + `UPDATE` a livello di colonna su `certificates` in Certificate DB. |
 | **Obfuscation / Information Hiding** | Error masking custom senza stacktrace o dettagli DB verso il client; AST stripping di commenti e stringhe letterali prima dell'invio all'LLM; rimozione di `.git` e credenziali prima della distribuzione ai worker; certificati e SBOM sanitizzati (privi di snippet e sorgenti, anche per repo privati); nessun sorgente, PAT o SBOM in chiaro su blockchain (solo digest crittografici). |
 | **Standard & Linee Guida** | Principi **Saltzer & Schroeder** (*Least Privilege*, *Complete Mediation*, *Separation of Privilege*, *Fail-Safe Defaults*), **OWASP**, linee guida **Sommerville**, **OpenZeppelin v5.7.0**, **EthTrust SL v2**, **Solhint** + **Remix Solidity Analyzer**, modellazione a catene di Markov e verifica formale in **PRISM**. |
 
@@ -44,7 +44,7 @@ Il sistema è progettato per funzionare in modo uniforme su **macOS (Apple Silic
 | **SAST** | **Semgrep + Bandit** | Versioni esatte (`==`) nel Dockerfile | Esecuzione *language-agnostic* con `--disable-nosem` e `--ignore-nosec`, container senza egress, firma crittografica del report + esportazione evidenze `SASTFinding`. |
 | **DAST** | **OWASP ZAP + `dast-target`** | Tag ZAP esatto; framework Python di `dast-target` con `==` | Perimetro v1: **webapp Python** avviata dal container fisso non-root `dast-target` su `dast-sandbox-net` (`internal: true`, zero `docker.sock`) + baseline/API scan + firma Ed25519 del report (poiché DAST è *fail-closed*, in v1 solo webapp Python possono raggiungere `CERTIFIED`). |
 | **LLM + Guardrail** | **Tree-sitter + Shieldstral-1.0-3B + Gemini API** | `Shieldstral 1.0 3B` | Audit *language-agnostic* **SAST-guided + audit semantico indipendente**: strip AST deterministico -> screening completo dell'intero payload (`codeFiles` + `SASTFindings`/snippet, serializzati con `json.Marshal` che escapa `<` e `>`) via Shieldstral (*fail-closed*) -> Gemini structured JSON + firma Ed25519 (senza potere di override su SAST `FAIL`). |
-| **Verifica Formale** | **PRISM** | Latest | Catena di Markov (`.pm`, `.pctl` da realizzare in Track 4) allineata 1:1 agli stati del `RuntimeEnforcementMonitor` per verificare Safety e Guarantee/Response. |
+| **Verifica Formale** | **PRISM** | `4.12` | Catena di Markov ([eth_adam_monitor.pm](../formal/eth_adam_monitor.pm), [properties.pctl](../formal/properties.pctl)) sugli stati del `RuntimeEnforcementMonitor` per verificare Safety e Guarantee/Response. |
 
 ### 2.1 Pattern Cross-Platform per Shieldstral-1.0-3B
 
@@ -91,7 +91,9 @@ eth-adam/
 │   │   ├── old/                            # Documenti superati (database, work-division, prova di Shieldstral, note iniziali)
 │   │   └── evaluation/eval_criteria.md     # Criteri di valutazione ufficiali
 │   ├── formal/
-│   │   └── README.md                       # Verifica formale PRISM (modello .pm e .pctl da realizzare in Track 4)
+│   │   ├── README.md                       # Verifica formale PRISM
+│   │   ├── eth_adam_monitor.pm             # Modello DTMC
+│   │   └── properties.pctl                 # Proprietà PCTL
 │   ├── iStar model/
 │   ├── latex/
 │   ├── risk_assessment/
@@ -170,7 +172,7 @@ eth-adam/
     │   │   └── src/{main.rs,prover.rs}     # POST /prove (mock deterministico o sessione MPC-TLS verso zk-notary e oracle:8444)
     │   ├── zk-notary/                      # Servizio Rust (oracle-net, zero egress): Verifier MPC-TLS 2PC; accetta solo CN=zk-prover su GET /session
     │   │   └── src/{main.rs,verifier.rs}   # Verifica transcript, 3 firme Ed25519 e match degli hash; firma EIP-191 con ZK_NOTARY_PRIVATE_KEY
-    │   ├── oracle/                         # Off-Chain Oracle (Go): verifica firme/digest, storage CertDB, watchdog/reaper, client ZK/Monitor; listener :8444 mTLS TLS 1.2 per il solo bundle
+    │   ├── oracle/                         # Off-Chain Oracle (Go): verifica firme/digest, storage CertDB, watchdog/reaper, riconciliatore, client ZK/Monitor; listener :8444 mTLS TLS 1.2 per il solo bundle
     │   └── monitor/                        # Runtime Enforcement Monitor (Go): Safety, Guarantee & tx Besu (register + revoke)
     └── web/                                # Svelte 5 / SvelteKit 3 / Vite 8 + TypeScript 6 + viem
         ├── Dockerfile
@@ -244,7 +246,7 @@ flowchart TB
     end
 
     subgraph oracle_net ["oracle-net (internal: true)"]
-        Oracle["Off-Chain Oracle\n(Go + Notifiche + Watchdog/Reaper)\n:8443 mTLS 1.3 / :8444 mTLS 1.2 (solo bundle)"]
+        Oracle["Off-Chain Oracle\n(Go + Notifiche + Watchdog/Reaper + Riconciliatore)\n:8443 mTLS 1.3 / :8444 mTLS 1.2 (solo bundle)"]
         ZKProver["ZK Prover\n(Rust tlsn v0.1.0-beta.1, distroless/cc)\naccetta solo CN=oracle"]
         ZKNotary["Local ZK Notary\n(Rust tlsn v0.1.0-beta.1, distroless/cc)\naccetta solo CN=zk-prover"]
         Monitor["Runtime Enforcement Monitor\n(Go Sidecar)"]
@@ -289,7 +291,7 @@ flowchart TB
     Oracle -->|"POST /prove, mTLS 1.3 (CN=oracle)"| ZKProver
     ZKProver -->|"GET /session (Upgrade: tlsn), mTLS 1.3 (CN=zk-prover)"| ZKNotary
     ZKProver -->|"MPC-TLS 1.2 verso :8444, client cert CN=zk-prover"| Oracle
-    Oracle -->|"mTLS (enforce & revoke)"| Monitor
+    Oracle -->|"mTLS (enforce, stato & revoke)"| Monitor
     Oracle -->|"TLS 1.3 + SCRAM-SHA-256"| CertDB
     Monitor -->|"JSON-RPC (ORACLE_ROLE / REVOKER_ROLE)"| Besu
     Deployer -->|"deploy/aggiornamento registro (DEFAULT_ADMIN_ROLE)"| Besu
@@ -544,7 +546,7 @@ sequenceDiagram
     VF->>OR: POST /v1/oracle/attest (job, SBOM, 3 attestazioni)
     OR->>OR: Verifica firme Ed25519 e costruisce CertificateDocument immutabile -> certHash
     OR->>OR: Genera prova (zk-prover /prove: mock oppure sessione MPC-TLS con zk-notary che firma l'attestazione)
-    OR->>DB: Transazione ACID: analyzer_attestations + sboms + certificates (raw_json) + jobs
+    OR->>DB: Transazione ACID: analyzer_attestations + sboms + certificates (raw_json, tx_hash nullo) + jobs = MONITOR_CHECK
 
     OR->>MN: POST /v1/monitor/enforce (Safety + Guarantee check)
     alt Invarianti soddisfatti (3 PASS, firme OK, ZK OK, entro timeout T)
@@ -555,6 +557,10 @@ sequenceDiagram
         OR->>DB: Aggiorna certificates.tx_hash e jobs.state = CERTIFIED
     else Violazione invariante o timeout T scaduto
         MN-->>OR: 412 SAFETY_VIOLATION -> stato REJECTED
+    else Esito incerto (errore o risposta persa)
+        OR->>MN: GET /v1/monitor/certificates/{certHash}
+        MN->>BC: getCertificate, eventi e nonce (sola lettura)
+        MN-->>OR: REGISTERED -> CERTIFIED / ABSENT -> REJECTED / PENDING -> resta MONITOR_CHECK (riconciliatore)
     end
 
     Note over R,BC: Verifica indipendente lato Requester / Developer (AC-EXT-SBOM-01, AC-INT-CODE-02, MC-CLU-CERT-01/02)
@@ -568,7 +574,7 @@ sequenceDiagram
 
 ### 4.4 UML State Machine Diagram & Proprietà Formali PRISM
 
-Questo diagramma definisce esattamente la macchina a stati governata dal **Runtime Enforcement Monitor** e dal **watchdog/reaper** periodico di `oracle`, ed è modellata nel file PRISM [docs/formal/eth_adam_monitor.pm](../formal/eth_adam_monitor.pm).
+Questo diagramma definisce esattamente la macchina a stati governata dal **Runtime Enforcement Monitor**, dal **watchdog/reaper** periodico e dal **riconciliatore** di `oracle`, ed è modellata nel file PRISM [docs/formal/eth_adam_monitor.pm](../formal/eth_adam_monitor.pm).
 
 ```mermaid
 stateDiagram-v2
@@ -590,9 +596,10 @@ stateDiagram-v2
 
     PROVING --> MONITOR_CHECK : Prova generata (firma di attestazione del notary o mock)
     PROVING --> REJECTED : Errore prover o timeout
+    PROVING --> AGGREGATING : Prover occupato (503, si può ritentare)
 
-    MONITOR_CHECK --> CERTIFIED : Safety OK -> Tx Besu confermata
-    MONITOR_CHECK --> REJECTED : Safety violata -> Tx bloccata dal Monitor
+    MONITOR_CHECK --> CERTIFIED : Safety OK -> Tx Besu confermata (anche letta dalla catena)
+    MONITOR_CHECK --> REJECTED : Safety violata o certificato assente on-chain
 
     CERTIFIED --> EXPIRED : block.timestamp >= expiresAt (on-chain + watchdog oracle)
     CERTIFIED --> REVOKED : revokeCertificate() on-chain (REVOKER_ROLE)
@@ -600,6 +607,8 @@ stateDiagram-v2
     REVOKED --> [*]
     REJECTED --> [*]
 ```
+
+Un job in `MONITOR_CHECK` non viene mai chiuso per timeout: il certificato può già essere on-chain, quindi decide solo la blockchain. Il certificato è salvato con `tx_hash` nullo prima dell'invio e, se la risposta del monitor va persa, l'esito si legge dalla catena ([api-contracts.md](./api-contracts.md) §3.8). Con la blockchain ferma il job può quindi superare $T$; il monitor rifiuta comunque nuovi ancoraggi oltre quel limite.
 
 #### Proprietà formali per Runtime Enforcement Monitor e PRISM ([docs/formal/properties.pctl](../formal/properties.pctl))
 
@@ -662,14 +671,14 @@ In modalità **`noir`** (`src/services/zk-circuit/`), prima di avviare `noir-exe
 - **Età delle analisi (solo `tlsnotary`)**: la validità di 90 giorni decorre dalla registrazione on-chain. In modalità **`noir`** il problema è mitigato on-chain da `NoirVerifierAdapter.sol` (`MAX_AGE = 24 hours`, `MAX_CLOCK_SKEW = 5 minutes`, valutati a `block.timestamp`). In modalità **`tlsnotary`** (congelata per confronto senza modificare `DOMAIN_TAG` né formato prova) nulla controlla l'età delle analisi: se rilevato, resta la revoca (`REVOKER_ROLE`).
 - **Dipendenza `crypto-bigint 0.5.5` (`RUSTSEC-2026-0387`) in `tlsn` beta**: il nostro codice (`zk-common`) è stato aggiornato a **`k256 0.14`** (rimuovendo l'uso diretto di `crypto-bigint 0.5.5`), ma `tlsn v0.1.0-beta.1` è in versione beta e porta ancora transitivamente `crypto-bigint 0.5.5` non aggiornabile da noi. L'advisory (`RUSTSEC-2026-0387`) e `RUSTSEC-2026-0620` (`curve25519-dalek 4.1.3`, backend AVX-512 non attivo su Rust 1.95 stabile) sono gestiti come eccezioni motivate in [`src/services/.cargo/audit.toml`](../../src/services/.cargo/audit.toml) e controllati in CI da `cargo-audit 0.23.0`.
 - **Limite `SEC-09` su `owner`/`repo` in `tlsnotary`**: `zk-prover` confronta `owner` e `repo` del bundle JSON con `ProofRequest` **solo in modalità `noir`**; in modalità `tlsnotary` (congelata) il confronto non viene effettuato (vengono verificati i 4 hash e `jobId`).
-- **Oracle vero ancora da provare**: la dimostrazione E2E completa (`src/services/test/e2e/run.sh`) copre il formato bundle e i pacchetti Go condivisi (`mtls.NewBundleServer`, `crypto.SignAttestation`) tramite un finto oracle confinato, ma non il codice del Track 4 (`oracle:8444` risponde ancora `501`).
+- **Oracle vero ancora da provare**: la dimostrazione E2E completa (`src/services/test/e2e/run.sh`) copre il formato bundle e i pacchetti Go condivisi (`mtls.NewBundleServer`, `crypto.SignAttestation`) tramite un finto oracle confinato, ma non il codice del Track 4.
 - **Chiavi di sviluppo**: `setup.sh` deriva admin, oracle, revoker, notary e validatori Besu da un seed pubblico nel repository (`chainId 13370`). Valgono solo per lo sviluppo locale; per ogni altro ambiente vanno sostituite.
 - **Perimetro DAST**: resta limitato alle webapp Python, così l'invariante formale `verdict == PASS` su tutti i motori non cambia.
 
 ### 5.4 Stato su `feat/track1` / `main` e limiti noti
 
 - Il flusso E2E completo in modalità **`noir`** su **Hyperledger Besu QBFT a 4 nodi** è provato da [`src/services/test/e2e/run.sh`](../../src/services/test/e2e/run.sh) (8/8 scenari `PASS`: bootstrap + verifica chiavi/`vk_hash`, rifiuto `stale` 25h, rifiuto `tampered` `502`, rifiuto prova alterata, registrazione valida + 4 hash, failover 3/4, revoca e recovery 4/4), usando però un **finto oracle confinato** (`//go:build e2e`) con credenziali e nodi effimeri.
-- La rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle` dell'**oracle vero (Track 4)** su `oracle:8444` **risponde ancora `501`**: l'integrazione con l'oracle reale resta ancora da provare.
+- La rotta `GET /v1/oracle/jobs/{jobId}/verification-bundle` dell'**oracle vero (Track 4)** è implementata su `oracle:8444`, ma il giro completo con l'oracle reale fino a `CERTIFIED` in modalità `noir` resta da provare.
 - `ZKTLS_MODE=noir` è il default (`deploy/.env.example` e `docker-compose.yml`): è l'unica modalità che verifica on-chain una prova ZK dell'analisi. `ZKTLS_MODE=tlsnotary` resta disponibile come alternativa e `ZKTLS_MODE=mock` solo per sviluppo e test; vanno scelti esplicitamente (nessun fallback silenzioso a `mock`). Se il registro esiste già su Besu e la modalità o le chiavi cambiano, `contract-deployer` (`verifier_status()`, `SEC-07`) deploya il nuovo verifier e chiama `setZKVerifier` (solo `DEFAULT_ADMIN_ROLE`, cioè `ADMIN_ADDRESS`).
 
 ### 5.5 Confronto: `tlsnotary` vs `noir` (UltraHonk) vs `zkVM`

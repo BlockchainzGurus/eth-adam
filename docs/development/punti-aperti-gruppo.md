@@ -41,14 +41,14 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 
 ## 2. Serena (Track 4: oracle, monitor, PRISM)
 
-- [ ] **⚠ PRIMO PUNTO: un job rifiutato dal watchdog può diventare `CERTIFIED`.** `FinalizeCertification` (`oracle/store.go`) fa
+- [x] **Fatto (29/12):** `FinalizeCertification` passa a `CERTIFIED` solo da `MONITOR_CHECK` e il watchdog non tocca più quello stato. **⚠ PRIMO PUNTO: un job rifiutato dal watchdog può diventare `CERTIFIED`.** `FinalizeCertification` (`oracle/store.go`) fa
       `UPDATE jobs SET state = 'CERTIFIED' … WHERE job_id = $3` senza ricontrollare lo stato. Se il watchdog porta il job a `REJECTED`
       mentre `attest` è fermo su prova o ancoraggio, la finalizzazione lo riporta a `CERTIFIED`: la garanzia del monitor
       (`EnforceGuarantee`) si aggira. Serve `AND state = 'MONITOR_CHECK'` (o lo stato atteso) con controllo delle righe aggiornate, e una
       decisione su cosa fare del certificato già ancorato on-chain. Trovato leggendo il codice, non riprodotto.
 - [ ] **Job fermo dopo un `502` di `attest`.** Da `PROVING` in poi la `PATCH` a `REJECTED` del verifier riceve `409`: se prova o
       ancoraggio falliscono, il job resta aperto fino al watchdog, che scrive "timeout" invece del motivo vero. Dovrebbe chiuderlo l'oracle.
-- [ ] **`HTTP_WRITE_TIMEOUT` dell'oracle (120 s) è minore di prover (75 s) + monitor (65 s):** la risposta di `attest` può perdersi anche
+- [x] **Fatto (29/12):** portato a 180 s. **`HTTP_WRITE_TIMEOUT` dell'oracle (120 s) è minore di prover (75 s) + monitor (65 s):** la risposta di `attest` può perdersi anche
       se il certificato è stato emesso. Il verifier non ripete la chiamata.
 - [ ] **`jobMatchesStored` non confronta il `sourceDigest`** della richiesta con quello salvato nel job (il verifier manda sempre quello
       salvato, ma il controllo sarebbe di difesa in profondità).
@@ -57,7 +57,7 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 - [x] **Timeout dalla conferma (29/12, `feat/track4`):** il watchdog dell'oracle conta `MONITOR_ANALYSIS_TIMEOUT` da
       `details.confirmedAt` (fallback `created_at`). **Lo scrive l'oracle** alla transizione verso `FETCHING` e ignora un valore del client
       (`mergeJobDetails`): il verifier quindi non lo manda. Contratti corretti.
-- [ ] **`MONITOR_ANALYSIS_TIMEOUT` è ancora 300 s** (Compose e `.env.example`): la pipeline completa può superarlo (SAST fino a
+- [x] **Fatto (29/12):** 900 s in Compose e `.env.example` (il `deploy/.env` locale va aggiornato a mano); il commento "5m" nel modello PRISM è rimasto. **`MONITOR_ANALYSIS_TIMEOUT` è ancora 300 s** (Compose e `.env.example`): la pipeline completa può superarlo (SAST fino a
       200 s, DAST fino a circa 330 s, LLM fino a 150 s, più download, prova ZK e ancoraggio). **Proposta: 900 s.** Nel giro
       completo (29/12, repository di un file, senza GPU) un job dura da 22 a 46 s, quindi i 300 s bastano per i repository piccoli; nel
       caso peggiore i limiti dei servizi sommano circa 560 s, e di più con un secondo job in coda. Vanno cambiati insieme Compose,
@@ -70,7 +70,7 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 - [x] **`CONFIRMATION_TTL` (29/12):** ora arriva anche al verifier nel Compose, insieme a `MONITOR_ANALYSIS_TIMEOUT` (stessi default).
 - [ ] **`reportHashSha256`:** nella SAST ora copre anche i finding normalizzati (JSON canonico). Oracle e monitor lo
       verificano? Va allineato il testo dei contratti.
-- [ ] **Tabella `sboms`:** `ON CONFLICT (sbom_hash_sha256) DO NOTHING` conserva l'esito della prima verifica; poiché la
+- [x] **Fatto (29/12):** la tabella resta immutabile; le versioni del motore SBOM sono in `certificates.metadata` e il verdetto mostrato per un job viene da `jobs.details`. **Tabella `sboms`:** `ON CONFLICT (sbom_hash_sha256) DO NOTHING` conserva l'esito della prima verifica; poiché la
       SBOM è deterministica, una riverifica con un database CVE più recente non aggiorna verdetto e metadati.
 
 - [x] **Versione del modello LLM (29/12):** il verifier legge `/healthz` (all'avvio e ogni 10 minuti); `llm-analyzer` omette
@@ -98,10 +98,10 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
 
 ## 4. Alessandro (Track 2: auth, gateway, UI)
 
-- [ ] **Tempi:** un'analisi SAST dura circa 40 s, una alla volta; la DAST fino a 330 s. Con più job arrivano `503`:
+- [x] **Fatto (29/12):** la UI, su `503`, dice di riprovare e tra quanto. **Tempi:** un'analisi SAST dura circa 40 s, una alla volta; la DAST fino a 330 s. Con più job arrivano `503`:
       la UI deve mostrarlo e far riprovare.
-- [ ] **Messaggio del commit:** arriva da GitHub ed è testo non fidato; la UI lo deve mostrare come testo semplice.
-- [ ] **Motivi di rifiuto:** i job possono finire in `REJECTED` con motivi mostrabili (repository con symlink o
+- [x] **Fatto (29/12):** mostrato come testo semplice. **Messaggio del commit:** arriva da GitHub ed è testo non fidato; la UI lo deve mostrare come testo semplice.
+- [x] **Fatto (29/12):** la UI mostra il motivo; i due codici 422 hanno un messaggio proprio nel gateway. **Motivi di rifiuto:** i job possono finire in `REJECTED` con motivi mostrabili (repository con symlink o
       submodule, commit non nel branch di default, limite di GitHub); nuovi codici 422 `REPO_NOT_ACCESSIBLE` e
       `COMMIT_NOT_ON_DEFAULT_BRANCH`.
 
@@ -113,7 +113,7 @@ Spuntare quando deciso e annotare la decisione accanto. Dettagli tecnici nei `NO
       `sbom-gen` con le versioni.
 - [ ] **Dopo il pull rilanciare `./deploy/scripts/setup.sh`:** un `deploy/.env` senza `ORACLE_ADDRESS` ferma `contract-deployer`, e con
       lui oracle e monitor.
-- [ ] `api-contracts.md` §3.2: aggiungere la regola "solo commit raggiungibili dal branch di default" e i due codici 422.
+- [x] **Fatto (29/12):** aggiunti in §3.2 e nella tabella dei codici. `api-contracts.md` §3.2: aggiungere la regola "solo commit raggiungibili dal branch di default" e i due codici 422.
 - [x] `LLMAnalysisRequest` (`pkg/schema`, 28/12): porta `repoVisibility`, l'attestazione SAST e `rawReportJson`; tolti `sastFindings` e
       `sastVerdict`. Body fino a 16 MiB, guardrail assente → `ERROR` firmato (via `502 GUARDRAIL_ERROR` e `422`). Il report SAST elenca i
       file con il loro SHA-256 (`sast-policy/5`). Aggiornati `api-contracts.md` §3.4/§3.6 e `openapi-internal.yaml`.

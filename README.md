@@ -39,8 +39,8 @@ Dopo la **conferma pre-analisi** obbligatoria (`MC-CLU-CODE-01`) sui metadati ca
    - **`ZKTLS_MODE=noir`** (default, prova ZK reale): `zk-prover` scarica il bundle da `oracle:8444` e genera una prova Noir/UltraHonk senza accesso a Internet, una alla volta (circa 8–11 secondi). On-chain `NoirVerifierAdapter.sol` la verifica tramite `HonkVerifier.sol` e accetta solo analisi con meno di 24 ore (tolleranza di 5 minuti nel futuro).
    - **`ZKTLS_MODE=tlsnotary` (alternativa, attestazione MPC-TLS locale)**: `zk-prover` (`tlsn v0.1.0-beta.1`, `distroless/cc`) apre una sessione MPC-TLS locale con `zk-notary` verso `oracle:8444`; il notary verifica nel transcript le 3 firme Ed25519 e firma con `ZK_NOTARY_PRIVATE_KEY` (secp256k1). **`TLSNotaryZKTLSAdapter.sol` verifica on-chain una firma di attestazione (ECDSA EIP-191), non una prova ZK.**
    - **`ZKTLS_MODE=mock` (solo sviluppo e test)**: `MockZKVerifier.sol`, nessuna verifica crittografica.
-   Tutto gira su `oracle-net` (100% offline, senza `egress-net`, valido per repository pubblici e privati). Stato su `main` / `feat/track1`: la rotta bundle dell'oracle vero (`oracle:8444`) risponde ancora `501`; il flusso E2E completo in modalità `noir` su Besu QBFT a 4 nodi è dimostrato con il finto oracle confinato in [`src/services/test/e2e/`](src/services/test/e2e/). SBOM, `CertificateDocument` immutabile (**durata massima 90 giorni**), versioni analizzatori e notifiche in-app vengono salvati su PostgreSQL 19.
-4. **Runtime Enforcement Monitor & Hyperledger Besu**: il Monitor applica gli invarianti di *Safety* (incluso `sbomVerdict == PASS` e finestra `<= 90 giorni`) e *Guarantee/Response* prima di autorizzare `CertificateRegistry.registerCertificate(...)` (ancorando `certHash`, `sbomHash`, `commitHash` e `sourceDigest`) sulla blockchain privata Besu QBFT.
+   Tutto gira su `oracle-net` (100% offline, senza `egress-net`, valido per repository pubblici e privati). Il flusso E2E in modalità `noir` su Besu QBFT a 4 nodi è dimostrato con il finto oracle confinato in [`src/services/test/e2e/`](src/services/test/e2e/); il giro completo con l'oracle vero fino a `CERTIFIED` resta da provare. SBOM, `CertificateDocument` immutabile (**durata massima 90 giorni**), versioni analizzatori e notifiche in-app vengono salvati su PostgreSQL 19.
+4. **Runtime Enforcement Monitor & Hyperledger Besu**: il Monitor applica gli invarianti di *Safety* (incluso `sbomVerdict == PASS` e finestra `<= 90 giorni`) e *Guarantee/Response* prima di autorizzare `CertificateRegistry.registerCertificate(...)` (ancorando `certHash`, `sbomHash`, `commitHash` e `sourceDigest`) sulla blockchain privata Besu QBFT. L'oracle salva il certificato (senza `txHash`, quindi non visibile) **prima** di chiedere l'ancoraggio: se l'esito si perde lo legge dalla catena, e un riconciliatore riprende i job rimasti in `MONITOR_CHECK`, così blockchain e database non restano in disaccordo.
 5. **Verifica indipendente lato client**: la web app scarica `CertificateDocument` e SBOM, ricalcola localmente i digest SHA-256 e li confronta via **viem** direttamente contro Besu tramite `/rpc` (`rpc-proxy` read-only: `isValid()`, `sbomHash`, `commitHash`, `sourceDigest`).
 
 ---
@@ -57,7 +57,7 @@ Dopo la **conferma pre-analisi** obbligatoria (`MC-CLU-CODE-01`) sui metadati ca
 | **Database (x2 separati)** | **PostgreSQL `19.0`** | Due istanze fisicamente isolate (`identity-db` su `auth-net`, `certificate-db` su `cert-net`), `webauthn_credentials`, `sessions.aal`, `analyzer_versions`, `developer_notifications`, `BYTEA` + `JSONB`, TLS 1.3 + SCRAM-SHA-256, privilegi column-level |
 | **Layer ZK** | **Noir `1.0.0` + `bb 6.0.0` & Rust `1.95` + `tlsn v0.1.0-beta.1` (`zk-prover`, `zk-notary`)** | Workspace Rust in `src/services/` (`Cargo.lock` committato, immagine `zk.Dockerfile` `distroless/cc`): `zk-prover` (mTLS TLS 1.3, solo `CN=oracle`, `mem_limit: 2g`, offline) supporta `ZKTLS_MODE=mock\|tlsnotary\|noir`. In `noir` genera prove **UltraHonk** reali (circuito `src/services/zk-circuit/`, limiti `24 ore` / `5 minuti`) verificate da `NoirVerifierAdapter.sol` + `HonkVerifier.sol`; in `tlsnotary` dialoga con `zk-notary` (`CN=zk-prover`, firma di attestazione ECDSA EIP-191). Tutto su `oracle-net` (zero egress), dietro `IZKVerifier` (estensibile a **zkVM**) |
 | **Analizzatori & AI** | **Syft, Trivy (offline DB), Semgrep, Bandit, OWASP ZAP, Shieldstral-1.0-3B, Gemini API** | `sbom-gen` container air-gapped dedicato, SAST `--disable-nosem`/`--ignore-nosec`, DAST su `dast-sandbox-net`, Shieldstral Metal (macOS) o vLLM CUDA (Linux/WSL2) |
-| **Verifica Formale** | **PRISM** | Modello DTMC e proprietà PCTL del Runtime Enforcement Monitor (da realizzare in Track 4 in [docs/formal/](docs/formal/)) |
+| **Verifica Formale** | **PRISM** | Modello DTMC e proprietà PCTL del Runtime Enforcement Monitor ([docs/formal/](docs/formal/)) |
 
 ---
 
@@ -93,7 +93,7 @@ eth-adam/
 │   └── web/                         # Frontend Svelte 5 / SvelteKit 3 / Vite 8 + TypeScript 6 + viem
 └── docs/
     ├── development/                 # Architettura (ADR-01/02), OpenAPI 3.1.0, contratti API; documenti superati in old/
-    ├── formal/                      # Verifica formale PRISM (da realizzare in Track 4)
+    ├── formal/                      # Verifica formale PRISM
     ├── iStar model/                 # Modelli i* / piStar
     ├── risk_assessment/             # Analisi rischi (Jacobson)
     ├── threat model/                # DUAL-STRIDE e generatore LaTeX/i*
@@ -240,7 +240,7 @@ Gli hook in [.githooks/](.githooks/) vengono attivati da `setup.sh` (oppure manu
 - [Schemi PostgreSQL 19, Indici, `BYTEA`/`JSONB` e Privilegi Column-Level](docs/development/old/database.md) *(documento superato; lo schema in uso è in [deploy/postgres/](deploy/postgres/))*
 - [Piano di Ripartizione del Lavoro (4 Track)](docs/development/old/work-division.md) *(documento superato)*
 - [Criteri di Valutazione](docs/development/evaluation/eval_criteria.md)
-- [Verifica Formale PRISM](docs/formal/README.md) *(file `.pm` e `.pctl` da realizzare in Track 4)*
+- [Verifica Formale PRISM](docs/formal/README.md)
 
 ### Note organizzative del progetto SSBC
 - **Modelli i\* ([`docs/iStar model/`](docs/iStar%20model/))**: contiene i file da importare nel tool **piStar** per lavorare sui modelli da analizzare.
