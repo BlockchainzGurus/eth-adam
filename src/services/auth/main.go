@@ -46,10 +46,11 @@ type authServer struct {
 }
 
 type registerRequest struct {
-	Username string          `json:"username"`
-	Email    string          `json:"email"`
-	Password string          `json:"password"`
-	Role     schema.UserRole `json:"role"`
+	Username     string          `json:"username"`
+	Email        string          `json:"email"`
+	Password     string          `json:"password"`
+	Role         schema.UserRole `json:"role"`
+	ClientIPHash string          `json:"clientIpHash"`
 }
 
 type loginRequest struct {
@@ -60,6 +61,11 @@ type loginRequest struct {
 
 type sessionTokenRequest struct {
 	SessionToken string `json:"sessionToken"`
+}
+
+type logoutRequest struct {
+	sessionTokenRequest
+	ClientIPHash string `json:"clientIpHash"`
 }
 
 type loginResponse struct {
@@ -152,7 +158,14 @@ func validateRegister(req *registerRequest) error {
 	if req.Role != schema.RoleDeveloper && req.Role != schema.RoleRequester {
 		return errors.New("invalid role")
 	}
-	return nil
+	return validateOptionalIPHash(req.ClientIPHash)
+}
+
+func validateOptionalIPHash(hash string) error {
+	if hash == "" {
+		return nil
+	}
+	return validate.SHA256Hex(hash)
 }
 
 // audit mantiene best-effort gli eventi non critici; i flussi che creano o
@@ -163,9 +176,13 @@ func (s *authServer) audit(ctx context.Context, ev auditEvent) {
 }
 
 func (s *authServer) auditWithError(ctx context.Context, ev auditEvent) error {
-	if ev.IPHash == "" {
-		ev.IPHash = HashSessionToken("gateway", s.auditSalt)
+	// Il gateway invia uno SHA-256 senza salt, invertibile su tutto IPv4:
+	// sul log finisce solo il suo HMAC.
+	ip := ev.IPHash
+	if ip == "" {
+		ip = "gateway"
 	}
+	ev.IPHash = HashSessionToken(ip, s.auditSalt)
 	if err := s.store.WriteAuditLog(ctx, ev); err != nil {
 		log.Printf("[auth-audit] failed to write event=%s: %v", ev.EventType, err)
 		return err
@@ -190,7 +207,7 @@ func (s *authServer) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if breached {
-			s.audit(r.Context(), auditEvent{EventType: "REGISTER_BREACHED_PASSWORD", Success: false})
+			s.audit(r.Context(), auditEvent{EventType: "REGISTER_BREACHED_PASSWORD", IPHash: req.ClientIPHash, Success: false})
 			apierr.WritePublic(w, http.StatusUnprocessableEntity, "BREACHED_PASSWORD", "La password è presente in violazioni note.", nil)
 			return
 		}
@@ -205,7 +222,7 @@ func (s *authServer) handleRegister(w http.ResponseWriter, r *http.Request) {
 	user, err := s.store.CreateUser(r.Context(), req.Username, req.Email, hash, req.Role)
 	if err != nil {
 		if errors.Is(err, errUserExists) {
-			s.audit(r.Context(), auditEvent{EventType: "REGISTER_CONFLICT", Success: false})
+			s.audit(r.Context(), auditEvent{EventType: "REGISTER_CONFLICT", IPHash: req.ClientIPHash, Success: false})
 			apierr.WritePublic(w, http.StatusConflict, "CONFLICT", "Utente o email già registrati.", nil)
 			return
 		}
@@ -213,7 +230,7 @@ func (s *authServer) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.audit(r.Context(), auditEvent{UserID: user.UserID, EventType: "REGISTER", Success: true, Metadata: map[string]any{"role": user.Role}})
+	s.audit(r.Context(), auditEvent{UserID: user.UserID, EventType: "REGISTER", IPHash: req.ClientIPHash, Success: true, Metadata: map[string]any{"role": user.Role}})
 	writeJSON(w, http.StatusCreated, user)
 }
 
@@ -299,12 +316,16 @@ func validateSessionToken(req *sessionTokenRequest) error {
 }
 
 func (s *authServer) handleLogout(w http.ResponseWriter, r *http.Request) {
-	var req sessionTokenRequest
+	var req logoutRequest
 	if !decodeStrictJSON(w, r, &req) {
 		return
 	}
-	if err := validateSessionToken(&req); err != nil {
+	if err := validateSessionToken(&req.sessionTokenRequest); err != nil {
 		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Token di sessione non valido.", err)
+		return
+	}
+	if err := validateOptionalIPHash(req.ClientIPHash); err != nil {
+		apierr.WritePublic(w, http.StatusBadRequest, "BAD_REQUEST", "Payload non valido.", err)
 		return
 	}
 	tokenHash := HashSessionToken(req.SessionToken, s.signingKey)
@@ -314,7 +335,7 @@ func (s *authServer) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if deleted {
-		s.audit(r.Context(), auditEvent{UserID: userID, EventType: "LOGOUT", Success: true})
+		s.audit(r.Context(), auditEvent{UserID: userID, EventType: "LOGOUT", IPHash: req.ClientIPHash, Success: true})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

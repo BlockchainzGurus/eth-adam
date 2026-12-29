@@ -394,3 +394,90 @@ func TestRegisterValidationAndHIBPRejection(t *testing.T) {
 		t.Fatalf("breached register status=%d want=422", rr.Code)
 	}
 }
+
+func TestAuditStoresOnlySaltedClientIPHash(t *testing.T) {
+	store := newFakeAuthStore()
+	mux := newTestAuthServer(t, store, "", false).routes()
+	received := strings.Repeat("c", 64)
+	want := HashSessionToken(received, []byte("test-audit-salt"))
+
+	register := map[string]any{
+		"username":     "saltuser",
+		"email":        "salt@example.org",
+		"password":     "very-strong-password-123",
+		"role":         "DEVELOPER",
+		"clientIpHash": received,
+	}
+	postJSON(t, mux, "/v1/auth/register", register) // REGISTER
+	postJSON(t, mux, "/v1/auth/register", register) // REGISTER_CONFLICT
+	for _, password := range []string{"wrong-password-123", "very-strong-password-123"} {
+		rr := postJSON(t, mux, "/v1/auth/login", map[string]any{
+			"identifier": "saltuser", "password": password, "clientIpHash": received,
+		})
+		if rr.Code != http.StatusOK {
+			continue
+		}
+		var resp loginResponse
+		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode login response: %v", err)
+		}
+		postJSON(t, mux, "/v1/auth/logout", map[string]any{"sessionToken": resp.SessionToken, "clientIpHash": received})
+	}
+	postJSON(t, mux, "/v1/auth/webauthn/login/finish", map[string]any{
+		"ceremonyId": "unknown-ceremony", "credential": map[string]any{}, "clientIpHash": received,
+	})
+
+	wantEvents := []string{"REGISTER", "REGISTER_CONFLICT", "LOGIN_FAILED", "LOGIN_SUCCESS", "LOGOUT", "WEBAUTHN_LOGIN_FAILED"}
+	if len(store.audits) != len(wantEvents) {
+		t.Fatalf("audit events=%+v want %v", store.audits, wantEvents)
+	}
+	for i, ev := range store.audits {
+		if ev.EventType != wantEvents[i] || ev.IPHash != want {
+			t.Errorf("event %d: type=%s ipHash=%s want type=%s ipHash=%s", i, ev.EventType, ev.IPHash, wantEvents[i], want)
+		}
+	}
+}
+
+func TestAuditClientIPHashIsOptionalOnRegisterAndLogout(t *testing.T) {
+	store := newFakeAuthStore()
+	mux := newTestAuthServer(t, store, "", false).routes()
+	placeholder := HashSessionToken("gateway", []byte("test-audit-salt"))
+	register := map[string]any{
+		"username": "noiphash",
+		"email":    "noip@example.org",
+		"password": "very-strong-password-123",
+		"role":     "DEVELOPER",
+	}
+	if rr := postJSON(t, mux, "/v1/auth/register", register); rr.Code != http.StatusCreated {
+		t.Fatalf("register status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	rr := postJSON(t, mux, "/v1/auth/login", map[string]any{
+		"identifier": "noiphash", "password": "very-strong-password-123", "clientIpHash": strings.Repeat("a", 64),
+	})
+	var resp loginResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
+
+	for _, bad := range []string{"abc", strings.Repeat("A", 64), strings.Repeat("g", 64)} {
+		register["clientIpHash"] = bad
+		if rr := postJSON(t, mux, "/v1/auth/register", register); rr.Code != http.StatusBadRequest {
+			t.Errorf("register with clientIpHash=%q status=%d want=400", bad, rr.Code)
+		}
+		if rr := postJSON(t, mux, "/v1/auth/logout", map[string]any{"sessionToken": resp.SessionToken, "clientIpHash": bad}); rr.Code != http.StatusBadRequest {
+			t.Errorf("logout with clientIpHash=%q status=%d want=400", bad, rr.Code)
+		}
+	}
+	if len(store.sessions) != 1 {
+		t.Fatalf("rejected logout must keep the session, sessions=%d", len(store.sessions))
+	}
+
+	if rr := postJSON(t, mux, "/v1/auth/logout", map[string]any{"sessionToken": resp.SessionToken}); rr.Code != http.StatusNoContent {
+		t.Fatalf("logout status=%d want=204", rr.Code)
+	}
+	for _, ev := range store.audits {
+		if ev.EventType != "LOGIN_SUCCESS" && ev.IPHash != placeholder {
+			t.Errorf("%s without clientIpHash: ipHash=%s want placeholder", ev.EventType, ev.IPHash)
+		}
+	}
+}
