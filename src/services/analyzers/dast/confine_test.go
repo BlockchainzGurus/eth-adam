@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -45,6 +46,48 @@ func probe(home, secret, allowed, denied string) {
 		_ = l.Close()
 	}
 	outcome("bind", err)
+	probeSockets(outcome, denied)
+}
+
+// probeSockets tries the ways out that the TCP rules of Landlock do not cover, and the sockets that ZAP needs.
+func probeSockets(outcome func(string, error), denied string) {
+	for _, s := range []struct {
+		name                   string
+		family, kind, protocol int
+	}{
+		{"tcp4", syscall.AF_INET, syscall.SOCK_STREAM, 0},
+		{"tcp6", syscall.AF_INET6, syscall.SOCK_STREAM, syscall.IPPROTO_TCP},
+		{"unix", syscall.AF_UNIX, syscall.SOCK_STREAM, 0},
+		{"mptcp", syscall.AF_INET, syscall.SOCK_STREAM, protocolMPTCP},
+		{"sctp", syscall.AF_INET, syscall.SOCK_STREAM, syscall.IPPROTO_SCTP},
+		{"udp4", syscall.AF_INET, syscall.SOCK_DGRAM, 0},
+		{"udp6", syscall.AF_INET6, syscall.SOCK_DGRAM | syscall.SOCK_CLOEXEC, 0},
+		{"netlink", syscall.AF_NETLINK, syscall.SOCK_RAW, 0},
+	} {
+		fd, err := syscall.Socket(s.family, s.kind, s.protocol)
+		if err == nil {
+			_ = syscall.Close(fd)
+		}
+		outcome("socket-"+s.name, err)
+	}
+	addr, err := net.ResolveTCPAddr("tcp4", denied)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	target := &syscall.SockaddrInet4{Port: addr.Port, Addr: [4]byte{127, 0, 0, 1}}
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, protocolMPTCP)
+	if err == nil {
+		err = syscall.Connect(fd, target)
+		_ = syscall.Close(fd)
+	}
+	outcome("mptcp-connect", err)
+	fd, err = syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		err = syscall.Sendto(fd, []byte("x"), msgFastOpen, target)
+		_ = syscall.Close(fd)
+	}
+	fmt.Println("fast-open:", err)
 }
 
 func TestConfinement(t *testing.T) {
@@ -88,6 +131,9 @@ func TestConfinement(t *testing.T) {
 	for _, want := range []string{
 		"secret=false", "secret-dir=false", "write-outside=false", "write-home=true",
 		"allowed-port=true", "denied-port=false", "bind=false",
+		"socket-tcp4=true", "socket-tcp6=true", "socket-unix=true",
+		"socket-mptcp=false", "socket-sctp=false", "socket-udp4=false", "socket-udp6=false", "socket-netlink=false",
+		"mptcp-connect=false", "fast-open: operation not supported",
 	} {
 		if !strings.Contains("\n"+string(raw), "\n"+want+"\n") {
 			t.Errorf("want %s in:\n%s", want, raw)

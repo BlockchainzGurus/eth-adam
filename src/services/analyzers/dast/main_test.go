@@ -44,6 +44,7 @@ func TestSignedPass(t *testing.T) {
 
 func TestVerdicts(t *testing.T) {
 	const logError = "2026-12-28 09:36:46,979 [main ] ERROR Rule - boom\n"
+	const noInterfaces = "2026-12-28 09:36:40,100 [main ] ERROR NetworkUtils - No network interfaces configured\n"
 	tests := []struct {
 		name    string
 		setup   func(*fixture)
@@ -67,6 +68,8 @@ func TestVerdicts(t *testing.T) {
 		{"no report", func(f *fixture) { f.zap.report = "" }, schema.VerdictError, "mancante"},
 		{"broken report", func(f *fixture) { f.zap.report = `{"site":` }, schema.VerdictError, "non valido"},
 		{"other json", func(f *fixture) { f.zap.report = `{}` }, schema.VerdictError, "non valido"},
+		{"interfaces hidden by the confinement", func(f *fixture) { f.zap.log = noInterfaces }, schema.VerdictPass, ""},
+		{"error logged after the hidden interfaces", func(f *fixture) { f.zap.log = noInterfaces + logError }, schema.VerdictError, "errore interno"},
 		{"error logged with a high alert", func(f *fixture) { f.zap.log, f.zap.report = logError, emptyReport(zapAlert("3", "3")) }, schema.VerdictError, "errore interno"},
 		{"answers of another job", func(f *fixture) { f.target.badNonce = true }, schema.VerdictError, "OpenAPI"},
 		{"only errors from the application", func(f *fixture) {

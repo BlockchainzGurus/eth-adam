@@ -14,7 +14,7 @@ import (
 
 // ZAP parses the answers of a hostile application with the UID of this service. Before the JVM starts, a re-exec of
 // this binary restricts itself with Landlock: ZAP cannot open the signing key, the mTLS keys or the snapshots, writes
-// only below its home and opens TCP connections only to the local relay.
+// only below its home and opens TCP connections only to the local relay. Seccomp (seccomp.go) denies the other sockets.
 
 const (
 	confinedCommand = "confined-exec"
@@ -156,7 +156,7 @@ func confine(home string, relayPort uint16) error {
 	if _, _, errno := syscall.RawSyscall(sysLandlockRestrictSelf, r.fd, 0, 0); errno != 0 {
 		return fmt.Errorf("landlock_restrict_self: %w", errno)
 	}
-	return nil
+	return restrictSockets()
 }
 
 // runConfined implements "confined-exec <home> <relay port> <program> [args]". It returns only on failure.
@@ -168,7 +168,7 @@ func runConfined(args []string) error {
 	if err != nil {
 		return err
 	}
-	runtime.LockOSThread() // Landlock applies to the thread: execve must happen on the same one
+	runtime.LockOSThread() // Landlock and seccomp apply to the thread: execve must happen on the same one
 	if err := confine(args[0], uint16(port)); err != nil {
 		return err
 	}

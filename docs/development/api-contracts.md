@@ -214,7 +214,7 @@ Lo schema esatto dei request/response body è definito in [openapi.yaml](./opena
     | `PASS` | tutto il resto; `Medium`, `Low` e `Informational` restano nel report, non bloccanti |
 
   - `502 UPSTREAM_ERROR`, senza attestazione: guasto dell'infrastruttura prima di eseguire codice del repository (sandbox irraggiungibile o non riavviata). `503`: coda scaduta, ritentare.
-  - ZAP gira confinato con Landlock (niente chiavi né snapshot, TCP solo verso un proxy locale che ammette solo `dast-target:8000`). Senza Landlock il servizio non parte, salvo `ALLOW_UNCONFINED_ZAP=true`.
+  - ZAP gira confinato con Landlock e seccomp (niente chiavi né snapshot, nessun socket di rete oltre al TCP, e solo verso un proxy locale che ammette solo `dast-target:8000`). Senza Landlock il servizio non parte, salvo `ALLOW_UNCONFINED_ZAP=true`.
 
 ### 3.5.1 `dast-target` (`:8081`, rete `dast-sandbox-net`, caller ammessi: `dast-analyzer`, zero `docker.sock`)
 - Container fisso non-root (`read_only: true`, `cap_drop: [ALL]`, `internal: true`) **senza volumi**: riceve solo lo snapshot del job corrente e lo scrive nel proprio `tmpfs` (`/tmp`, 256 MiB).

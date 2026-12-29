@@ -12,7 +12,7 @@ snapshot come tar, avvia l'applicazione, esegue ZAP e ferma la sandbox. `dast-ta
 - ZAP non cerca aggiornamenti e non scarica add-on (opzioni in `zapArgs`); nell'immagine restano solo 12 add-on.
   Anche con `-cmd` apre un proxy con API su `127.0.0.1:8080`: è solo su loopback e chiede una chiave casuale.
 
-## Verdetto (`dast-policy/1`)
+## Verdetto (`dast-policy/2`)
 `ERROR` > `FAIL` > `PASS`. High (qualunque confidenza tranne "False Positive") → `FAIL`; Medium e Low restano nel report.
 Scansione incompleta, errore interno di ZAP o applicazione caduta → `ERROR`. Versione di una dipendenza diversa da
 quella dell'immagine → avviso in `target.warnings`, firmato. Guasto della sandbox prima dell'avvio → `502` non firmato.
@@ -25,10 +25,14 @@ UID del servizio. Senza confinamento un exploit in ZAP leggerebbe `dast.key` e *
 - **Mitigazione: Landlock** (`confine.go`). Il processo di ZAP legge solo JVM, librerie, `/zap` e pochi file di sistema,
   scrive solo nella sua home e apre connessioni TCP solo verso il proxy locale. Chiave, certificati e snapshot sono
   negati; `PR_SET_DUMPABLE=0` protegge la memoria del servizio.
+- **Filtro seccomp** (`seccomp.go`): Landlock limita solo il TCP normale, quindi ZAP può creare solo socket TCP e UNIX.
+  UDP, MPTCP, SCTP, netlink, TCP Fast Open e io_uring sono negati. Scritto per amd64 e arm64; altrove la scansione dà `ERROR`.
+  Senza UDP la JVM non può elencare le interfacce di rete: ZAP lo segnala all'avvio con un solo errore nel log, l'unico
+  che il verdetto ignora (`noInterfacesRe` in `zap.go`).
 - **Kernel senza Landlock** (serve ABI 4, Linux 6.7): il servizio non parte. `ALLOW_UNCONFINED_ZAP=true` lo fa partire
   senza protezione, con avviso nel log e `confinement: "none"` nel report firmato. Provato solo su WSL2 (ABI 7).
-- **Resta possibile** con un exploit in ZAP: falsare il report del job in corso, inviare pacchetti UDP e aprire porte
-  (Landlock limita solo TCP e non le porte effimere), sfruttare un difetto del kernel. Contro il primo punto nemmeno un
+- **Resta possibile** con un exploit in ZAP: falsare il report del job in corso, aprire porte TCP effimere in ascolto
+  (Landlock non le limita), sfruttare un difetto del kernel. Contro il primo punto nemmeno un
   firmatario separato aiuta: si fiderebbe dello stesso report.
 
 ## Limiti

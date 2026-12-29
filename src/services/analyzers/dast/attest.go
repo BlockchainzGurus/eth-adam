@@ -14,11 +14,11 @@ import (
 
 // policyVersion describes how a scan becomes a verdict. Change it together with the code: it is part of
 // rulesetHash, so that oracle flags the existing certificates for re-verification.
-const policyVersion = "dast-policy/1: " +
+const policyVersion = "dast-policy/2: " +
 	"one fresh sandbox per job; sourceDigest verified on both sides; every response bound to the job by a nonce; " +
 	"entrypoint order explicit > .eth-adam.json > app.py main.py wsgi.py asgi.py; missing dependency is ERROR, other version is a warning; " +
 	"local OpenAPI 3 document, routes, spider, passive rules, active rules; scan cut by time is ERROR; " +
-	"ERROR on target not startable or ended, ZAP failure or logged error, no useful answer, over 10% unanswered requests; " +
+	"ERROR on target not startable or ended, ZAP failure or logged error (except the network interfaces hidden by the confinement), no useful answer, over 10% unanswered requests; " +
 	"FAIL on High risk with any confidence but False Positive, unknown risk is High; Medium, Low and Informational reported; " +
 	"report=canonical JSON with alerts"
 

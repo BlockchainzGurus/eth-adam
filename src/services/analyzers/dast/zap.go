@@ -272,7 +272,7 @@ func firstLogError(path string) (string, error) {
 	lines := bufio.NewScanner(bytes.NewReader(raw))
 	lines.Buffer(nil, 1<<20)
 	for lines.Scan() {
-		if line := lines.Text(); logErrorRe.MatchString(line) {
+		if line := lines.Text(); logErrorRe.MatchString(line) && !noInterfacesRe.MatchString(line) {
 			return cleanText(line, maxTextRunes), nil
 		}
 	}
@@ -281,6 +281,10 @@ func firstLogError(path string) (string, error) {
 
 // logErrorRe matches the level column of zap.log ("<date> [<thread>] ERROR <class> - ...").
 var logErrorRe = regexp.MustCompile(`^\d{4}-\d\d-\d\d [\d:,]+ \[[^\]]*\] (ERROR|FATAL) `)
+
+// noInterfacesRe matches the one error caused by the confinement: at startup ZAP lists the network interfaces, for which
+// the JVM needs a UDP socket (denied by seccomp.go), only to suggest an address for the callback service.
+var noInterfacesRe = regexp.MustCompile(`^[^\]]*\] ERROR NetworkUtils - No network interfaces configured$`)
 
 func lastBytes(b []byte, n int) string {
 	return strings.TrimSpace(string(b[max(0, len(b)-n):]))
