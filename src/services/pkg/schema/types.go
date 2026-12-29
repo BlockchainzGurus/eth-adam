@@ -287,6 +287,27 @@ type ProofArtifact struct {
 	ValidLocally bool   `json:"validLocally"`
 }
 
+// AnchorStatus tells whether a certificate is on chain, as read by the monitor.
+type AnchorStatus string
+
+const (
+	// AnchorRegistered means the certificate is on chain.
+	AnchorRegistered AnchorStatus = "REGISTERED"
+	// AnchorAbsent means the certificate is not on chain and cannot get there.
+	AnchorAbsent AnchorStatus = "ABSENT"
+	// AnchorPending means the outcome is not settled yet.
+	AnchorPending AnchorStatus = "PENDING"
+)
+
+// MonitorCertificateStatus is the on-chain view of one certificate hash.
+type MonitorCertificateStatus struct {
+	Status           AnchorStatus `json:"status"`
+	TxHash           string       `json:"txHash,omitempty"`
+	Revoked          bool         `json:"revoked"`
+	RevocationTxHash string       `json:"revocationTxHash,omitempty"`
+	RevocationReason string       `json:"revocationReason,omitempty"`
+}
+
 // MonitorEnforceRequest carries the complete bundle validated by the Runtime Enforcement Monitor
 // before anchoring certHash, sbomHash, commitHash, and sourceDigest on Hyperledger Besu.
 type MonitorEnforceRequest struct {

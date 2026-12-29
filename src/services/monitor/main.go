@@ -33,6 +33,10 @@ type chainSubmitter interface {
 		ctx context.Context,
 		certHash, reason string,
 	) (string, error)
+	CertificateStatus(
+		ctx context.Context,
+		certHash string,
+	) (schema.MonitorCertificateStatus, error)
 }
 
 type monitorServer struct {
@@ -207,6 +211,29 @@ func (s *monitorServer) handleRevoke(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *monitorServer) handleCertificateStatus(w http.ResponseWriter, r *http.Request) {
+	certHash := r.PathValue("certHash")
+	if err := validate.SHA256Hex(certHash); err != nil {
+		apierr.WritePublic(
+			w, http.StatusBadRequest, "BAD_REQUEST",
+			"certHash non valido.", err,
+		)
+		return
+	}
+
+	status, err := s.chain.CertificateStatus(r.Context(), certHash)
+	if err != nil {
+		apierr.WritePublic(
+			w, http.StatusBadGateway, "UPSTREAM_ERROR",
+			"Impossibile leggere il certificato su blockchain.", err,
+		)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(status)
+}
+
 func newMonitorMux(useMTLS bool, srv *monitorServer) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle(
@@ -216,6 +243,10 @@ func newMonitorMux(useMTLS bool, srv *monitorServer) *http.ServeMux {
 	mux.Handle(
 		"POST /v1/monitor/revoke",
 		guardOracleCaller(useMTLS, srv.handleRevoke),
+	)
+	mux.Handle(
+		"GET /v1/monitor/certificates/{certHash}",
+		guardOracleCaller(useMTLS, srv.handleCertificateStatus),
 	)
 	return mux
 }

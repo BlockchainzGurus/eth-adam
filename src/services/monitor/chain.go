@@ -57,6 +57,52 @@ const certificateRegistryABIJSON = `[
 		],
 		"outputs": [],
 		"stateMutability": "nonpayable"
+	},
+	{
+		"type": "function",
+		"name": "getCertificate",
+		"inputs": [{"name": "certHash", "type": "bytes32"}],
+		"outputs": [{"name": "", "type": "tuple", "components": [
+			{"name": "certHash", "type": "bytes32"},
+			{"name": "sbomHash", "type": "bytes32"},
+			{"name": "commitHash", "type": "bytes32"},
+			{"name": "sourceDigest", "type": "bytes32"},
+			{"name": "issuer", "type": "address"},
+			{"name": "issuedAt", "type": "uint64"},
+			{"name": "expiresAt", "type": "uint64"},
+			{"name": "revoked", "type": "bool"},
+			{"name": "exists", "type": "bool"}
+		]}],
+		"stateMutability": "view"
+	},
+	{
+		"type": "event",
+		"name": "CertificateRegistered",
+		"anonymous": false,
+		"inputs": [
+			{"name": "certHash", "type": "bytes32", "indexed": true},
+			{"name": "sbomHash", "type": "bytes32", "indexed": true},
+			{"name": "commitHash", "type": "bytes32", "indexed": true},
+			{"name": "sourceDigest", "type": "bytes32", "indexed": false},
+			{"name": "issuer", "type": "address", "indexed": false},
+			{"name": "issuedAt", "type": "uint64", "indexed": false},
+			{"name": "expiresAt", "type": "uint64", "indexed": false}
+		]
+	},
+	{
+		"type": "event",
+		"name": "CertificateRevoked",
+		"anonymous": false,
+		"inputs": [
+			{"name": "certHash", "type": "bytes32", "indexed": true},
+			{"name": "revoker", "type": "address", "indexed": true},
+			{"name": "reason", "type": "string", "indexed": false}
+		]
+	},
+	{
+		"type": "error",
+		"name": "CertificateNotFound",
+		"inputs": [{"name": "certHash", "type": "bytes32"}]
 	}
 ]`
 
@@ -87,6 +133,7 @@ type besuChainClient struct {
 	rpcTimeout      time.Duration
 	pollInterval    time.Duration
 	txSubmitTimeout time.Duration
+	statusTimeout   time.Duration
 }
 
 func parseHexPrivateKey(name, raw string) (*ecdsa.PrivateKey, common.Address, error) {
@@ -179,6 +226,7 @@ func newBesuChainClient(ctx context.Context, cfg besuConfig) (*besuChainClient, 
 		rpcTimeout:      rpcTimeout,
 		pollInterval:    pollInterval,
 		txSubmitTimeout: txSubmitTimeout,
+		statusTimeout:   statusTimeout,
 	}, nil
 }
 
