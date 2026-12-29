@@ -61,7 +61,7 @@ func (c *besuChainClient) CertificateStatus(
 	ctx, cancel := context.WithTimeout(ctx, c.statusTimeout)
 	defer cancel()
 
-	// A busy signer means a submission is running; holding the lock keeps new ones out.
+	// A busy signer means a submission is running; holding the lock keeps new ones from starting.
 	signerIdle := c.oracle.mu.TryLock()
 	if signerIdle {
 		defer c.oracle.mu.Unlock()
@@ -85,12 +85,15 @@ func (c *besuChainClient) CertificateStatus(
 		pendingTx = pendingTx || view.pendingTx
 	}
 
+	// Read after the nodes: a submission that arrived meanwhile has not been seen by them.
+	queued := c.oracle.submissions.Load() > 0
+
 	switch {
 	case len(holders) > 0:
 		return c.registeredStatus(ctx, holders, hash, revoked)
 	case answered == 0:
 		return none, fmt.Errorf("no Besu node answered: %w", errors.Join(failures...))
-	case !signerIdle || answered < len(views) || pendingTx:
+	case !signerIdle || queued || answered < len(views) || pendingTx:
 		return schema.MonitorCertificateStatus{Status: schema.AnchorPending}, nil
 	default:
 		return schema.MonitorCertificateStatus{Status: schema.AnchorAbsent}, nil

@@ -6,8 +6,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -461,4 +464,154 @@ func TestMonitorStatusHandler(t *testing.T) {
 			t.Fatalf("got status=%d calls=%d, want 403 and 0", w.Code, fake.statusCall)
 		}
 	})
+}
+
+// gateOn blocks the first request for method until release is called.
+func gateOn(t *testing.T, node *mockBesuNode, method string) (entered <-chan struct{}, release func()) {
+	t.Helper()
+	in, out := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	node.gate = func(got string) {
+		if got == method && first.CompareAndSwap(false, true) {
+			close(in)
+			<-out
+		}
+	}
+	release = sync.OnceFunc(func() { close(out) })
+	t.Cleanup(release)
+	return in, release
+}
+
+type submission struct {
+	txHash string
+	err    error
+}
+
+func register(ctx context.Context, client *besuChainClient, req schema.MonitorEnforceRequest) <-chan submission {
+	done := make(chan submission, 1)
+	go func() {
+		txHash, err := client.RegisterCertificate(ctx, req)
+		done <- submission{txHash, err}
+	}()
+	return done
+}
+
+// newGatedFixture starts one node; the gate releases before the server closes.
+func newGatedFixture(t *testing.T, method string) (*besuChainClient, *mockBesuNode, <-chan struct{}, func()) {
+	t.Helper()
+	node, srv := newMockBesuNode()
+	t.Cleanup(srv.Close)
+	client, _, _ := newTestBesuClient(t, srv.URL, "")
+	entered, release := gateOn(t, node, method)
+	return client, node, entered, release
+}
+
+func sentTxs(node *mockBesuNode) int {
+	node.mu.Lock()
+	defer node.mu.Unlock()
+	return len(node.rawTxs)
+}
+
+func TestSubmissionOutlivesCancelledCaller(t *testing.T) {
+	for _, method := range []string{"eth_sendRawTransaction", "eth_getTransactionReceipt"} {
+		t.Run("cancelled during "+method, func(t *testing.T) {
+			client, node, entered, release := newGatedFixture(t, method)
+			req, _, _ := setupMonitorFixture(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			done := register(ctx, client, req)
+			<-entered
+			cancel()
+			if got := mustStatus(t, client); got.Status != schema.AnchorPending {
+				t.Errorf("status while submitting: got %s, want PENDING", got.Status)
+			}
+			release()
+
+			result := <-done
+			if result.err != nil || result.txHash == "" {
+				t.Fatalf("submission was not completed: %+v", result)
+			}
+			if sent := sentTxs(node); sent != 1 {
+				t.Fatalf("got %d transactions, want 1", sent)
+			}
+			if !client.oracle.mu.TryLock() {
+				t.Fatal("signer lock not released")
+			}
+			client.oracle.mu.Unlock()
+			if left := client.oracle.submissions.Load(); left != 0 {
+				t.Fatalf("%d submissions still counted", left)
+			}
+		})
+	}
+}
+
+func TestRevocationOutlivesCancelledCaller(t *testing.T) {
+	client, node, entered, release := newGatedFixture(t, "eth_sendRawTransaction")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.RevokeCertificate(ctx, testCertHash, "CVE critica rilevata")
+		done <- err
+	}()
+	<-entered
+	cancel()
+	release()
+
+	if err := <-done; err != nil || sentTxs(node) != 1 {
+		t.Fatalf("revocation was not completed: err=%v sent=%d", err, sentTxs(node))
+	}
+}
+
+func TestQueuedSubmissionOfCancelledCallerIsNotSent(t *testing.T) {
+	client, node, entered, release := newGatedFixture(t, "eth_sendRawTransaction")
+	req, _, _ := setupMonitorFixture(t)
+
+	running := register(context.Background(), client, req)
+	<-entered
+	ctx, cancel := context.WithCancel(context.Background())
+	queued := register(ctx, client, req)
+	cancel()
+	release()
+
+	if result := <-running; result.err != nil {
+		t.Fatalf("running submission: %v", result.err)
+	}
+	if result := <-queued; !errors.Is(result.err, context.Canceled) {
+		t.Fatalf("queued submission: got %+v, want context.Canceled", result)
+	}
+	if sent := sentTxs(node); sent != 1 {
+		t.Fatalf("got %d transactions, want 1", sent)
+	}
+}
+
+func TestCertificateStatusSubmissionQueuedDuringCheck(t *testing.T) {
+	client, _, entered, release := newGatedFixture(t, "eth_call")
+	req, _, _ := setupMonitorFixture(t)
+
+	checked := make(chan schema.MonitorCertificateStatus, 1)
+	go func() {
+		got, err := client.CertificateStatus(context.Background(), testCertHash)
+		if err != nil {
+			t.Errorf("CertificateStatus: %v", err)
+		}
+		checked <- got
+	}()
+	<-entered
+
+	queued := register(context.Background(), client, req)
+	// The check holds the signer lock: the counter is the only sign that the submission arrived.
+	for limit := time.Now().Add(time.Second); client.oracle.submissions.Load() == 0 && time.Now().Before(limit); {
+		runtime.Gosched()
+	}
+	release()
+
+	if got := <-checked; got.Status != schema.AnchorPending {
+		t.Errorf("got %s with a queued submission, want PENDING", got.Status)
+	}
+	if result := <-queued; result.err != nil {
+		t.Fatalf("queued submission: %v", result.err)
+	}
 }

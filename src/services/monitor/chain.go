@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
@@ -121,6 +122,8 @@ type signerAccount struct {
 	mu   sync.Mutex
 	key  *ecdsa.PrivateKey
 	addr common.Address
+	// submissions counts the queued and running ones.
+	submissions atomic.Int32
 }
 
 type besuChainClient struct {
@@ -413,13 +416,17 @@ func (c *besuChainClient) waitReceiptWithFailover(
 }
 
 func (c *besuChainClient) submitTx(ctx context.Context, signer *signerAccount, calldata []byte) (string, error) {
+	// Counted before the lock, so that CertificateStatus also sees the queued ones.
+	signer.submissions.Add(1)
+	defer signer.submissions.Add(-1)
 	signer.mu.Lock()
 	defer signer.mu.Unlock()
 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	submitCtx, cancel := context.WithTimeout(ctx, c.txSubmitTimeout)
+	// A transaction may be out as soon as the broadcast starts: see it through even if the caller leaves.
+	submitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.txSubmitTimeout)
 	defer cancel()
 
 	chainID, nonce, gasLimit, usedFallback, err := c.prepareWithFailover(submitCtx, signer.addr, calldata)

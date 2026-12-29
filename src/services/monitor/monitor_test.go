@@ -43,6 +43,8 @@ type mockBesuNode struct {
 	callRevert   string
 	callResult   string
 	afterRPC     func(method string)
+	// gate runs before the node state is locked, so it may block one request only.
+	gate func(method string)
 }
 
 func newMockBesuNode() (*mockBesuNode, *httptest.Server) {
@@ -65,6 +67,10 @@ func (n *mockBesuNode) serveRPC(w http.ResponseWriter, r *http.Request) {
 	if n.hang != nil {
 		<-n.hang
 		return
+	}
+
+	if n.gate != nil {
+		n.gate(req.Method)
 	}
 
 	n.mu.Lock()
