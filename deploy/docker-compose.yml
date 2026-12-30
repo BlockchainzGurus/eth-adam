@@ -201,7 +201,7 @@ services:
       - MAX_CONCURRENT_JOBS=${MAX_CONCURRENT_JOBS:-2}
       # Stessi valori di oracle: il verifier chiude il job prima che intervenga il watchdog.
       - CONFIRMATION_TTL=${CONFIRMATION_TTL:-15m}
-      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-900s}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-1020s}
       - SBOM_URL=https://sbom-gen:8443
       - SAST_URL=https://sast-analyzer:8443
       - DAST_URL=https://dast-analyzer:8443
@@ -482,7 +482,7 @@ services:
       - MONITOR_URL=https://monitor:8443
       - CERT_VALIDITY_DAYS=${CERT_VALIDITY_DAYS:-90}
       - CONFIRMATION_TTL=${CONFIRMATION_TTL:-15m}
-      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-900s}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-1020s}
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - KEYS_DIR=/etc/eth-adam/keys
     volumes:
@@ -609,7 +609,7 @@ services:
       - CERTIFICATE_REGISTRY_ADDRESS_FILE=/work/contracts/registry.address
       - ORACLE_SIGNER_PRIVATE_KEY=${ORACLE_SIGNER_PRIVATE_KEY:-CHANGE_ME_ORACLE_ETH_KEY}
       - REVOKER_SIGNER_PRIVATE_KEY=${REVOKER_SIGNER_PRIVATE_KEY:-CHANGE_ME_REVOKER_ETH_KEY}
-      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-900s}
+      - MONITOR_ANALYSIS_TIMEOUT=${MONITOR_ANALYSIS_TIMEOUT:-1020s}
       - TLS_CERT_DIR=/etc/eth-adam/certs
       - KEYS_DIR=/etc/eth-adam/keys
     volumes:

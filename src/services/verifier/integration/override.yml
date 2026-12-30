@@ -8,23 +8,23 @@ services:
       - LOCAL_LLM_BASE_URL=${IT_LOCAL_LLM_BASE_URL:-}
       - LOCAL_LLM_MODEL=${IT_LOCAL_LLM_MODEL:-}
       - ALLOW_GEMINI_PRIVATE_REPOS=false
-  # Fixed at 900 s, the Compose default: the caller's environment must not change the measures.
+  # Fixed at 1020 s, the Compose default: the caller's environment must not change the measures.
   oracle:
     environment:
-      - MONITOR_ANALYSIS_TIMEOUT=900s
+      - MONITOR_ANALYSIS_TIMEOUT=1020s
   monitor:
     environment:
-      - MONITOR_ANALYSIS_TIMEOUT=900s
+      - MONITOR_ANALYSIS_TIMEOUT=1020s
   verifier:
     environment:
-      - MONITOR_ANALYSIS_TIMEOUT=900s
+      - MONITOR_ANALYSIS_TIMEOUT=1020s
   it-client:
     image: alpine:3.21.10
     user: "65532:65532"
     entrypoint: ["/it/verifier.test", "-test.v", "-test.timeout=60m", "-test.run=^TestStack$$"]
     environment:
       - TLS_CERT_DIR=/etc/eth-adam/certs
-      - MONITOR_ANALYSIS_TIMEOUT=900s
+      - MONITOR_ANALYSIS_TIMEOUT=1020s
       - IT_TESTDATA=/it/testdata
       - IT_EXPECT=${IT_EXPECT:-REJECTED}
       - IT_PUBLIC=${IT_PUBLIC:-}
