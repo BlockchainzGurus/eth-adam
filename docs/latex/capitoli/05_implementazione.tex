@@ -74,7 +74,7 @@ Il servizio \codice{sast-analyzer} (Go) esegue due analizzatori statici compleme
   \item \textbf{Esecuzione}: Semgrep con le regole del registro fissate a un commit (1501 regole, scaricate al
         build con checksum) e le opzioni \codice{-{}-disable-nosem}, \codice{-{}-no-git-ignore},
         \codice{-{}-metrics=off}; Bandit con \codice{-{}-ignore-nosec} e una configurazione propria. I due strumenti
-        girano in parallelo, entro 200~s per richiesta.
+        girano in parallelo, entro 320~s per richiesta.
   \item \textbf{Normalizzazione dei finding e severità}: la severità di una regola è la più alta tra quella
         nativa (\codice{ERROR}$\rightarrow$\codice{HIGH}, \codice{WARNING}$\rightarrow$\codice{MEDIUM},
         \codice{INFO}$\rightarrow$\codice{LOW}) e, per le regole di sicurezza, il campo
@@ -546,9 +546,9 @@ Restano come rischi accettati: copie del PAT nei buffer di \codice{net/http} fin
 GitHub, che fornisce sia l'albero sia l'archivio (il \codice{REQUESTER} può ricontrollare il \codice{sourceDigest} da un
 clone); il limite di 60 richieste l'ora senza PAT, condiviso da tutti gli utenti, che dipende dal rate limiting del
 \codice{gateway}. Con un esito incerto di prova o ancoraggio il job resta in \codice{MONITOR\_CHECK} finché il
-riconciliatore dell'\codice{oracle} non lo confronta con la catena. Il limite complessivo è di 900~s: nel caso peggiore
-(SAST e LLM al massimo, uno dopo l'altro, più il tempo riservato alla consegna) i budget sommano circa 905~s, quindi un
-job eccezionalmente lento viene rifiutato per tempo superato, sempre in modo fail-closed.
+riconciliatore dell'\codice{oracle} non lo confronta con la catena. Il limite complessivo è di 1020~s, ricavato dal caso
+peggiore: download (90~s), SAST e LLM al massimo uno dopo l'altro (335 + 380~s), tempo riservato alla consegna (190~s) e
+15~s di margine, per un totale di circa 1010~s.
 \fussy
 
 \section{Autenticazione, gateway e interfaccia web (Track 2)}
