@@ -93,9 +93,9 @@ si aggiunge a `admitted.go` (il `rulesetHash` cambia).
 - Notebook con magic IPython (`!pip install`, `%matplotlib`) danno `ERROR`: `!` e `%run` eseguono codice e non
   vanno nascosti agli scanner. Stesso esito per kernel non Python e nbformat diverso da 4.
 - `ERROR` anche per binari eseguibili e script con shebang non riconosciuto (perl, ruby, zsh, deno…).
-- Coda: l'intera richiesta ha 200 s. Se restano meno di 60 s, o se l'attesa ha tolto il tempo a un'analisi poi
+- Coda: l'intera richiesta ha 320 s. Se restano meno di 60 s, o se l'attesa ha tolto il tempo a un'analisi poi
   interrotta, la risposta è `503`, mai un `ERROR` firmato. Gli `ERROR` per altre cause restano firmati.
-- Limiti dello snapshot: 100 MiB e 20.000 file (`400` se superati). Picco di memoria misurato su un file: ~510 MB.
+- Limiti dello snapshot: 500 MiB e 100.000 file (`400` se superati). Picco di memoria misurato su un file: ~510 MB.
 - Le regole del registro sono sotto *Semgrep Rules License*: scaricate al build, non copiate nel repository.
 
 ## Aggiornare le regole

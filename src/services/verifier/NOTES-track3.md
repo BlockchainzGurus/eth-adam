@@ -34,13 +34,14 @@ Pausa: `Retry-After` se presente, altrimenti 5, 10 e 15 s; al massimo 30 s. `400
 ### Scadenza
 `MONITOR_ANALYSIS_TIMEOUT` (T, stesso valore di `oracle` e `monitor`) si conta da subito prima della `PATCH` a `FETCHING`; `oracle`
 scrive da sé `details.confirmedAt` in quel momento e ignora un valore del client, quindi il `verifier` non lo manda. Tutto
-finisce entro T − 15 s; download e analisi lasciano ad attest `min(190 s, T/4)`. Con 900 s restano 695 s per download e
+finisce entro T − 15 s; download e analisi lasciano ad attest `min(190 s, T/4)`. Con 1020 s restano 815 s per download e
 analisi, con 300 s ne restano 210.
 
 **Misure del 29/12** (giro in Compose, esempi di un solo file, LLM senza modello, quindi subito `ERROR`): `clean` 22 s, `vulnerable`
 46 s, due job insieme 24 e 45 s. SBOM 0,6 s, SAST 22 s, DAST da 12 a 47 s. Un repository piccolo sta quindi nei 300 s; il valore
-serve per i casi lunghi. Somma dei limiti nel caso peggiore, senza code: DAST 330 s, oppure SAST 200 + LLM 150 = 350 s, più
-download (fino a 90 s) e attest (fino a 190 s): circa 630 s. Il default in Compose è 900 s. Con Shieldstral e un modello di
+serve per i casi lunghi. Somma dei limiti nel caso peggiore, senza code, con i tempi per tentativo del 30/12: DAST 335 s, oppure
+SAST 335 + LLM 380 = 715 s, più download (fino a 90 s), attest (fino a 190 s) e 15 s di margine: circa 1010 s. Il default in Compose
+è quindi 1020 s. Con Shieldstral e un modello di
 giudizio locale su GPU, prova Noir e ancoraggio (stesso giorno), due job sono arrivati a `CERTIFIED` in 35 s e 43 s.
 
 ### Controlli prima dell'inoltro
@@ -102,7 +103,7 @@ modello non ha risposto una volta (altrimenti ogni riavvio sembrerebbe un cambio
 |---|---|---|
 | `MAX_CONCURRENT_JOBS` | `2` | job scaricati e analizzati insieme, da 1 a 16 (`AC-EXT-CERT-04`). Un valore non valido usa il default e lo scrive nel log. Oltre il limite `confirm` risponde `503` e il job resta in attesa di conferma |
 | `CONFIRMATION_TTL` | `15m` | validità della conferma, da `1m` a `24h` |
-| `MONITOR_ANALYSIS_TIMEOUT` | `900s` | durata massima del job dalla conferma: stesso valore di `oracle` e `monitor` |
+| `MONITOR_ANALYSIS_TIMEOUT` | `1020s` | durata massima del job dalla conferma: stesso valore di `oracle` e `monitor` |
 | `ORACLE_URL`, `SBOM_URL`, `SAST_URL`, `DAST_URL`, `LLM_URL` | `https://<servizio>:8443` | indirizzi dei servizi interni |
 
 `MAX_CONCURRENT_JOBS=2` ha senso anche se ogni analizzatore esegue un job alla volta: mentre un job è nella DAST, l'altro usa SAST
@@ -147,7 +148,7 @@ senza virgolette, e un nome con un "a capo" poteva creare righe di log false (`T
 - **Giro completo in Compose**: `src/services/verifier/integration/run.sh`. Servizi veri (analizzatori, `oracle`, DB, `zk-prover`,
   `monitor`, Besu) in un progetto Compose separato, con chiavi e certificati usa e getta: `deploy/.env` non viene letto. Un
   binario di test prende il posto del `verifier` e serve gli esempi di `../analyzers/dast/testdata` da un GitHub finto.
-  Usa 900 s per `MONITOR_ANALYSIS_TIMEOUT`.
+  Usa 1020 s per `MONITOR_ANALYSIS_TIMEOUT`, come il Compose.
 
   Esito del 29/12, senza GPU, `ZKTLS_MODE=noir`: `clean` → SBOM, SAST e DAST `PASS`, LLM `ERROR`, job `REJECTED` con
   `Analyzer LLM verdict is ERROR (PASS required)`; `vulnerable` → SAST e DAST `FAIL`, `REJECTED` per la SAST. Snapshot rimossi,

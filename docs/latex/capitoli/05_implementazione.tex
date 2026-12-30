@@ -28,8 +28,8 @@ poche eccezioni (la sandbox della DAST, l'uscita di rete dell'LLM) sono descritt
         \codice{ERROR}, visibile e correggibile, e non un \codice{PASS} silenzioso.
   \item \textbf{Integrità dello snapshot (\codice{AC-INT-CODE-02}).} Prima di analizzare, il servizio
         ricalcola il \codice{sourceDigest} dello snapshot e lo confronta con quello della richiesta; poi copia lo
-        snapshot in una cartella di lavoro (solo file regolari, link simbolici rifiutati, limiti di 100~MiB e
-        20.000 file) e ricalcola il digest sulla copia. Gli strumenti leggono solo la copia, così il codice
+        snapshot in una cartella di lavoro (solo file regolari, link simbolici rifiutati, limiti di 500~MiB e
+        100.000 file) e ricalcola il digest sulla copia. Gli strumenti leggono solo la copia, così il codice
         analizzato è esattamente quello certificato.
   \item \textbf{Il repository analizzato non comanda gli strumenti.} I file di configurazione presenti nel
         repository (\codice{.semgrepignore}, \codice{.bandit}, \codice{.syft.yaml}, \codice{trivy.yaml},
@@ -74,7 +74,7 @@ Il servizio \codice{sast-analyzer} (Go) esegue due analizzatori statici compleme
   \item \textbf{Esecuzione}: Semgrep con le regole del registro fissate a un commit (1501 regole, scaricate al
         build con checksum) e le opzioni \codice{-{}-disable-nosem}, \codice{-{}-no-git-ignore},
         \codice{-{}-metrics=off}; Bandit con \codice{-{}-ignore-nosec} e una configurazione propria. I due strumenti
-        girano in parallelo, entro 200~s per richiesta.
+        girano in parallelo, entro 320~s per richiesta.
   \item \textbf{Normalizzazione dei finding e severità}: la severità di una regola è la più alta tra quella
         nativa (\codice{ERROR}$\rightarrow$\codice{HIGH}, \codice{WARNING}$\rightarrow$\codice{MEDIUM},
         \codice{INFO}$\rightarrow$\codice{LOW}) e, per le regole di sicurezza, il campo
@@ -211,10 +211,10 @@ URL dei requirements (ora oscurate) e risposte di dimensione illimitata.
 
 \subsection{Rischi residui}
 \begin{itemize}
-  \item \textbf{Risposta non firmata}: a differenza delle tre attestazioni, l'esito di \codice{sbom-gen} è
-        protetto solo dal canale mTLS e la prova a conoscenza zero non copre \codice{sbomHash} né il verdetto
-        della \sbom{}: su questi campi \codice{verifier} e \codice{oracle} sono fidati. Una quarta attestazione
-        firmata di tipo \codice{SBOM} chiuderebbe il punto, ma richiede di estendere il circuito Noir.
+  \item \textbf{Attestazione della \sbom{}}: \codice{sbom-gen} firma con una propria chiave Ed25519 digest e verdetto
+        della \sbom{} (quarta attestazione, di tipo \codice{SBOM}), e il circuito Noir la verifica insieme alle altre
+        tre: su questi campi \codice{verifier} e \codice{oracle} non sono più fidati. Come negli analizzatori, la
+        chiave sta nello stesso processo che esegue Syft e Trivy su file ostili.
   \item \textbf{Codice vendored}: il rilevamento trova solo copie esatte di file dell'indice; basta modificare
         un carattere per eluderlo. È un'euristica di avviso; per questo la probabilità residua di
         \codice{AC-INT-SBOM-01} nella tabella è stata alzata. Il codice copiato resta comunque soggetto
@@ -368,8 +368,9 @@ riceve codice scritto per influenzare chi lo legge: la minaccia principale è la
     \toprule
     \textbf{Repository} & \textbf{Modello usato} \\
     \midrule
-    privato  & modello locale compatibile OpenAI; se manca, \codice{ERROR}. Gemini solo con
-               \codice{ALLOW\_GEMINI\_PRIVATE\_REPOS=true}, impostato esplicitamente dall'operatore \\
+    privato  & modello locale compatibile OpenAI, se configurato; altrimenti Gemini, come deciso dal gruppo
+               (\codice{ALLOW\_GEMINI\_PRIVATE\_REPOS=true} è il valore predefinito); con \codice{false} e senza
+               modello locale, \codice{ERROR} \\
     pubblico & Gemini; se non è configurato, il modello locale; se mancano entrambi, \codice{ERROR} \\
     \bottomrule
   \end{tabularx}
@@ -384,7 +385,7 @@ riceve codice scritto per influenzare chi lo legge: la minaccia principale è la
     \textbf{Esito} & \textbf{Condizione} \\
     \midrule
     \codice{ERROR} & SAST in \codice{ERROR}; sorgente mancante o di un linguaggio non supportato; stripping fallito;
-                     payload oltre 512~KiB; nessun modello ammesso per il repository; guardrail irraggiungibile, in
+                     payload oltre 2~MiB; nessun modello ammesso per il repository; guardrail irraggiungibile, in
                      timeout o con risposta ambigua; modello in errore, rifiuto, risposta bloccata o non valida \\
     \codice{FAIL}  & injection rilevata dal guardrail; SAST in \codice{FAIL}; il modello risponde \codice{FAIL}; almeno
                      un finding \codice{HIGH} o \codice{CRITICAL} \\
@@ -399,9 +400,9 @@ limite dà \codice{ERROR} e mai una selezione dei file, perché un attaccante po
 riempimento per escludere quello malevolo e ottenere un \codice{PASS} su codice mai letto.
 
 \subsection{Tempi, segreti e uscita di rete}
-Il servizio esegue un'analisi alla volta entro 140~s: attesa in coda fino a 40~s, poi \codice{503}; guardrail al
-massimo 55~s, modello 75~s. Un limite di richieste del modello (\codice{429}) diventa \codice{503} senza
-attestazione, da ritentare. La chiave di Gemini arriva solo dall'ambiente e viaggia in un header, mai nell'URL;
+Il servizio esegue un'analisi alla volta entro 360~s: attesa in coda fino a 60~s, poi \codice{503}; guardrail al
+massimo 200~s, modello 120~s. Un limite di richieste (\codice{429}) o un sovraccarico del modello (\codice{503})
+diventa \codice{503} senza attestazione, da ritentare. La chiave di Gemini arriva solo dall'ambiente e viaggia in un header, mai nell'URL;
 log ed errori riportano solo motivi da un elenco chiuso, mai corpo delle risposte, chiave o codice. Docker non
 filtra \codice{egress-net} per destinazione, quindi il limite è applicativo: host di Gemini costante nel codice,
 proxy d'ambiente ignorati, redirect mai seguiti, modello locale e guardrail ammessi solo su indirizzi privati o di
@@ -434,12 +435,15 @@ quantizzato su CPU sia in fp8 su GPU (punteggi degli esempi innocui fino a 0,22,
   \item \textbf{Prestazioni}: su CPU una finestra piena richiede circa 3~min~45~s, quindi nel budget passano solo
         circa 12~KiB; senza GPU (o Metal) ogni analisi di dimensione reale dà \codice{ERROR}. Su una GPU da portatile
         con 8~GB di memoria, con pesi e cache del contesto in fp8, un payload di 500~KiB (20 finestre) è stato controllato
-        in 40,5~s, entro il budget di 55~s; in bf16 il modello con un contesto di 32k token non entra in 8~GB. La
-        quantizzazione fp8 è anche la configurazione in cui la soglia è stata verificata.
-  \item \textbf{Riservatezza del codice}: con Gemini il codice dei repository pubblici esce dal sistema; per i
-        privati succede solo per scelta esplicita dell'operatore, che contraddice l'obiettivo di riservatezza di
-        \emph{Code}. Con le quote gratuite i termini di Google consentono di usare i contenuti inviati per
-        migliorare i prodotti.
+        in 40,5~s; in bf16 il modello con un contesto di 32k token non entra in 8~GB. La quantizzazione fp8 è anche la
+        configurazione in cui la soglia è stata verificata. Il limite del payload è stato poi portato a 2~MiB (circa 80
+        finestre) con un budget del guardrail di 200~s: in proporzione, sulla stessa GPU servono circa 165~s, valore
+        ancora da misurare.
+  \item \textbf{Riservatezza del codice}: con Gemini il codice esce dal sistema. Per decisione del gruppo, se non è
+        configurato un modello locale ci vanno anche i repository privati: è un'assunzione di fiducia verso Google,
+        in contrasto con l'obiettivo di riservatezza di \emph{Code} nella tabella, accettata come rischio residuo e
+        evitabile configurando un modello locale. Con le quote gratuite i termini di Google consentono di usare i
+        contenuti inviati per migliorare i prodotti.
   \item \textbf{Modello locale}: un modello piccolo (3B nei test) si lascia influenzare dai finding ricevuti; per
         un uso reale serve un modello più capace.
   \item \textbf{Dipendenza}: \codice{gotreesitter} è un progetto giovane con un solo manutentore; la versione è
@@ -466,8 +470,8 @@ all'\codice{oracle}.
         resta in attesa.
   \item \textbf{Download e controllo}: l'albero Git del commit e l'archivio \codice{tar.gz} sono scaricati da GitHub
         e confrontati; un archivio incompleto o diverso dall'albero rifiuta il job. Symlink, submodule, file Git LFS,
-        attributi \codice{export-ignore}/\codice{export-subst}, conversioni di fine riga, più di 20.000 file o
-        100~MiB, oltre 64 livelli di cartelle o percorsi oltre 1024 byte non sono supportati e portano a
+        attributi \codice{export-ignore}/\codice{export-subst}, conversioni di fine riga, più di 100.000 file o
+        500~MiB, oltre 64 livelli di cartelle o percorsi oltre 1024 byte non sono supportati e portano a
         \codice{REJECTED}, con un motivo scelto da un elenco chiuso.
   \item \textbf{\codice{sourceDigest}}: calcolato sullo snapshot estratto, è il valore che tutti gli analizzatori
         ricalcolano e che finisce on-chain (\codice{AC-INT-CODE-02}).
@@ -499,14 +503,14 @@ Dopo il download il \codice{verifier} esegue la pipeline sullo snapshot:
         repository privato, così il codice non può uscire verso Gemini per errore.
   \item \textbf{Analisi in parallelo}: SBOM, SAST e DAST partono insieme; l'LLM parte appena terminano SAST e SBOM, perché
         riceve l'attestazione e il report della SAST e l'indicazione di codice vendored, senza attendere la DAST. Il caso
-        peggiore scende così da circa 690~s a circa 360~s. Un esito \codice{FAIL} o \codice{ERROR} non ferma le altre
+        peggiore scende così da circa 1050~s a circa 715~s. Un esito \codice{FAIL} o \codice{ERROR} non ferma le altre
         analisi: il rapporto completo serve allo sviluppatore. Solo un'attestazione che manca dopo i ritentativi annulla
         le analisi rimaste, perché il job non è più certificabile.
   \item \textbf{Ritentativi}: ogni servizio ha un'attesa per tentativo pari al proprio budget più un margine (SBOM 155~s,
-        SAST 215~s, DAST 335~s, LLM 155~s) e al massimo quattro tentativi su \codice{502}, \codice{503} o connessione
+        SAST 335~s, DAST 335~s, LLM 380~s) e al massimo quattro tentativi su \codice{502}, \codice{503} o connessione
         caduta, con la pausa indicata da \codice{Retry-After} o crescente fino a 30~s.
   \item \textbf{Controlli prima dell'inoltro}: per ogni attestazione \codice{jobId}, commit, \codice{sourceDigest}, tipo e
-        verdetto noto, e l'hash del report confrontato con il report ricevuto; per la \sbom{} commit e hash dei byte. Le
+        verdetto noto, e l'hash del report confrontato con il report ricevuto; per la \sbom{} commit e hash dei byte, e che la sua attestazione riguardi proprio quel digest e quel verdetto. Le
         risposte sono decodificate in modo stretto (chiavi doppie rifiutate) e inoltrate come byte grezzi, così
         \codice{issuedAt}, firme e codifiche restano identici. Le firme le verificano \codice{oracle}, monitor e prover.
   \item \textbf{Codice per l'LLM}: solo i file che il report SAST marca come sorgenti, letti dallo snapshot senza seguire
@@ -541,9 +545,10 @@ come \codice{ERROR} firmato.
 Restano come rischi accettati: copie del PAT nei buffer di \codice{net/http} fino al garbage collector; la fiducia in
 GitHub, che fornisce sia l'albero sia l'archivio (il \codice{REQUESTER} può ricontrollare il \codice{sourceDigest} da un
 clone); il limite di 60 richieste l'ora senza PAT, condiviso da tutti gli utenti, che dipende dal rate limiting del
-\codice{gateway}; i job che restano aperti se prova o ancoraggio falliscono, che solo il watchdog dell'\codice{oracle}
-può chiudere. Con il limite predefinito di 300~s una pipeline completa su un repository grande può superare la
-scadenza: la somma dei budget arriva a circa 560~s, ed è stato proposto di portare il limite a 900~s.
+\codice{gateway}. Con un esito incerto di prova o ancoraggio il job resta in \codice{MONITOR\_CHECK} finché il
+riconciliatore dell'\codice{oracle} non lo confronta con la catena. Il limite complessivo è di 1020~s, ricavato dal caso
+peggiore: download (90~s), SAST e LLM al massimo uno dopo l'altro (335 + 380~s), tempo riservato alla consegna (190~s) e
+15~s di margine, per un totale di circa 1010~s.
 \fussy
 
 \section{Autenticazione, gateway e interfaccia web (Track 2)}

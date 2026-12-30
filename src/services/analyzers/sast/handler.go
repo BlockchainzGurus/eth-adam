@@ -22,8 +22,9 @@ import (
 
 const (
 	maxBodyBytes = 64 << 10
-	// analysisTimeout bounds a whole request and stays below HTTP_WRITE_TIMEOUT (210s).
-	analysisTimeout = 200 * time.Second
+	// analysisTimeout bounds a whole request and stays below HTTP_WRITE_TIMEOUT (330s), with the margin to write the
+	// answer. Raised from 200s with the snapshot limits (500 MiB): the verifier waits 335s for one attempt.
+	analysisTimeout = 320 * time.Second
 	// minAnalysisTime is what must be left after the queue to start an analysis (measured: 30-45s).
 	minAnalysisTime = 60 * time.Second
 	// queueTolerance is the wait that does not count as having taken time away from an analysis.
