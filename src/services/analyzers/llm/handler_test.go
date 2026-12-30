@@ -122,7 +122,9 @@ func TestPrivateCodeStaysLocal(t *testing.T) {
 
 // Whatever goes wrong before the model is a signed ERROR (or FAIL), and no code leaves the service.
 func TestNothingLeavesOnFailure(t *testing.T) {
-	const line = "value = compute(value)\n"
+	// Long identifiers (within maxTokenBytes) exceed maxPayloadBytes with far fewer AST nodes under -race.
+	id := strings.Repeat("a", 120)
+	line := id + " = " + id + "\n"
 	big := strings.Repeat(line, maxPayloadBytes/len(line)+1)
 	source := func(path, content string) func(*testing.T, *fixture) {
 		return func(t *testing.T, f *fixture) {
