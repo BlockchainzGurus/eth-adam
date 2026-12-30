@@ -106,6 +106,10 @@
 - [ ] `AC-INT-SBOM-01`: probabilità residua portata a 0,08–0,15 (il rilevamento del vendored code trova solo copie
       esatte). Oltre 0,23 il controllo non conviene più e il rischio diventa tollerato: confermare il valore.
 - [ ] Allineare `AC-EXT-CERT-04` e `AC-INT-LOGIN-01` con l'architettura (vedi §5).
+- [ ] **Decisioni del 29/12 da riportare in tabella:** (a) Gemini riceve anche i repository privati se non c'è un modello locale
+      (`ALLOW_GEMINI_PRIVATE_REPOS=true` predefinito): l'obiettivo di riservatezza di *Code* va corretto o la fuga verso Google va
+      aggiunta come rischio accettato/trasferito; (b) la SBOM ora è firmata e verificata nella prova Noir: aggiornare
+      `AC-EXT-SBOM-01`/`AC-EXT-CERT-02` se ne citano i limiti.
 - [ ] Controllare lo stato delle schede Jacobson del Login (flow nelle tre fasi CAPEC, ID della tabella).
 
 ## 6. Limiti di perimetro da dichiarare (relazione e demo)
@@ -145,4 +149,13 @@
 - [x] **Secondo giro `CERTIFIED` (29/12), su un'altra GPU:** analizzatori, `oracle`, prover Noir, `monitor` e Besu a 4 nodi veri, Shieldstral e
       un modello di giudizio locale e un GitHub finto (`src/services/verifier/integration`): due job `CERTIFIED` in 35 s e
       43 s, poi un certificato revocato on-chain tramite l'oracle. Comandi in `src/services/verifier/NOTES-track3.md`.
-- [ ] **Relazione:** aggiornare la parte sul verifier in `05_implementazione.tex`. **Repository demo** su GitHub ancora da creare.
+- [x] **Relazione (30/12):** sezioni di analizzatori e verifier allineate al push di Gabriele del 29/12 (limiti 500 MiB/100.000 file,
+      LLM a 2 MiB e 360 s, SBOM firmata, Gemini anche per i privati senza modello locale, timeout 900 s).
+- [ ] **Repository demo** su GitHub ancora da creare.
+- [ ] **Revisione del push del 29/12 sulla Track 3 (Nicola, 30/12): corretto e coerente, tre dettagli.**
+      (1) SAST: `HTTP_WRITE_TIMEOUT` è salito a 330 s ma `analysisTimeout` in `sast/handler.go` è rimasto 200 s (e il commento cita
+      ancora 210 s): con i nuovi limiti di 500 MiB i repository grandi danno `ERROR` dopo 200 s. Se si vuole sfruttare il nuovo tempo,
+      portarlo a circa 320 s. (2) Caso peggiore del verifier: SAST 335 s + LLM 380 s + 190 s riservati ad `attest` = 905 s, oltre i
+      885 s utili con `MONITOR_ANALYSIS_TIMEOUT=900s`: un job lentissimo viene rifiutato per tempo (fail-closed). Volendo, 960 s.
+      (3) Guardrail a 2 MiB con 200 s: dalla misura a 500 KiB (40,5 s) servono circa 165 s sulla RTX da 8 GB, da misurare con
+      `PAYLOAD_KIB=2000` (comandi in `docs/development/old/shieldstral_test.md`).
